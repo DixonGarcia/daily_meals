@@ -6,14 +6,7 @@
 	}
 }
 
-# Add other apps on separate subdomains cleanly (attach containers to `daily_meals_proxy`):
-#
-# yourdomain.com {
-# 	encode gzip
-# 	reverse_proxy website:80
-# }
-#
-# bot.yourdomain.com {
-# 	encode gzip
-# 	reverse_proxy python_chatbot:8000
-# }
+# Additional sites hosted on this VPS live in gitignored `deploy/caddy.d/*.caddy`
+# files (mounted at `/etc/caddy/sites`) so automated deploys never overwrite them.
+# See `deploy/caddy.d/README.md` and `deploy/HETZNER_GUIDE.md` for examples.
+import /etc/caddy/sites/*.caddy

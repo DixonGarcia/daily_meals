@@ -64,7 +64,9 @@ Open **`https://meals.yourdomain.com`** in your browser or phone.
 
 ## 4. Adding Your Main Website & Python Chatbot on the Same VPS
 
-[`compose.production.yml`](../compose.production.yml) creates the shared Docker network `daily_meals_proxy`.
+[`compose.production.yml`](../compose.production.yml) creates the shared Docker network `daily_meals_proxy`, and [`deploy/Caddyfile`](Caddyfile) automatically imports every `*.caddy` file placed in `/opt/daily_meals/deploy/caddy.d/` (mounted inside Caddy at `/etc/caddy/sites`).
+
+Because `/opt/daily_meals/deploy/caddy.d/*.caddy` files are **ignored by Git**, automated GitHub Actions deploys (`git reset --hard origin/main`) will never overwrite them. **Do not edit `/opt/daily_meals/deploy/Caddyfile` directly on the VPS.**
 
 When you deploy your website or Python chatbot on the same VPS:
 1. Attach them to the external network `daily_meals_proxy` in their compose file:
@@ -73,12 +75,21 @@ When you deploy your website or Python chatbot on the same VPS:
      daily_meals_proxy:
        external: true
    ```
-2. Uncomment and customize the `yourdomain.com` / `bot.yourdomain.com` blocks in `/opt/daily_meals/deploy/Caddyfile`, then reload Caddy:
+2. Create a dedicated drop-in file under `/opt/daily_meals/deploy/caddy.d/` (for example `/opt/daily_meals/deploy/caddy.d/main-website.caddy` or `/opt/daily_meals/deploy/caddy.d/chatbot.caddy`):
+   ```caddyfile
+   yourdomain.com, www.yourdomain.com {
+   	encode gzip
+   	reverse_proxy website:80
+   }
+   ```
+3. Validate and reload Caddy with zero downtime:
    ```bash
-   docker compose -f /opt/daily_meals/compose.production.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
+   cd /opt/daily_meals
+   docker compose -f compose.production.yml exec caddy caddy validate --config /etc/caddy/Caddyfile
+   docker compose -f compose.production.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
    ```
 
-Caddy automatically obtains and renews separate Let's Encrypt TLS certificates for each subdomain.
+Caddy automatically obtains and renews separate Let's Encrypt TLS certificates for each domain and subdomain.
 
 ---
 

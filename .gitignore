@@ -38,3 +38,7 @@
 # Feature lifecycle state tracker — local only, not tracked in git.
 # Created by build-spec when a feature starts, deleted by close-feature when it closes.
 _product/current.yml
+
+# Local VPS Caddy site drop-ins — preserved across automated deploys.
+/deploy/caddy.d/*
+!/deploy/caddy.d/README.md

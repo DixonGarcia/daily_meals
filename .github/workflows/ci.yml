@@ -106,9 +106,19 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new "${SSH_USER}@${HETZNER_HOST}" '
             set -euo pipefail
             cd /opt/daily_meals
+            if ! git diff --quiet HEAD -- deploy/Caddyfile; then
+              mkdir -p deploy/caddy.d
+              cp deploy/Caddyfile "deploy/caddy.d/Caddyfile.local.backup.$(date +%Y%m%d%H%M%S)"
+              echo "::warning::Backed up local edits in deploy/Caddyfile to deploy/caddy.d/ before git reset. Move extra site blocks into deploy/caddy.d/<site>.caddy."
+            fi
+            PREV_CADDY_SHA="$(git rev-parse HEAD:deploy/Caddyfile 2>/dev/null || true)"
             git fetch origin main
             git reset --hard origin/main
+            NEW_CADDY_SHA="$(git rev-parse HEAD:deploy/Caddyfile 2>/dev/null || true)"
             docker compose -f compose.production.yml up -d --build --remove-orphans
+            if [ "${PREV_CADDY_SHA}" != "${NEW_CADDY_SHA}" ]; then
+              docker compose -f compose.production.yml up -d --force-recreate --no-deps caddy
+            fi
             docker compose -f compose.production.yml exec -T web ./bin/rails db:seed
             docker image prune -f
           '

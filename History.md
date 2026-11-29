@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FIX-05] Modular Gitignored Caddy Drop-Ins & Safe Production Deploys — 2026-11-28
+
+Automated GitHub Actions deployments previously ran `git reset --hard origin/main` inside `/opt/daily_meals`, which overwrote local VPS edits made to the Git-tracked `deploy/Caddyfile` (where other sites hosted on the same Hetzner VPS—such as the main website—were configured) and brought down the main website on every deploy.
+
+`deploy/Caddyfile` was updated to keep only the `{$SITE_ADDRESS::80}` reverse proxy block for DailyMeals and load external site configurations via `import /etc/caddy/sites/*.caddy`. `compose.production.yml` now mounts `./deploy/caddy.d:/etc/caddy/sites:ro` on the `caddy` service, `deploy/caddy.d/README.md` ensures the directory exists in Git while `.gitignore` ignores `/deploy/caddy.d/*` (except `!/deploy/caddy.d/README.md`) so `*.caddy` drop-ins are preserved untouched across `git reset --hard origin/main`. The `deploy` job in `.github/workflows/ci.yml` was hardened to back up any unexpected local edits in `deploy/Caddyfile` to a non-`.caddy` timestamped file under `deploy/caddy.d/` before resetting and to recreate `caddy` (`--force-recreate --no-deps caddy`) only when the tracked `deploy/Caddyfile` blob SHA actually changes, avoiding bind-mount inode staleness without restarting Caddy during normal Rails deploys. `deploy/HETZNER_GUIDE.md` and `README.md` were updated to document the drop-in workflow and zero-downtime `caddy validate` / `caddy reload` commands.
+
+`spec/deploy/caddy_config_spec.rb` was added to guard the Caddy import directive, Compose volume mounts, `.gitignore` rules, and CI deploy safeguards. The RSpec suite closed at 152 examples, 0 failures, RuboCop reported 0 offenses across 91 files, Brakeman (`--except EOLRails`) reported 0 security warnings, and `docker compose -f compose.production.yml config --quiet` plus an end-to-end `git reset --hard` deploy simulation passed cleanly.
+
+---
+
 ## [FIX-04] Biteclub Brand Favicon & PWA Icons — 2026-11-27
 
 DailyMeals still served the default Rails 8 red placeholder square for `public/icon.svg` and `public/icon.png` without a `public/favicon.ico`, causing browser tabs and mobile home screen PWA icons to display a red box instead of the DailyMeals brand identity.

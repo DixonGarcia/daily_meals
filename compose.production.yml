@@ -51,6 +51,7 @@ services:
       - proxy
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy.d:/etc/caddy/sites:ro
       - caddy_data:/data
       - caddy_config:/config
 
