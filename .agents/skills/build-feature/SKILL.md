@@ -1,11 +1,11 @@
 ---
 name: build-feature
-description: Guide for implementing a DailyMeals feature from an existing specification using TDD, Rails 8, English/Spanish separation, and the Biteclub theme. Creates a feat/ branch from a fresh main.
+description: Guide for implementing a DailyMeals feature from an approved specification using TDD, Rails 8, English/Spanish separation, and the Biteclub theme on the active feat/ branch.
 ---
 
 # Implement a Feature (`build-feature`)
 
-Use this skill to build and implement a feature after its specification files have been merged into `main` via `merge-spec`.
+Use this skill to build and implement a feature after its specification files have been approved and sealed on the feature branch via `merge-spec`.
 
 ---
 
@@ -54,7 +54,7 @@ git branch --show-current
 
 ## Step 2: Read & Analyze Specification Files
 
-1. Read the specification files already present on `main`:
+1. Read the approved specification files on the active branch:
    - `_product/<domain>/overview.md`
    - `_product/<domain>/implementation.md`
 2. Also inspect the existing codebase in parallel:
@@ -133,10 +133,12 @@ If the feature introduces new views, verify that the application layout (`app/vi
 
 ## Step 6: Verification & Refactoring
 
-### 6.1. Full Test Suite
-Run the complete suite to guarantee no regressions:
+### 6.1. Full Test Suite & Static Checks
+Run the complete suite and CI linters/scanners to guarantee zero regressions, offenses, or deprecation warnings:
 ```bash
 bundle exec rspec
+bin/rubocop
+bundle exec brakeman --no-pager --except EOLRails
 ```
 
 ### 6.2. Refactor & Document

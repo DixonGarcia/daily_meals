@@ -1,6 +1,6 @@
 ---
 name: close-feature
-description: Mandatory last step of every feature or fix cycle. Writes a prose entry in History.md, merges the feat branch into main, deletes implementation artifacts, and removes the lifecycle state file.
+description: Mandatory last step of every feature or fix cycle. Writes a prose entry in History.md, deletes implementation artifacts and lifecycle state, pushes the branch, opens a Pull Request to main, verifies CI, and pauses for explicit user approval before merge.
 ---
 
 # Close a Feature (`close-feature`)
@@ -11,7 +11,7 @@ description: Mandatory last step of every feature or fix cycle. Writes a prose e
 
 ## 🔄 Lifecycle State
 
-**This is Step 6 (final) of the feature lifecycle.**
+**This is Step 7 (final) of the feature lifecycle.**
 
 **Prerequisite check** — Before proceeding, read `_product/current.yml` and verify:
 ```bash
@@ -19,6 +19,7 @@ cat _product/current.yml
 ```
 - The file exists.
 - `lifecycle.review-implementation.status` is `done`.
+- `lifecycle.qa.status` is `done` or `skipped`.
 - `current_step` is `close-feature`.
 
 If the prerequisite is not met, stop and tell the user which step needs to be completed first.
@@ -51,10 +52,12 @@ Read the feature ID from `_product/current.yml` (`feature.id`).
 
 ## 🚀 Step-by-Step Closing Workflow
 
-### Step 1: Verify All Tests Pass
-Run the full test suite. Do not close the feature if there are failures.
+### Step 1: Verify All Tests & CI Checks Pass
+Run the full RSpec suite, RuboCop, and Brakeman. Do not close the feature if there are failures, offenses, warnings, or deprecations.
 ```bash
 bundle exec rspec
+bin/rubocop
+bundle exec brakeman --no-pager --except EOLRails
 ```
 
 ### Step 2: Verify Lifecycle State
@@ -101,13 +104,13 @@ gh pr checks --watch --fail-fast
 ```
 > **Mandatory pause & server boundary**: Present the Pull Request link to the user and **wait for explicit user review/approval** before merging (merging into `main` triggers GitHub Actions to deploy automatically). The AI agent must **never** SSH into or interact directly with the remote VPS server unless explicitly requested by the user.
 
-### Step 6: Confirm Closure
+### Step 6: Confirm Closure & PR Status
 Reply to the user confirming:
 1. The `History.md` entry was written (include the ID and title).
 2. `implementation.md` and `mockups/` were deleted from `_product/<domain>/`.
 3. `_product/current.yml` was removed — no feature is currently open.
-4. Branch `feat/<FEAT-XX>-<slug>` was merged into `main` and deleted.
-5. The next available feature ID (e.g., "Next: FEAT-04").
+4. Branch `feat/<FEAT-XX>-<slug>` (or `fix/<FIX-XX>-<slug>`) was pushed, the Pull Request against `main` was opened with link provided, CI checks (`scan_ruby`, `lint`, `test`) passed, and the PR is awaiting explicit user approval before merging.
+5. The next available feature ID (e.g., "Next: FEAT-11").
 
 ---
 

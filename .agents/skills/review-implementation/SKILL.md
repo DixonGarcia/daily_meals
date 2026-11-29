@@ -25,7 +25,7 @@ If the prerequisite is not met, stop and tell the user which step needs to be co
 
 **After completing the review**, update `_product/current.yml` on disk:
 - Set `lifecycle.review-implementation.status` to `done` and add `completed_at: "YYYY-MM-DD"`.
-- Set `current_step` to `close-feature`.
+- Set `current_step` to `qa` (or `close-feature` if there are no UI/user-facing changes and the user confirms skipping QA, marking `lifecycle.qa.status: skipped`).
 
 > This is a local disk write only — `current.yml` is gitignored and never committed.
 
@@ -35,10 +35,10 @@ If the prerequisite is not met, stop and tell the user which step needs to be co
 
 ### 1. Security Analysis (Critical Priority)
 
-- **Params** — Verify that controllers use `params.expect` (Rails 8+), not the older `params.require` paradigm.
+- **Params & Status Codes** — Verify controllers use native Rails 8 `params.expect` (not `params.require`), `:unprocessable_content` (not deprecated `:unprocessable_entity`), and zero deprecation warnings.
 - **SQL Injection** — Inspect raw SQL, AREL, and string interpolations inside `ActiveRecord` queries.
-- **Authentication / Authorization** — Confirm that all protected endpoints have proper access checks.
-- **XSS & Input Sanitization** — Verify HTML escaping in views and proper input sanitization.
+- **Authentication / Authorization** — Confirm all protected endpoints require authentication and guest-accessible (`allow_guest_access`) endpoints never write to the DB (e.g., use `HouseholdSetting.current_or_default`, guard `AiChatSession` creation).
+- **XSS & Input Sanitization** — Verify HTML escaping in views (no `.html_safe` on untrusted data) and run `bundle exec brakeman --no-pager --except EOLRails` + `bin/rubocop`.
 
 ### 2. Stability Assessment (Critical Priority)
 
