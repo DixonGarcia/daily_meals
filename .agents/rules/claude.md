@@ -27,11 +27,11 @@ This rule defines the coding style, language conventions, TDD workflows, and env
 
 ### 3.1. Test-Driven Development (TDD)
 Before writing any implementation code:
-1. Define the feature specification in a subfolder inside `_product/` (e.g. `_product/feature_name/specification.md`).
-2. Write unit specs for models in `spec/models/` and requests in `spec/requests/`.
+1. Define the feature specification in a subfolder inside `_product/<domain>/` (`overview.md`, `implementation.md`, and `mockups/` via `build-spec`).
+2. Write unit specs for models/services in `spec/models/` and `spec/services/`, and integration specs in `spec/requests/`.
 3. Run the test suite and verify failures.
 4. Implement the minimal code required to pass the tests.
-5. Refactor and ensure all tests are green.
+5. Refactor and ensure RSpec, RuboCop (`bin/rubocop`), and Brakeman (`--except EOLRails`) are all green with zero deprecation warnings.
 
 ### 3.2. Clean Specs & Code
 - Prefer standard Rails/RSpec reflection matchers for association testing to avoid unnecessary dependency bloat:
@@ -54,7 +54,7 @@ Before writing any implementation code:
   ```
 - **Ship to Learn**: Prototype quality is valid. Do not over-engineer or polish prematurely; focus on shipping to gather feedback and learn.
 - **Fix Root Causes, Not Symptoms**: Avoid implementing quick workarounds for symptoms. Investigate and fix the root of the problem.
-- **Modern Rails Parameters**: Use `params.expect` instead of `params.require` for handling controller parameters (following Rails 7.2+ conventions).
+- **Modern Rails Parameters & Status Codes**: Use native Rails 8 `params.expect` instead of `params.require`, and `:unprocessable_content` instead of deprecated `:unprocessable_entity`. Keep the test suite at zero deprecation warnings.
 - **Fail Loudly (Bang Methods)**: Prefer bang methods (e.g., `save!`, `create!`, `update!`, `destroy!`) so that errors explode and trigger exceptions rather than failing silently, unless handling failures gracefully is a core requirement of the flow.
 - **Positive Method Naming**: Use positive names for boolean and query methods (e.g., use `active?` instead of `inactive?`, `visible?` instead of `hidden?`).
 - **Idiomatic Rails**: Aim to write pure, clean Rails by following standard framework conventions and design patterns.
@@ -90,12 +90,14 @@ psql -U postgres -c "CREATE ROLE dixon WITH SUPERUSER LOGIN;"
 ---
 
 ## 6. Required Feature Workflow
-For any new feature development, the agent must strictly follow and enforce the following sequence of steps:
-1. **`build-spec`**: Outline and write the specifications (`overview.md` and `implementation.md`), and design HTML mockup variations inside `_product/<domain>/mockups/` (if the feature has UI components).
-2. **`choose-mockup`**: Present the mockup variations to the user, help them choose their preferred option, and document the selection.
-3. **`build-feature`**: Implement the backend models, migrations, controllers, locales, HTML/ERB views, and specs in a Test-Driven Development (TDD) loop.
-4. **`review-implementation`**: Perform a staff-level code review for security, stability, code style/localization, and performance.
-5. **`qa`**: Quality assurance validation (to be defined in detail in a future skill update).
+For any new feature development on protected `main`, the agent must strictly follow and enforce this single-PR sequence:
+1. **`build-spec`**: Branch `feat/<FEAT-XX>-<slug>` from fresh `main`, write `_product/<domain>/overview.md` and `implementation.md`, and design 2 HTML mockup variants in `_product/<domain>/mockups/` (if UI changes exist).
+2. **`choose-mockup`**: Present the mockup variations to the user, record their selection, and delete the discarded variant.
+3. **`merge-spec`**: Confirm explicit user approval and seal the specification on the active `feat/` branch (without merging locally into protected `main`).
+4. **`build-feature`**: Implement migrations, models, services, controllers, locales, views, and specs in a Test-Driven Development (TDD) loop on the same branch.
+5. **`review-implementation`**: Perform a staff-level code review for security, stability, code style/localization, and performance.
+6. **`qa`**: Run Playwright visual and functional QA across desktop (`1280x800`) and mobile (`390x844`) viewports against a live local server (when UI or user-facing flows changed).
+7. **`close-feature`** *(mandatory)*: Append a prose entry to `History.md`, remove `implementation.md`, `mockups/`, and `_product/current.yml`, push the branch, open a Pull Request to `main`, verify CI (`scan_ruby`, `lint`, `test`), and pause for explicit user approval before merging.
 
 ### Workflow Enforcement Guidance:
 * If the user attempts to request actions belonging to a later step (for instance, requesting code implementation in `build-feature` before a specification exists or a mockup variant has been chosen), the agent **MUST** remind the user of the expected next step in the workflow.

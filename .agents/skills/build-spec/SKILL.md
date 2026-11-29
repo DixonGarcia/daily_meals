@@ -1,6 +1,6 @@
 ---
 name: build-spec
-description: Guide for creating a formal feature specification inside _product/<domain>/ before any implementation begins. Creates a spec/ branch from a fresh main.
+description: Guide for creating a formal feature specification inside _product/<domain>/ before any implementation begins. Creates a feat/ branch from a fresh main.
 ---
 
 # Build a Feature Specification (`build-spec`)
@@ -31,8 +31,7 @@ feature:
   domain: domain_name  # e.g., shopping_list
 
 branches:
-  spec: spec/FEAT-XX-short-slug   # e.g., spec/feat-03-shopping-list
-  feat: ~                          # set later by build-feature
+  feat: feat/FEAT-XX-short-slug    # e.g., feat/feat-11-weekly-budget
 
 lifecycle:
   build-spec:            { status: done, completed_at: "YYYY-MM-DD" }
@@ -40,6 +39,7 @@ lifecycle:
   merge-spec:            { status: pending }
   build-feature:         { status: pending }
   review-implementation: { status: pending }
+  qa:                    { status: pending }
   close-feature:         { status: pending }
 
 current_step: choose-mockup
@@ -63,7 +63,7 @@ Before creating any spec file, synchronize with the remote and create the featur
 
 ```bash
 git checkout main
-git pull origin main
+git pull --ff-only origin main
 git checkout -b feat/<FEAT-XX>-<short-slug>
 # e.g.: git checkout -b feat/feat-08-guest-view
 ```
@@ -107,7 +107,7 @@ For any UI components, design and save mockups in `_product/<domain>/mockups/`.
 
 ### Step 1: Pre-flight & Git Setup
 1. Read `History.md` and `_product/current.yml` (pre-flight checks above).
-2. Run the git workflow to create the `spec/<FEAT-XX>-<slug>` branch.
+2. Run the git workflow to create the `feat/<FEAT-XX>-<slug>` branch.
 
 ### Step 2: Research Context
 1. Check your current context for relevant models, controllers, and rules already loaded.
