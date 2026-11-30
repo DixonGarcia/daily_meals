@@ -197,8 +197,13 @@ class AiCopilotService
       return false if session.proposed_dishes.blank?
 
       ActiveRecord::Base.transaction do
-        persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
-        session.update!(proposed_dishes: [])
+        created_dishes_by_name = persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
+        updated_shortlist = Array(session.shortlist).map do |item|
+          name = (item["name"] || item[:name]).to_s
+          dish_id = item["dish_id"] || item[:dish_id] || created_dishes_by_name[name.downcase]
+          { "dish_id" => dish_id, "name" => name }
+        end
+        session.update!(proposed_dishes: [], shortlist: updated_shortlist)
       end
       return true
     end
@@ -830,17 +835,21 @@ class AiCopilotService
   # @param dish_overrides [Hash, ActionController::Parameters, nil]
   # @return [Array<Hash>]
   def extract_dishes_to_persist(proposed_dishes, dish_overrides)
-    if dish_overrides.present?
+    if dish_overrides.present? && (dish_overrides.is_a?(Hash) || dish_overrides.respond_to?(:to_unsafe_h))
       raw_hash = dish_overrides.respond_to?(:to_unsafe_h) ? dish_overrides.to_unsafe_h : dish_overrides.to_h
-      raw_hash.values.map do |d_val|
+      raw_hash.values.filter_map do |d_val|
+        next unless d_val.is_a?(Hash)
+
         d = d_val.with_indifferent_access
-        raw_ings = (d[:ingredients] || {}).values
+        raw_ings = d[:ingredients].is_a?(Hash) ? d[:ingredients].values : []
         {
           included: cast_bool(d.fetch(:included, "1")),
           name: d[:name],
           categories: d[:categories],
           category: d[:category],
-          ingredients: raw_ings.map do |i_val|
+          ingredients: raw_ings.filter_map do |i_val|
+            next unless i_val.is_a?(Hash)
+
             i = i_val.with_indifferent_access
             {
               included: cast_bool(i.fetch(:included, "1")),
@@ -876,7 +885,9 @@ class AiCopilotService
   # @param proposed_plan [Array<Hash>]
   # @param created_dishes_by_name [Hash<String, Integer>]
   # @return [Array<Hash>]
-  def resolve_plan_dish_ids(proposed_plan, created_dishes_by_name)
+  def resolve_plan_dish_ids(proposed_plan, created_dishes_by_name, dish_ids_by_name: nil)
+    by_name = dish_ids_by_name || Dish.pluck(:id, :name).each_with_object({}) { |(id, name), h| h[name.downcase] = id }
+
     Array(proposed_plan).map do |entry|
       lunch_id = entry["lunch_dish_id"] || entry[:lunch_dish_id]
       dinner_id = entry["dinner_dish_id"] || entry[:dinner_dish_id]
@@ -884,11 +895,11 @@ class AiCopilotService
       dinner_new = (entry["dinner_new_dish_name"] || entry[:dinner_new_dish_name]).to_s.strip
 
       if lunch_id.blank? && lunch_new.present?
-        lunch_id = created_dishes_by_name[lunch_new.downcase] || Dish.where("LOWER(name) = ?", lunch_new.downcase).pick(:id)
+        lunch_id = created_dishes_by_name[lunch_new.downcase] || by_name[lunch_new.downcase]
       end
 
       if dinner_id.blank? && dinner_new.present?
-        dinner_id = created_dishes_by_name[dinner_new.downcase] || Dish.where("LOWER(name) = ?", dinner_new.downcase).pick(:id)
+        dinner_id = created_dishes_by_name[dinner_new.downcase] || by_name[dinner_new.downcase]
       end
 
       {
@@ -907,10 +918,14 @@ class AiCopilotService
   # @param created_dishes_by_name [Hash<String, Integer>]
   # @return [Array<Hash>]
   def resolve_plan_overrides(plan_overrides, proposed_plan, created_dishes_by_name)
+    return resolve_plan_dish_ids(proposed_plan, created_dishes_by_name) unless plan_overrides.is_a?(Hash) || plan_overrides.respond_to?(:to_unsafe_h)
+
     raw = plan_overrides.respond_to?(:to_unsafe_h) ? plan_overrides.to_unsafe_h : plan_overrides.to_h
     overrides_by_day = raw.stringify_keys
-    valid_dish_ids = Dish.pluck(:id).to_set
-    fallback_by_day = resolve_plan_dish_ids(proposed_plan, created_dishes_by_name).index_by { |e| e["day"] }
+    catalog_rows = Dish.pluck(:id, :name)
+    valid_dish_ids = catalog_rows.map(&:first).to_set
+    dish_ids_by_name = catalog_rows.each_with_object({}) { |(id, name), h| h[name.downcase] = id }
+    fallback_by_day = resolve_plan_dish_ids(proposed_plan, created_dishes_by_name, dish_ids_by_name: dish_ids_by_name).index_by { |e| e["day"] }
 
     MealPlan::DAYS_OF_WEEK.filter_map do |day|
       if overrides_by_day.key?(day)
@@ -921,13 +936,13 @@ class AiCopilotService
         fallback = fallback_by_day[day] || {}
 
         lunch_id = if day_override.key?("lunch_dish_id")
-          resolve_override_slot_value(day_override["lunch_dish_id"], created_dishes_by_name, valid_dish_ids)
+          resolve_override_slot_value(day_override["lunch_dish_id"], created_dishes_by_name, valid_dish_ids, dish_ids_by_name)
         else
           fallback["lunch_dish_id"]
         end
 
         dinner_id = if day_override.key?("dinner_dish_id")
-          resolve_override_slot_value(day_override["dinner_dish_id"], created_dishes_by_name, valid_dish_ids)
+          resolve_override_slot_value(day_override["dinner_dish_id"], created_dishes_by_name, valid_dish_ids, dish_ids_by_name)
         else
           fallback["dinner_dish_id"]
         end
@@ -944,8 +959,9 @@ class AiCopilotService
   # @param raw_value [Object]
   # @param created_dishes_by_name [Hash<String, Integer>]
   # @param valid_dish_ids [Set<Integer>]
+  # @param dish_ids_by_name [Hash<String, Integer>]
   # @return [Integer, nil]
-  def resolve_override_slot_value(raw_value, created_dishes_by_name, valid_dish_ids)
+  def resolve_override_slot_value(raw_value, created_dishes_by_name, valid_dish_ids, dish_ids_by_name)
     str = raw_value.to_s.strip
     return nil if str.blank?
 
@@ -953,7 +969,7 @@ class AiCopilotService
       dish_name = str.delete_prefix("new:").strip
       return nil if dish_name.blank?
 
-      return created_dishes_by_name[dish_name.downcase] || Dish.where("LOWER(name) = ?", dish_name.downcase).pick(:id)
+      return created_dishes_by_name[dish_name.downcase] || dish_ids_by_name[dish_name.downcase]
     end
 
     dish_id = str.to_i

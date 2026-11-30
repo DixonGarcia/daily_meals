@@ -21,7 +21,7 @@
   </div>
 
   <!-- 3-Step Conversational Phase Bar -->
-  <div class="copilot-phase-bar" role="status" aria-label="Fase de planificación">
+  <div class="copilot-phase-bar" role="status" aria-label="<%= t('ai_chat_sessions.phase_bar_aria') %>">
     <span class="copilot-phase-step <%= discussing ? 'is-active' : 'is-done' %>">
       <%= t('ai_chat_sessions.phase_step_discuss') %>
     </span>
@@ -153,7 +153,7 @@
                            name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][suggested_quantity]"
                            value="<%= i_qty %>"
                            class="proposed-qty-input"
-                           aria-label="Cantidad de <%= i_name %>">
+                           aria-label="<%= t('ai_chat_sessions.ingredient_quantity_aria', name: i_name) %>">
                   </div>
                 <% end %>
               </div>
@@ -166,9 +166,10 @@
         </button>
       <% end %>
     <% end %>
-  <% elsif proposed && (has_plan || has_new_dishes) %>
+  <% elsif proposed %>
     <!-- Phase 3: Editable Review Grid & Apply Form -->
-    <%= form_with url: apply_ai_chat_session_path(@active_chat_session), method: :post, local: true, class: "proposed-menu-preview" do %>
+    <% if has_plan || has_new_dishes %>
+      <%= form_with url: apply_ai_chat_session_path(@active_chat_session), method: :post, local: true, class: "proposed-menu-preview" do %>
       <div class="proposed-menu-header">
         <span class="proposed-menu-title">
           <%= t('ai_chat_sessions.preview_title') %>
@@ -230,7 +231,7 @@
                            name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][suggested_quantity]"
                            value="<%= i_qty %>"
                            class="proposed-qty-input"
-                           aria-label="Cantidad de <%= i_name %>">
+                           aria-label="<%= t('ai_chat_sessions.ingredient_quantity_aria', name: i_name) %>">
                   </div>
                 <% end %>
               </div>
@@ -306,15 +307,16 @@
         </div>
       <% end %>
 
-      <button type="submit" class="update-day-btn btn-apply-menu">
-        <% if has_new_dishes && !has_plan %>
-          <%= t('ai_chat_sessions.apply_dishes_only_button') %>
-        <% elsif has_new_dishes %>
-          <%= t('ai_chat_sessions.apply_with_dishes_button') %>
-        <% else %>
-          <%= t('ai_chat_sessions.apply_button') %>
-        <% end %>
-      </button>
+        <button type="submit" class="update-day-btn btn-apply-menu">
+          <% if has_new_dishes && !has_plan %>
+            <%= t('ai_chat_sessions.apply_dishes_only_button') %>
+          <% elsif has_new_dishes %>
+            <%= t('ai_chat_sessions.apply_with_dishes_button') %>
+          <% else %>
+            <%= t('ai_chat_sessions.apply_button') %>
+          <% end %>
+        </button>
+      <% end %>
     <% end %>
 
     <!-- Phase 3 Back to Discussion Action (strictly outside the apply form) -->

@@ -267,6 +267,7 @@
 
     if (generateBtn && generateBtn.form) {
       generateBtn.form.addEventListener("submit", function() {
+        generateBtn.disabled = true;
         generateBtn.textContent = "<%= j t('ai_chat_sessions.generating_menu_button') %>";
       });
     }

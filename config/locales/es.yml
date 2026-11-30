@@ -204,6 +204,8 @@ es:
     delete_session: "🗑️"
     delete_confirm: "¿Eliminar esta conversación de planificación?"
     history_label: "Conversación activa:"
+    phase_bar_aria: "Fase de planificación"
+    ingredient_quantity_aria: "Cantidad de %{name}"
     phase_step_discuss: "① Conversar"
     phase_step_propose: "② Propuesta"
     phase_step_accept: "③ Aceptar"
