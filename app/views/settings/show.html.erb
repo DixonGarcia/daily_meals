@@ -1,5 +1,5 @@
 <div class="settings-container">
-  <div class="header-actions" style="margin-bottom: 1rem;">
+  <div class="header-actions settings-header-row">
     <h2 class="section-title"><%= t('settings.show.title') %></h2>
   </div>
 
@@ -9,6 +9,12 @@
        aria-selected="<%= @active_tab == 'diet' %>"
        class="settings-tab-link <%= 'active' if @active_tab == 'diet' %>">
       <%= t('settings.show.tabs.diet') %>
+    </a>
+    <a href="<%= settings_path(tab: 'dishes') %>"
+       role="tab"
+       aria-selected="<%= @active_tab == 'dishes' %>"
+       class="settings-tab-link <%= 'active' if @active_tab == 'dishes' %>">
+      <%= t('settings.show.tabs.dishes') %>
     </a>
     <a href="<%= settings_path(tab: 'integrations') %>"
        role="tab"
@@ -20,12 +26,12 @@
 
   <% if @active_tab == "diet" %>
     <section class="card settings-panel">
-      <h3 class="section-subtitle" style="margin: 0 0 0.35rem 0;"><%= t('settings.diet.title') %></h3>
-      <p class="settings-subtitle" style="margin-bottom: 1.25rem;"><%= t('settings.diet.subtitle') %></p>
+      <h3 class="section-subtitle settings-panel-title"><%= t('settings.diet.title') %></h3>
+      <p class="settings-subtitle settings-panel-intro"><%= t('settings.diet.subtitle') %></p>
 
       <%= form_with model: @household_setting, url: update_household_settings_path, method: :patch, local: true do |f| %>
         <% if @household_setting.errors.any? %>
-          <div class="flash flash-alert" style="margin-bottom: 1.25rem;">
+          <div class="flash flash-alert settings-panel-errors">
             <ul>
               <% @household_setting.errors.full_messages.each do |msg| %>
                 <li><%= msg %></li>
@@ -52,12 +58,16 @@
                           placeholder: t('settings.diet.guidelines_placeholder') %>
         </div>
 
-        <%= f.submit t('settings.diet.submit'), class: "btn-action", style: "width: 100%;" %>
+        <%= f.submit t('settings.diet.submit'), class: "btn-action settings-submit-btn" %>
       <% end %>
+    </section>
+  <% elsif @active_tab == "dishes" %>
+    <section class="card settings-panel">
+      <%= render "dishes/catalog", dishes: @dishes, embedded: true %>
     </section>
   <% else %>
     <section class="card settings-panel">
-      <p class="settings-subtitle" style="margin-bottom: 1.25rem;">
+      <p class="settings-subtitle settings-panel-intro">
         <%= t('settings.show.integrations_intro') %>
       </p>
       <%= render "api_keys/manager", api_keys: @api_keys, api_key: @api_key, return_to: @return_to %>

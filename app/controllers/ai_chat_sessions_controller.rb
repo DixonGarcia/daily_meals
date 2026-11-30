@@ -4,8 +4,30 @@ class AiChatSessionsController < ApplicationController
   before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item]
 
   rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
-    redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.rate_limited")
+    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited")
   }
+
+  # GET /ai_chat
+  # Renders the dedicated 3-phase conversational Gemini AI planner workspace.
+  # Optionally pre-targets a specific ISO week when ?week= is provided during Phase 1 discussion.
+  #
+  # @return [void]
+  def show
+    @active_chat_session = resolve_active_chat_session
+    pretarget_week_from_params(@active_chat_session)
+
+    @household_setting = HouseholdSetting.current_or_default
+    @current_week = PlanningWeek.current
+    @upcoming_week = PlanningWeek.upcoming
+    @copilot_target_week = @active_chat_session.target_week
+    @dishes = Dish.order(:name)
+    @dishes_by_id = @dishes.index_by(&:id)
+    @copilot_target_plans_by_date = if @active_chat_session.proposed_plan.present?
+      MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
+    else
+      {}
+    end
+  end
 
   # POST /ai_chat_sessions
   # Creates a new persisted chat session and sets it as active.
@@ -19,16 +41,16 @@ class AiChatSessionsController < ApplicationController
       week_start_date: PlanningWeek.default_for_planning.start_date
     )
     session[:active_ai_chat_session_id] = chat_session.id
-    redirect_to root_path(anchor: "ai-copilot-panel"), notice: t("ai_chat_sessions.controller.created")
+    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.created")
   end
 
   # PATCH /ai_chat_sessions/:id/switch
-  # Switches the currently active chat session in the dashboard.
+  # Switches the currently active chat session in the AI chat workspace.
   #
   # @return [void]
   def switch
     session[:active_ai_chat_session_id] = @chat_session.id
-    redirect_to root_path(anchor: "ai-copilot-panel")
+    redirect_to ai_chat_path
   end
 
   # POST /ai_chat_sessions/:id/generate_menu
@@ -38,11 +60,11 @@ class AiChatSessionsController < ApplicationController
   def generate_menu
     session[:active_ai_chat_session_id] = @chat_session.id
     AiCopilotService.new.generate_menu!(session: @chat_session)
-    redirect_to root_path(anchor: "ai-copilot-panel"), notice: t("ai_chat_sessions.controller.menu_generated")
+    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.menu_generated")
   rescue GeminiClient::ConfigurationError
-    redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.missing_api_key")
+    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.missing_api_key")
   rescue GeminiClient::ApiError
-    redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.api_error")
+    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.api_error")
   end
 
   # PATCH /ai_chat_sessions/:id/back_to_discussion
@@ -52,7 +74,7 @@ class AiChatSessionsController < ApplicationController
   def back_to_discussion
     session[:active_ai_chat_session_id] = @chat_session.id
     AiCopilotService.new.back_to_discussion!(@chat_session)
-    redirect_to root_path(anchor: "ai-copilot-panel")
+    redirect_to ai_chat_path
   end
 
   # DELETE /ai_chat_sessions/:id/remove_shortlist_item
@@ -62,7 +84,7 @@ class AiChatSessionsController < ApplicationController
   def remove_shortlist_item
     session[:active_ai_chat_session_id] = @chat_session.id
     AiCopilotService.new.remove_shortlist_item!(@chat_session, name: params.expect(:name))
-    redirect_to root_path(anchor: "ai-copilot-panel")
+    redirect_to ai_chat_path
   end
 
   # POST /ai_chat_sessions/:id/apply
@@ -82,10 +104,10 @@ class AiChatSessionsController < ApplicationController
       if was_proposed
         redirect_to root_path(view: "week", week: @chat_session.target_week.key), notice: t("ai_chat_sessions.controller.applied")
       else
-        redirect_to root_path(anchor: "ai-copilot-panel"), notice: t("ai_chat_sessions.controller.dishes_saved")
+        redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.dishes_saved")
       end
     else
-      redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_sessions.controller.apply_error")
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.apply_error")
     end
   end
 
@@ -96,10 +118,46 @@ class AiChatSessionsController < ApplicationController
   def destroy
     @chat_session.destroy!
     session.delete(:active_ai_chat_session_id) if session[:active_ai_chat_session_id] == @chat_session.id
-    redirect_to root_path(anchor: "ai-copilot-panel"), notice: t("ai_chat_sessions.controller.deleted")
+    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.deleted")
   end
 
   private
+
+  # Finds the single active AiChatSession or creates a default initial session.
+  #
+  # @return [AiChatSession]
+  def resolve_active_chat_session
+    if session[:active_ai_chat_session_id].present?
+      found = AiChatSession.includes(:ai_chat_messages).find_by(id: session[:active_ai_chat_session_id])
+      return found if found
+    end
+
+    latest = AiChatSession.includes(:ai_chat_messages).order(updated_at: :desc).first
+    return latest if latest
+
+    created = AiChatSession.create!(
+      title: "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m')})",
+      parameters: AiChatSession::DEFAULT_PARAMETERS,
+      week_start_date: PlanningWeek.default_for_planning.start_date
+    )
+    session[:active_ai_chat_session_id] = created.id
+    created
+  end
+
+  # Updates the active session's target week when a valid ?week= param is passed during Phase 1 discussion
+  # without an active proposed plan.
+  #
+  # @param chat_session [AiChatSession]
+  # @return [void]
+  def pretarget_week_from_params(chat_session)
+    return if params[:week].blank?
+    return unless chat_session.discussing? && chat_session.proposed_plan.blank?
+
+    requested_week = PlanningWeek.parse_strict(params[:week])
+    return unless requested_week && chat_session.week_start_date != requested_week.start_date
+
+    chat_session.update!(week_start_date: requested_week.start_date)
+  end
 
   # Finds the target AiChatSession by ID.
   #

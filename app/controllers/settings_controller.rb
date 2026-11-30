@@ -1,7 +1,7 @@
-# Consolidates secondary configuration views (Household Diet Profile and API Integrations).
+# Consolidates secondary configuration views (Household Diet Profile, Dishes Catalog, and API Integrations).
 class SettingsController < ApplicationController
   # Allowed tab identifiers for /settings.
-  VALID_TABS = %w[diet integrations].freeze
+  VALID_TABS = %w[diet dishes integrations].freeze
 
   # GET /settings
   # Renders the consolidated settings view with the requested active tab.
@@ -31,15 +31,21 @@ class SettingsController < ApplicationController
 
   private
 
-  # Loads collections required by the tabbed settings view.
+  # Loads only the collections required by the active settings tab.
   #
   # @param preserve_household [Boolean] Keep @household_setting with validation errors when re-rendering.
   # @return [void]
   def load_settings_collections(preserve_household: false)
-    @household_setting ||= HouseholdSetting.current unless preserve_household
-    @api_keys = ApiKey.order(created_at: :desc)
-    @api_key = ApiKey.new
-    @return_to = "settings"
+    case @active_tab
+    when "diet"
+      @household_setting ||= HouseholdSetting.current unless preserve_household
+    when "dishes"
+      @dishes = Dish.includes(dish_ingredients: :ingredient).order(:name)
+    when "integrations"
+      @api_keys = ApiKey.order(created_at: :desc)
+      @api_key = ApiKey.new
+      @return_to = "settings"
+    end
   end
 
   # Permits strong parameters for HouseholdSetting using Rails 8 params.expect.

@@ -48,7 +48,7 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
   - `GET /` (`MealPlansController#index` — defaults to Day View `?view=day`, Week View `?view=week`). Never instantiate `AiChatSession` or write `HouseholdSetting` for guests.
   - `GET /shopping_list` (`ShoppingListsController#show` — `localStorage` check-off & offline extras keyed by Caracas ISO week `%G-W%V`, WhatsApp export).
   - `GET /dishes` & `GET /dishes/:id` (`DishesController`).
-- **Owner-only web routes**: `PATCH /meal_plans/update_day`, `PATCH /meal_plans/update_week` (single transactional Week View form), `POST /meal_plans/copy_previous_week`, `/ai_chat_sessions/*`, `/ai_copilot/{export,import}`, `/dishes/{new,create,edit,update,destroy,suggest_ingredients}`, `/ingredients/*`, `GET /settings` (`tab=diet|integrations`), `PATCH /settings/household`, `/api_keys/*`.
+- **Owner-only web routes**: `PATCH /meal_plans/update_day`, `PATCH /meal_plans/update_week` (single transactional Week View form), `POST /meal_plans/copy_previous_week`, `GET /ai_chat` (dedicated 3-phase AI planner), `/ai_chat_sessions/*`, `/ai_copilot/{export,import}`, `/dishes/{new,create,edit,update,destroy,suggest_ingredients}`, `/ingredients/*`, `GET /settings` (`tab=diet|dishes|integrations`), `PATCH /settings/household`, `/api_keys/*`.
 - **Rate limits (`rate_limit`)**: `SessionsController#create` (`5/15m`), `AiChatMessagesController#create` (`15/5m`), `DishesController#suggest_ingredients` (`15/5m`).
 - **JSON API (`/api/v1`)**: `Api::V1::BaseController < ActionController::API`, Bearer token (`ApiKey`). Exposes `GET` + `POST .../import` for `/api/v1/dishes` and `/api/v1/meal_plans` (includes nested `lunch_dish`/`dinner_dish`, ingredients, and `defrost_items`).
 
@@ -57,9 +57,9 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
 ## UI, Biteclub Theme, Mobile & PWA
 
 - **Biteclub palette (`app/assets/stylesheets/application.css`)**: `#ffffff` / `#f8f9fa` backgrounds, Charcoal `#141414`, Lime Green `#9bc024`, Action Blue `#0094e4`, `#e9e9e9` borders, `box-shadow: 0 4px 20px rgba(0,0,0,0.05)`. No heavy gradients, no inline styles, no `.html_safe`.
-- **Mobile navbar budget (`390x844` / `412x915`)**: Keep max 4 top-level links (`Calendario`, `Compras`, `Platos`, `Configuración` owner-only) plus `Entrar`/`Salir`. Secondary catalogs (`Ingredientes`) live inside `/dishes`, not the navbar.
+- **Mobile navbar budget (`390x844` / `412x915`)**: Keep max 4 top-level links — owner sees `Calendario`, `Compras`, `Chat IA`, `Configuración` (+ `Salir`), with `Platos` inside `/settings?tab=dishes` and `Ingredientes` inside the dishes catalog; guest sees `Calendario`, `Compras`, `Platos` (+ `Entrar`).
 - **Daily UX**: Authenticated Day View is read-first with an on-demand edit toggle and clickable tomorrow defrost radar strip.
-- **PWA & cache busting**: `app/views/pwa/manifest.json.erb` + `service-worker.js` (network-first cache `CACHE_NAME = "dailymeals-v2"` for `/`, `/shopping_list`, `/dishes`; skips `/api/`, `/session`, `/settings`). When changing `public/icon.{svg,png}` or `public/favicon.ico`, bump both `?v=N` query strings and `CACHE_NAME`.
+- **PWA & cache busting**: `app/views/pwa/manifest.json.erb` + `service-worker.js` (network-first cache `CACHE_NAME = "dailymeals-v4"` for `/`, `/shopping_list`, `/dishes`; skips `/api/`, `/session`, `/settings`, `/ai_chat`). When changing `public/icon.{svg,png}` or `public/favicon.ico`, bump both `?v=N` query strings and `CACHE_NAME`.
 - **Privacy**: `<meta name="robots" content="noindex, nofollow">` and `public/robots.txt` disallow all crawlers.
 
 ---

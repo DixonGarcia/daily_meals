@@ -1,7 +1,7 @@
 # Handles sending user messages and planning parameters to Gemini within an AiChatSession.
 class AiChatMessagesController < ApplicationController
   rate_limit to: 15, within: 5.minutes, only: :create, with: -> {
-    redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.rate_limited")
+    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited")
   }
 
   # POST /ai_chat_sessions/:ai_chat_session_id/ai_chat_messages
@@ -18,7 +18,7 @@ class AiChatMessagesController < ApplicationController
 
     content = msg_params[:content].to_s.strip
     if content.blank?
-      redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.blank_message")
+      redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.blank_message")
       return
     end
 
@@ -41,10 +41,10 @@ class AiChatMessagesController < ApplicationController
       target_week: msg_params[:target_week]
     )
 
-    redirect_to root_path(anchor: "ai-copilot-panel")
+    redirect_to ai_chat_path
   rescue GeminiClient::ConfigurationError
-    redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.missing_api_key")
+    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.missing_api_key")
   rescue GeminiClient::ApiError
-    redirect_to root_path(anchor: "ai-copilot-panel"), alert: t("ai_chat_messages.controller.api_error")
+    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.api_error")
   end
 end

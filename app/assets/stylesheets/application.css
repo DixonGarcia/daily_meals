@@ -3139,3 +3139,88 @@ html {
   border-color: var(--color-secondary);
   background: #ffffff;
 }
+
+/* =========================================================
+   FEAT-15: Dedicated AI Chat Screen & Settings Dishes Tab
+   ========================================================= */
+.ai-chat-page {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.ai-chat-page .ai-copilot-card {
+  width: 100%;
+}
+
+.ai-chat-page .copilot-chat-thread {
+  min-height: 240px;
+  max-height: 460px;
+}
+
+.settings-header-row {
+  margin-bottom: 1rem;
+}
+
+.settings-panel-title {
+  margin: 0 0 0.35rem 0;
+}
+
+.settings-panel-intro {
+  margin-bottom: 1.25rem;
+}
+
+.settings-panel-errors {
+  margin-bottom: 1.25rem;
+}
+
+.settings-submit-btn {
+  width: 100%;
+}
+
+.settings-dishes-header {
+  margin-bottom: 1rem;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.dish-catalog-empty {
+  color: var(--color-subtitle);
+  text-align: center;
+  font-style: italic;
+  padding: 1rem 0;
+}
+
+.dish-catalog-link {
+  font-weight: 700;
+  color: var(--blue-high);
+}
+
+.dish-catalog-link:hover {
+  text-decoration: underline;
+}
+
+.dish-catalog-actions-col {
+  text-align: right;
+}
+
+.dish-catalog-actions-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.dish-catalog-action-btn {
+  font-size: 0.85rem;
+  padding: 0.4rem 0.8rem;
+}
+
+@media (max-width: 640px) {
+  .ai-chat-page .copilot-chat-thread {
+    min-height: 200px;
+    max-height: 52vh;
+  }
+}

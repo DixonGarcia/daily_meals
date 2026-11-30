@@ -10,8 +10,9 @@ FEAT-11 is the foundational PR in a multi-PR evolution of DailyMeals:
 - **FEAT-11 (this spec)**: Dated `meal_plans`, `PlanningWeek`, calendar week navigation, `"Copiar semana anterior"`, dated defrost radar, guest week clamping (current + next week only), `MealPlanHistory` removal, and week-aware `/api/v1/meal_plans`.
 - **FEAT-12 (next)**: Week-aware Shopping List (`/shopping_list?week=`, Fri–Sun default to next week) + target week selector and recent-weeks context in the AI Copilot chat.
 - **FEAT-13 (planned)**: Per-slot `"No se cocinó"` (skipped/not cooked) status so mid-week deviations (e.g., eating out) stay visible without daily friction and are excluded from defrost alerts, shopping lists, and AI repetition penalties.
-- **FEAT-14 (planned)**: 3-phase conversational AI Copilot (**Discuss** with removable *"Platos en la mira"* shortlist chips → **Generate Menu** → **Editable Review Grid & Accept**).
-- **FEAT-15 (future backlog)**: Persistent Pantry & Fridge Inventory database + server-backed shopping list check-offs (marking what was actually purchased vs. not purchased) so the AI Copilot can recommend dishes based on ingredients currently on hand in the fridge/pantry.
+- **FEAT-14 (implemented)**: 3-phase conversational AI Copilot (**Discuss** with removable *"Platos en la mira"* shortlist chips → **Generate Menu** → **Editable Review Grid & Accept**).
+- **FEAT-15 (implemented)**: Dedicated `/ai_chat` workspace, minimalist mobile-first `/` dashboard, and navbar reorganization (`Calendario`, `Compras`, `Chat IA`, `Configuración` with `Platos` tab inside `/settings`).
+- **FEAT-16 (future backlog)**: Persistent Pantry & Fridge Inventory database + server-backed shopping list check-offs (marking what was actually purchased vs. not purchased) so the AI Copilot can recommend dishes based on ingredients currently on hand in the fridge/pantry.
 
 ## 2. Concepts & Domain Terminology
 - **PlanningWeek**: An immutable ISO-8601 week value object (Monday through Sunday) calculated strictly in the `Caracas` time zone (`Date.current`). Identified by its canonical ISO key `%G-W%V` (e.g., `2026-W49`, correctly handling 53-week ISO years like `2026-W53` → `2027-W01`).
