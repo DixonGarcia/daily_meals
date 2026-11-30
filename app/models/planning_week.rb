@@ -5,8 +5,6 @@ class PlanningWeek
   KEY_FORMAT = "%G-W%V".freeze
   # Regex validating ISO week key syntax before parsing.
   KEY_REGEX = /\A\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])\z/.freeze
-  # Short Spanish month abbreviations for compact week range labels.
-  SPANISH_SHORT_MONTHS = %w[ene feb mar abr may jun jul ago sep oct nov dic].freeze
 
   attr_reader :start_date
 
@@ -24,19 +22,28 @@ class PlanningWeek
     new(Date.current.next_week(:monday))
   end
 
+  # Parses an ISO week key strictly, returning nil when blank, malformed, or out of range.
+  # Use this on mutating endpoints so invalid input never silently targets the current week.
+  #
+  # @param key [String, nil]
+  # @return [PlanningWeek, nil]
+  def self.parse_strict(key)
+    raw = key.to_s.strip
+    return nil unless raw.match?(KEY_REGEX)
+
+    parsed_date = Date.strptime("#{raw}-1", "#{KEY_FORMAT}-%u")
+    week = new(parsed_date)
+    week.key == raw ? week : nil
+  rescue ArgumentError, TypeError
+    nil
+  end
+
   # Parses an ISO week key (e.g. "2026-W49") into a PlanningWeek, falling back to current when invalid.
   #
   # @param key [String, nil]
   # @return [PlanningWeek]
   def self.parse(key)
-    raw = key.to_s.strip
-    return current unless raw.match?(KEY_REGEX)
-
-    parsed_date = Date.strptime("#{raw}-1", "#{KEY_FORMAT}-%u")
-    week = new(parsed_date)
-    week.key == raw ? week : current
-  rescue ArgumentError, TypeError
-    current
+    parse_strict(key) || current
   end
 
   # Parses an ISO date string safely, returning nil when blank or invalid.
@@ -148,12 +155,13 @@ class PlanningWeek
     current? || self == self.class.upcoming
   end
 
-  # Returns a compact Spanish date range label (e.g. "30 nov – 6 dic").
+  # Returns a compact localized date range label (e.g. "30 nov – 6 dic").
   #
   # @return [String]
   def formatted_range
-    start_month = SPANISH_SHORT_MONTHS[start_date.month - 1]
-    end_month = SPANISH_SHORT_MONTHS[end_date.month - 1]
+    short_months = I18n.t("planning_week.short_months")
+    start_month = short_months[start_date.month - 1]
+    end_month = short_months[end_date.month - 1]
     "#{start_date.day} #{start_month} – #{end_date.day} #{end_month}"
   end
 

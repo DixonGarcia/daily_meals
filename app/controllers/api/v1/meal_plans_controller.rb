@@ -38,7 +38,13 @@ class Api::V1::MealPlansController < Api::V1::BaseController
   #
   # @return [void]
   def import
-    week = params[:week].present? ? PlanningWeek.parse(params[:week]) : PlanningWeek.current
+    week = if params[:week].present?
+      PlanningWeek.parse_strict(params[:week])
+    else
+      PlanningWeek.current
+    end
+    return render json: { error: "Invalid week parameter" }, status: :unprocessable_content unless week
+
     meal_plan_payload = params.expect(meal_plan: [ [ :date, :day, :lunch_dish_id, :dinner_dish_id ] ])
 
     if MealPlan.import_schedule!(meal_plan_payload, week: week)

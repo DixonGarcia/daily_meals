@@ -49,6 +49,12 @@ RSpec.describe "MealPlans", type: :request do
         expect(response.body).to include("Semana 50")
         expect(response.body).to include("Pescado con arroz y aguacate")
         expect(response.body).not_to include(I18n.t("meal_plans.index.copy_previous_week"))
+
+        MealPlan.create!(date: Date.new(2026, 12, 14), lunch_dish: dish)
+        get root_path(view: "day", date: "2026-12-13")
+        expect(response).to have_http_status(:success)
+        expect(response.body).not_to include("tomorrow-radar-strip")
+        expect(response.body).not_to include("Carne molida con papas")
       end
     end
   end

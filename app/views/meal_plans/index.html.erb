@@ -88,31 +88,33 @@
                    view_mode: @view_mode,
                    detailed: true %>
 
-        <% tomorrow_weekday = @tomorrow_date.strftime("%A") %>
-        <% tomorrow_name = "#{t("days_of_week.#{tomorrow_weekday.downcase}", default: tomorrow_weekday)} #{@tomorrow_date.day}" %>
-        <% tomorrow_prefix = @selected_date == @today ? t('meal_plans.index.tomorrow_prefix', day: tomorrow_name) : t('meal_plans.index.next_day_prefix', day: tomorrow_name) %>
-        <a href="<%= root_path(view: 'day', date: @tomorrow_date.iso8601) %>" class="tomorrow-radar-strip">
-          <div class="tomorrow-radar-top">
-            <span class="tomorrow-radar-label"><%= tomorrow_prefix %></span>
-            <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
-          </div>
-
-          <% if @tomorrow_plan.lunch_dish.present? || @tomorrow_plan.dinner_dish.present? %>
-            <div class="tomorrow-radar-dishes">
-              <span>☀️ <strong><%= @tomorrow_plan.lunch_dish&.name || t('meal_plans.index.none') %></strong></span>
-              <span class="tomorrow-radar-sep">·</span>
-              <span>🌙 <strong><%= @tomorrow_plan.dinner_dish&.name || t('meal_plans.index.none') %></strong></span>
+        <% if @tomorrow_visible %>
+          <% tomorrow_weekday = @tomorrow_date.strftime("%A") %>
+          <% tomorrow_name = "#{t("days_of_week.#{tomorrow_weekday.downcase}", default: tomorrow_weekday)} #{@tomorrow_date.day}" %>
+          <% tomorrow_prefix = @selected_date == @today ? t('meal_plans.index.tomorrow_prefix', day: tomorrow_name) : t('meal_plans.index.next_day_prefix', day: tomorrow_name) %>
+          <a href="<%= root_path(view: 'day', date: @tomorrow_date.iso8601) %>" class="tomorrow-radar-strip">
+            <div class="tomorrow-radar-top">
+              <span class="tomorrow-radar-label"><%= tomorrow_prefix %></span>
+              <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
             </div>
-          <% else %>
-            <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
-          <% end %>
 
-          <% if @tomorrow_defrost_items.any? %>
-            <div class="defrost-pill">
-              <%= t('meal_plans.index.defrost_alert', items: @tomorrow_defrost_items.join(", ")) %>
-            </div>
-          <% end %>
-        </a>
+            <% if @tomorrow_plan.lunch_dish.present? || @tomorrow_plan.dinner_dish.present? %>
+              <div class="tomorrow-radar-dishes">
+                <span>☀️ <strong><%= @tomorrow_plan.lunch_dish&.name || t('meal_plans.index.none') %></strong></span>
+                <span class="tomorrow-radar-sep">·</span>
+                <span>🌙 <strong><%= @tomorrow_plan.dinner_dish&.name || t('meal_plans.index.none') %></strong></span>
+              </div>
+            <% else %>
+              <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
+            <% end %>
+
+            <% if @tomorrow_defrost_items.any? %>
+              <div class="defrost-pill">
+                <%= t('meal_plans.index.defrost_alert', items: @tomorrow_defrost_items.join(", ")) %>
+              </div>
+            <% end %>
+          </a>
+        <% end %>
       </div>
     <% else %>
       <% if authenticated? && @week_empty %>

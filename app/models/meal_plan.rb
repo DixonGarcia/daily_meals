@@ -45,6 +45,7 @@ class MealPlan < ApplicationRecord
   def self.save_week!(week, entries)
     return false unless entries.is_a?(Array)
 
+    existing_by_date = in_week(week).index_by(&:date)
     success = true
     ActiveRecord::Base.transaction do
       entries.each do |item|
@@ -54,7 +55,7 @@ class MealPlan < ApplicationRecord
           raise ActiveRecord::Rollback
         end
 
-        plan = find_or_initialize_by(date: target_date)
+        plan = existing_by_date[target_date] ||= new(date: target_date)
         plan.lunch_dish_id = (item[:lunch_dish_id] || item["lunch_dish_id"]).presence
         plan.dinner_dish_id = (item[:dinner_dish_id] || item["dinner_dish_id"]).presence
 
@@ -65,6 +66,8 @@ class MealPlan < ApplicationRecord
       end
     end
     success
+  rescue ActiveRecord::InvalidForeignKey
+    false
   end
 
   # Atomically imports an array of schedule entries into the given PlanningWeek (defaults to current week).
@@ -87,6 +90,7 @@ class MealPlan < ApplicationRecord
     source_by_date = in_week(from).index_by(&:date)
     return 0 if source_by_date.empty?
 
+    target_by_date = in_week(to).index_by(&:date)
     copied_slots = 0
     ActiveRecord::Base.transaction do
       from.dates.each_with_index do |source_date, offset|
@@ -94,7 +98,7 @@ class MealPlan < ApplicationRecord
         next unless source_plan
 
         target_date = to.start_date + offset
-        target_plan = find_or_initialize_by(date: target_date)
+        target_plan = target_by_date[target_date] ||= new(date: target_date)
         changed = false
 
         if source_plan.lunch_dish_id.present? && (overwrite || target_plan.lunch_dish_id.blank?)

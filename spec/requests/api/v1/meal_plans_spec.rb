@@ -95,6 +95,23 @@ RSpec.describe "Api::V1::MealPlans", type: :request do
 
         expect(response).to have_http_status(:unprocessable_content)
       end
+
+      it "rejects malformed week parameter instead of mutating current week" do
+        bad_week_payload = {
+          week: "2026-W99",
+          meal_plan: [
+            { day: "Monday", lunch_dish_id: dish_lunch.id, dinner_dish_id: nil }
+          ]
+        }
+
+        expect {
+          post import_api_v1_meal_plans_path,
+               params: bad_week_payload.to_json,
+               headers: { "Authorization" => "Bearer #{token}", "Content-Type" => "application/json" }
+        }.not_to change(MealPlan, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
     end
   end
 end

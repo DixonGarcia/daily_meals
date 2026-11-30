@@ -17,11 +17,16 @@ class MealPlansController < ApplicationController
     resolve_calendar_context
 
     @meal_plans_by_date = MealPlan.for_week(@week)
-    @tomorrow_date = @selected_date + 1
-    @tomorrow_plan = @meal_plans_by_date[@tomorrow_date] ||
-                     MealPlan.with_dishes_and_ingredients.find_by(date: @tomorrow_date) ||
-                     MealPlan.new(date: @tomorrow_date)
-    @tomorrow_defrost_items = @tomorrow_plan.defrost_ingredient_names
+    if @view_mode == "day"
+      @tomorrow_date = @selected_date + 1
+      @tomorrow_visible = authenticated? || PlanningWeek.new(@tomorrow_date).guest_accessible?
+      if @tomorrow_visible
+        @tomorrow_plan = @meal_plans_by_date[@tomorrow_date] ||
+                         MealPlan.with_dishes_and_ingredients.find_by(date: @tomorrow_date) ||
+                         MealPlan.new(date: @tomorrow_date)
+        @tomorrow_defrost_items = @tomorrow_plan.defrost_ingredient_names
+      end
+    end
     @week_empty = @meal_plans_by_date.values.all? { |p| p.lunch_dish_id.blank? && p.dinner_dish_id.blank? }
 
     @household_setting = HouseholdSetting.current_or_default
@@ -31,7 +36,8 @@ class MealPlansController < ApplicationController
 
     return unless authenticated?
 
-    @has_previous_week_meals = MealPlan.in_week(@week.previous)
+    @has_previous_week_meals = @view_mode == "week" && @week_empty &&
+                               MealPlan.in_week(@week.previous)
                                        .where("lunch_dish_id IS NOT NULL OR dinner_dish_id IS NOT NULL")
                                        .exists?
     @dishes = Dish.order(:name)
@@ -61,6 +67,8 @@ class MealPlansController < ApplicationController
     else
       redirect_to root_path(redirect_params), alert: t("meal_plans.controller.error_update", day: day_translated, errors: plan.errors.full_messages.join(", "))
     end
+  rescue ActiveRecord::InvalidForeignKey
+    redirect_to root_path(redirect_params), alert: t("meal_plans.controller.invalid_dish")
   end
 
   # PATCH /meal_plans/update_week
@@ -68,7 +76,9 @@ class MealPlansController < ApplicationController
   #
   # @return [void]
   def update_week
-    week = PlanningWeek.parse(params.expect(:week))
+    week = PlanningWeek.parse_strict(params.expect(:week))
+    return head :unprocessable_content unless week
+
     raw_days = params[:days]
     unless raw_days.is_a?(ActionController::Parameters) || raw_days.is_a?(Hash)
       return redirect_to root_path(view: "week", week: week.key), alert: t("meal_plans.controller.invalid_week_dates")
@@ -76,6 +86,9 @@ class MealPlansController < ApplicationController
 
     valid_date_keys = week.dates.map(&:iso8601)
     submitted_keys = raw_days.keys.map(&:to_s)
+    if submitted_keys.empty?
+      return redirect_to root_path(view: "week", week: week.key), alert: t("meal_plans.controller.invalid_week_dates")
+    end
     unless submitted_keys.all? { |key| valid_date_keys.include?(key) }
       return head :unprocessable_content
     end
@@ -104,7 +117,11 @@ class MealPlansController < ApplicationController
   #
   # @return [void]
   def copy_previous_week
-    week = PlanningWeek.parse(params.expect(:week))
+    week = PlanningWeek.parse_strict(params.expect(:week))
+    unless week
+      return redirect_to root_path(view: "week"), alert: t("meal_plans.controller.invalid_week")
+    end
+
     copied_count = MealPlan.copy_week!(from: week.previous, to: week, overwrite: false)
 
     if copied_count.positive?

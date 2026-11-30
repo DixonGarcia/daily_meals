@@ -1,4 +1,6 @@
 es:
+  planning_week:
+    short_months: [ "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic" ]
   meal_plans:
     index:
       title: "📆 Calendario Semanal de Comidas"
@@ -57,6 +59,8 @@ es:
       week_updated: "¡Plan semanal guardado con éxito!"
       error_week_update: "No se pudo guardar el plan semanal: %{errors}"
       invalid_date: "La fecha seleccionada no es válida."
+      invalid_week: "La semana seleccionada no es válida."
+      invalid_dish: "Uno de los platos seleccionados ya no existe en el catálogo."
       invalid_week_dates: "Las fechas enviadas no pertenecen a la semana seleccionada."
       copied_previous_week: "Se copiaron %{count} comidas de la semana anterior."
       nothing_to_copy: "No hubo comidas disponibles para copiar de la semana anterior."

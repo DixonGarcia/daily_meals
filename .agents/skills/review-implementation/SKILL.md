@@ -5,7 +5,18 @@ description: Guide for performing a thorough security, stability, localization, 
 
 # Review an Implementation (`review-implementation`)
 
-Use this skill whenever you need to review implementation code, database migrations, controllers, views, or pull requests in the DailyMeals application. Act as a senior staff-level code reviewer ensuring stability, security, localization compliance, and adherence to the Biteclub design system.
+Use this skill whenever you need to review implementation code, database migrations, controllers, views, or pull requests in the DailyMeals application.
+
+---
+
+## 🤖 Independent Subagent Review & Triage Workflow (Mandatory)
+
+To prevent self-review blind spots, **never rely solely on self-review**:
+
+1. **Spawn an Independent Reviewer Subagent**: Launch a fresh-context subagent (`invoke_subagent`, e.g., `TypeName: "research"`, `Role: "Staff Code Reviewer"`) to inspect `git diff <base>..HEAD` and the touched files using the Review Framework below.
+2. **Triage Findings (Orchestrator Decision)**: When the reviewer subagent returns its report, evaluate every finding against scope, risk, and maintainability:
+   - **Worth Fixing Now**: Security bugs, data-integrity/transaction gaps, N+1 queries, guest-boundary leaks, broken edge cases, missing i18n, or high-leverage readability/DRY fixes. Apply these immediately and re-run `bundle exec rspec`, `bin/rubocop`, and `bundle exec brakeman --no-pager --except EOLRails`.
+   - **Not Worth Changing / Defer**: Nitpicks, speculative abstractions, out-of-scope refactors, or premature optimizations. Explicitly note why they were skipped.
 
 ---
 
