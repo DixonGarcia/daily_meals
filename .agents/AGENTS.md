@@ -19,15 +19,15 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
 
 ## Domain, Schema & Services Map
 
-### Models (`app/models/` — 9 tables in `db/schema.rb`)
+### Models (`app/models/` — 8 tables in `db/schema.rb` + `PlanningWeek` value object)
 
 | Model / Table | Key Columns & Constants | Notable Behavior / Invariants |
 | :--- | :--- | :--- |
+| `PlanningWeek` (value object) | `KEY_FORMAT = "%G-W%V"` | Immutable ISO week (`Monday..Sunday`) in Caracas time zone. Helpers: `.current`, `.upcoming`, `.parse`, `.parse_date`, `#guest_accessible?`, `#formatted_range`, `#date_for_weekday`. |
 | `Dish` (`dishes`) | `name` (uniq), `categories` (JSONB GIN), `category` (legacy primary). `CATEGORIES`: `Breakfast`, `Lunch`, `Dinner`, `Snack`, `Other` | `categories=` and `before_validation` keep `category` synced with `categories.first`. Scope: `for_category(cat)`. Helper: `ApplicationHelper#dish_category_badge_class`. |
 | `Ingredient` (`ingredients`) | `name` (uniq), `supermarket_section`, `pantry_staple` (bool, default `false`) | `SECTIONS` ordered by Venezuelan market stops (`Verdulería`, `Carnicería`, `Charcutería`, `Lácteos`, `Panadería`, `Víveres`, `Despensa`, `Congelados`, `Bebidas`, `Limpieza`, `Otros`). Helpers: `normalize_section`, `find_or_create_normalized!`. |
 | `DishIngredient` (`dish_ingredients`) | `dish_id`, `ingredient_id` (uniq pair), `suggested_quantity` | Catalog quantities represent **single-serving (1 person)** portions. |
-| `MealPlan` (`meal_plans`) | `day_of_week` (uniq, `"Monday"`..`"Sunday"`), `lunch_dish_id`, `dinner_dish_id` | `DEFROST_SECTIONS = %w[Carnicería Congelados]`. Scope `with_dishes_and_ingredients`; helpers `next_day_for`, `import_schedule!`, `#defrost_ingredient_names`. |
-| `MealPlanHistory` (`meal_plan_histories`) | `year`, `week_number` (uniq pair), `week_start_date`, `week_end_date`, `plan_snapshot` (JSONB), `source` (`manual`\|`ai_copilot`\|`restore`) | `record_current_week!` auto-runs on manual day/week saves & AI plan applies. `restore_to_calendar!` matches by ID then case-insensitive name, skipping deleted dishes. |
+| `MealPlan` (`meal_plans`) | `date` (uniq), `lunch_dish_id`, `dinner_dish_id` (FK `on_delete: :nullify`) | `DEFROST_SECTIONS = %w[Carnicería Congelados]`. Scopes `with_dishes_and_ingredients`, `in_week(week)`; helpers `.for_week`, `.save_week!`, `.import_schedule!`, `.copy_week!`, `#day_of_week`, `#defrost_ingredient_names`. |
 | `HouseholdSetting` (`household_settings`) | Singleton: `servings_multiplier` (`1..10`, default `2`), `diet_guidelines` (text) | **Important**: use `current_or_default` on guest/read paths (no DB write); use `current` on authenticated writes. |
 | `AiChatSession` / `AiChatMessage` | `parameters`, `proposed_plan`, `proposed_dishes` (JSONB); cascade delete | Persistent Gemini pseudo-chat; single active session UI with `Nuevo chat`. |
 | `ApiKey` (`api_keys`) | `name`, `token_digest` (SHA-256 uniq), `active`, `last_used_at` | Plaintext token shown once on creation; never stored in cleartext. |
@@ -48,7 +48,7 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
   - `GET /` (`MealPlansController#index` — defaults to Day View `?view=day`, Week View `?view=week`). Never instantiate `AiChatSession` or write `HouseholdSetting` for guests.
   - `GET /shopping_list` (`ShoppingListsController#show` — `localStorage` check-off & offline extras keyed by Caracas ISO week `%G-W%V`, WhatsApp export).
   - `GET /dishes` & `GET /dishes/:id` (`DishesController`).
-- **Owner-only web routes**: `PATCH /meal_plans/update_day`, `PATCH /meal_plans/update_week` (single transactional Week View form), `/ai_chat_sessions/*`, `/ai_copilot/{export,import}`, `/dishes/{new,create,edit,update,destroy,suggest_ingredients}`, `/ingredients/*`, `GET /settings` (`tab=diet|history|integrations`), `PATCH /settings/household`, `/api_keys/*`, `/meal_plan_histories/{snapshot,restore,destroy}`.
+- **Owner-only web routes**: `PATCH /meal_plans/update_day`, `PATCH /meal_plans/update_week` (single transactional Week View form), `POST /meal_plans/copy_previous_week`, `/ai_chat_sessions/*`, `/ai_copilot/{export,import}`, `/dishes/{new,create,edit,update,destroy,suggest_ingredients}`, `/ingredients/*`, `GET /settings` (`tab=diet|integrations`), `PATCH /settings/household`, `/api_keys/*`.
 - **Rate limits (`rate_limit`)**: `SessionsController#create` (`5/15m`), `AiChatMessagesController#create` (`15/5m`), `DishesController#suggest_ingredients` (`15/5m`).
 - **JSON API (`/api/v1`)**: `Api::V1::BaseController < ActionController::API`, Bearer token (`ApiKey`). Exposes `GET` + `POST .../import` for `/api/v1/dishes` and `/api/v1/meal_plans` (includes nested `lunch_dish`/`dinner_dish`, ingredients, and `defrost_items`).
 

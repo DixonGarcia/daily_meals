@@ -129,7 +129,6 @@ class AiCopilotService
       if session.proposed_plan.present? && !calendar_disabled?(params)
         resolved_plan = resolve_plan_dish_ids(session.proposed_plan, created_dishes_by_name)
         apply_selective_meal_plan!(resolved_plan, allow_lunch: allow_lunch, allow_dinner: allow_dinner)
-        MealPlanHistory.record_current_week!(target_date: Date.current, source: "ai_copilot")
       end
 
       session.update!(status: "applied", proposed_plan: [], proposed_dishes: [])
@@ -236,7 +235,7 @@ class AiCopilotService
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
     ingredients = Ingredient.order(:name).map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
-    current_schedule = MealPlan.all.map do |mp|
+    current_schedule = MealPlan.in_week(PlanningWeek.current).map do |mp|
       { day: mp.day_of_week, lunch_dish_id: mp.lunch_dish_id, dinner_dish_id: mp.dinner_dish_id }
     end
 
@@ -377,13 +376,16 @@ class AiCopilotService
   # @param allow_lunch [Boolean]
   # @param allow_dinner [Boolean]
   # @return [void]
-  def apply_selective_meal_plan!(resolved_plan, allow_lunch:, allow_dinner:)
+  def apply_selective_meal_plan!(resolved_plan, allow_lunch:, allow_dinner:, week: PlanningWeek.current)
     resolved_plan.each do |item|
       day = item["day"] || item[:day]
+      target_date = week.date_for_weekday(day)
+      next unless target_date
+
       lunch_id = item["lunch_dish_id"] || item[:lunch_dish_id]
       dinner_id = item["dinner_dish_id"] || item[:dinner_dish_id]
 
-      plan = MealPlan.find_or_initialize_by(day_of_week: day)
+      plan = MealPlan.find_or_initialize_by(date: target_date)
       changed = false
 
       if allow_lunch && lunch_id.present?

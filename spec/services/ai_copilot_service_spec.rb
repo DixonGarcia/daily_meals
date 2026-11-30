@@ -31,11 +31,11 @@ RSpec.describe AiCopilotService do
 
       expect(service.import_plan(payload)).to be true
 
-      monday_plan = MealPlan.find_by(day_of_week: 'Monday')
+      monday_plan = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Monday'))
       expect(monday_plan.lunch_dish).to eq(dish1)
       expect(monday_plan.dinner_dish).to eq(dish2)
 
-      tuesday_plan = MealPlan.find_by(day_of_week: 'Tuesday')
+      tuesday_plan = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Tuesday'))
       expect(tuesday_plan.lunch_dish).to eq(dish2)
       expect(tuesday_plan.dinner_dish).to be_nil
     end
@@ -137,7 +137,7 @@ RSpec.describe AiCopilotService do
       expect(service.apply_session_plan!(chat_session)).to be true
       expect(chat_session.reload.applied?).to be true
 
-      wednesday = MealPlan.find_by(day_of_week: 'Wednesday')
+      wednesday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Wednesday'))
       expect(wednesday.lunch_dish).to eq(dish1)
       expect(wednesday.dinner_dish).to eq(dish2)
     end
@@ -185,7 +185,7 @@ RSpec.describe AiCopilotService do
       expect(new_dish.dish_ingredients.find_by(ingredient: existing_ing).suggested_quantity).to eq('750g')
       expect(Ingredient.find_by(name: 'Cilantro')).to be_nil
 
-      thursday = MealPlan.find_by(day_of_week: 'Thursday')
+      thursday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Thursday'))
       expect(thursday.lunch_dish).to eq(new_dish)
       expect(thursday.dinner_dish).to eq(dish2)
     end
@@ -220,7 +220,7 @@ RSpec.describe AiCopilotService do
     let(:service_with_client) { described_class.new(gemini_client: gemini_client) }
 
     it 'merges duplicate day entries returned by Gemini and preserves existing lunch when updating only dinner' do
-      MealPlan.create!(day_of_week: 'Monday', lunch_dish: dish1, dinner_dish: nil)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday('Monday'), lunch_dish: dish1, dinner_dish: nil)
       chat_session = AiChatSession.create!(
         title: 'Solo cenas',
         parameters: { 'days_scope' => 'weekdays', 'include_lunch' => false, 'include_dinner' => true, 'avoid_repetition' => true }
@@ -255,7 +255,7 @@ RSpec.describe AiCopilotService do
 
       expect(service_with_client.apply_session_plan!(chat_session)).to be true
 
-      monday = MealPlan.find_by!(day_of_week: 'Monday')
+      monday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Monday'))
       expect(monday.lunch_dish).to eq(dish1)
       expect(monday.dinner_dish.name).to eq('Hígado encebollado')
       expect(monday.dinner_dish.categories).to eq([ 'Lunch', 'Dinner' ])
@@ -266,7 +266,7 @@ RSpec.describe AiCopilotService do
     end
 
     it 'forces proposed_plan to empty when days_scope is none and creates dishes without touching MealPlan' do
-      MealPlan.create!(day_of_week: 'Monday', lunch_dish: dish1, dinner_dish: dish2)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday('Monday'), lunch_dish: dish1, dinner_dish: dish2)
       chat_session = AiChatSession.create!(
         title: 'Solo platos',
         proposed_plan: [ { 'day' => 'Monday', 'lunch_dish_id' => dish2.id } ]
@@ -298,22 +298,9 @@ RSpec.describe AiCopilotService do
 
       expect(service_with_client.apply_session_plan!(chat_session)).to be true
       expect(Dish.find_by(name: 'Pescado al vapor').categories).to eq([ 'Lunch', 'Dinner' ])
-      monday = MealPlan.find_by!(day_of_week: 'Monday')
+      monday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Monday'))
       expect(monday.lunch_dish).to eq(dish1)
       expect(monday.dinner_dish).to eq(dish2)
-      expect(MealPlanHistory.count).to eq(0)
-    end
-
-    it 'records MealPlanHistory with source ai_copilot when applying a calendar plan' do
-      chat_session = AiChatSession.create!(title: 'Menu semana', parameters: AiChatSession::DEFAULT_PARAMETERS)
-      chat_session.update!(
-        proposed_plan: [ { 'day' => 'Monday', 'lunch_dish_id' => dish1.id, 'dinner_dish_id' => dish2.id } ],
-        proposed_dishes: []
-      )
-
-      expect(service_with_client.apply_session_plan!(chat_session)).to be true
-      expect(MealPlanHistory.count).to eq(1)
-      expect(MealPlanHistory.last.source).to eq('ai_copilot')
     end
   end
 

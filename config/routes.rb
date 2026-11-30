@@ -24,6 +24,7 @@ Rails.application.routes.draw do
     collection do
       patch :update_day
       patch :update_week
+      post :copy_previous_week
     end
   end
 
@@ -45,14 +46,6 @@ Rails.application.routes.draw do
   resources :api_keys, only: [ :index, :create, :destroy, :update ]
   get "settings", to: "settings#show"
   patch "settings/household", to: "settings#update_household", as: :update_household_settings
-  resources :meal_plan_histories, only: [ :destroy ] do
-    collection do
-      post :snapshot
-    end
-    member do
-      post :restore
-    end
-  end
 
   namespace :api, defaults: { format: :json } do
     namespace :v1 do

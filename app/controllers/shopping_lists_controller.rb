@@ -13,13 +13,15 @@ class ShoppingListsController < ApplicationController
   # @return [void]
   def show
     @servings = resolve_servings
-    @grouped_list = ShoppingListGenerator.new(servings: @servings).generate_grouped
+    @week = PlanningWeek.current
+    current_plans = MealPlan.with_dishes_and_ingredients.in_week(@week).to_a
+    @grouped_list = ShoppingListGenerator.new(servings: @servings, meal_plans: current_plans).generate_grouped
     @fresh_sections = @grouped_list[:fresh]
     @pantry_sections = @grouped_list[:pantry]
     @fresh_count = @grouped_list[:fresh_count]
     @pantry_count = @grouped_list[:pantry_count]
     @total_count = @grouped_list[:total_count]
-    @week_key = Time.zone.today.strftime("%G-W%V")
+    @week_key = @week.key
   end
 
   private

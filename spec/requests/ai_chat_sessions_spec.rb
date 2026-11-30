@@ -61,7 +61,7 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
       expect(response).to redirect_to(root_path)
       expect(flash[:notice]).to eq(I18n.t("ai_chat_sessions.controller.applied"))
 
-      plan = MealPlan.find_by(day_of_week: "Monday")
+      plan = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday("Monday"))
       expect(plan.lunch_dish).to eq(dish1)
       expect(plan.dinner_dish).to eq(dish2)
       expect(chat_session.reload.applied?).to be true
@@ -103,7 +103,7 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
 
       new_dish = Dish.find_by!(name: "Arepas con perico")
       expect(new_dish.dish_ingredients.first.suggested_quantity).to eq("500g")
-      expect(MealPlan.find_by(day_of_week: "Friday").dinner_dish).to eq(new_dish)
+      expect(MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday("Friday")).dinner_dish).to eq(new_dish)
     end
 
     it "clears proposed_plan and proposed_dishes after applying and redirects to chat when only dishes were saved" do

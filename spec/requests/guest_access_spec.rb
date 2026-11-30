@@ -13,8 +13,7 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
   end
 
   before do
-    MealPlan::DAYS_OF_WEEK.each { |d| MealPlan.find_or_create_by!(day_of_week: d) }
-    MealPlan.find_by!(day_of_week: "Wednesday").update!(lunch_dish: lunch_dish)
+    MealPlan.create!(date: Date.new(2026, 11, 18), lunch_dish: lunch_dish)
   end
 
   describe "GET / (Guest Day View & Caracas Time Zone)" do
@@ -99,10 +98,13 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
       get settings_path
       expect(response).to redirect_to(new_session_path)
 
-      patch update_day_meal_plans_path, params: { day_of_week: "Wednesday", lunch_dish_id: nil }
+      patch update_day_meal_plans_path, params: { date: "2026-11-18", lunch_dish_id: nil }
       expect(response).to redirect_to(new_session_path)
 
-      patch update_week_meal_plans_path, params: { days: { Monday: { lunch_dish_id: nil, dinner_dish_id: nil } } }
+      patch update_week_meal_plans_path, params: { week: "2026-W47", days: { "2026-11-16" => { lunch_dish_id: nil, dinner_dish_id: nil } } }
+      expect(response).to redirect_to(new_session_path)
+
+      post copy_previous_week_meal_plans_path, params: { week: "2026-W47" }
       expect(response).to redirect_to(new_session_path)
     end
   end

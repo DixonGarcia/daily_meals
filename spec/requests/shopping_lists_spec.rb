@@ -15,8 +15,8 @@ RSpec.describe "ShoppingLists", type: :request do
 
   describe "GET /shopping_list (public guest access)", unauthenticated: true do
     before do
-      MealPlan.create!(day_of_week: "Monday", lunch_dish: dish)
-      MealPlan.create!(day_of_week: "Tuesday", lunch_dish: dish)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: dish)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Tuesday"), lunch_dish: dish)
     end
 
     it "renders the interactive shopping list without login using default 2 servings" do
@@ -69,8 +69,8 @@ RSpec.describe "ShoppingLists", type: :request do
     end
 
     before do
-      MealPlan.create!(day_of_week: "Monday", lunch_dish: dish, dinner_dish: dish_2)
-      MealPlan.create!(day_of_week: "Tuesday", lunch_dish: dish_3)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: dish, dinner_dish: dish_2)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Tuesday"), lunch_dish: dish_3)
     end
 
     it "renders a compact collapsible meal count toggle instead of a wall of dish names" do
