@@ -122,6 +122,27 @@ RSpec.describe ShoppingListGenerator do
         expect(beef_item[:quantity]).to eq('500g + 2 paquetes')
       end
     end
+
+    context 'when meal slots are marked as not cooked (FEAT-13)' do
+      before do
+        MealPlan.create!(
+          date: Date.new(2026, 11, 30),
+          lunch_dish: dish_1,
+          lunch_cooked: false,
+          dinner_dish: dish_2,
+          dinner_cooked: true
+        )
+      end
+
+      it 'excludes ingredients from uncooked slots while keeping cooked slots' do
+        result = described_class.new(servings: 1).generate
+
+        expect(result['Verdulería']).to be_nil
+        beef_item = result['Carnicería'].find { |item| item[:ingredient].name == 'Carne molida' }
+        expect(beef_item[:quantity]).to eq('500g')
+        expect(beef_item[:dishes]).to eq([ { name: 'Pasta boloñesa', count: 1 } ])
+      end
+    end
   end
 
   describe '#generate_grouped' do

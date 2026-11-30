@@ -20,6 +20,9 @@ es:
       plan_with_ai: "🤖 Planificar con IA"
       today_badge: "📍 Hoy"
       no_dish_assigned: "Sin plato asignado"
+      not_cooked_badge: "No se cocinó"
+      mark_not_cooked: "No se cocinó"
+      mark_cooked: "↺ Cocinado"
       ingredients_summary: "Ingredientes:"
       lunch: "☀️ Almuerzo"
       dinner: "🌙 Cena"
@@ -64,6 +67,10 @@ es:
       invalid_week_dates: "Las fechas enviadas no pertenecen a la semana seleccionada."
       copied_previous_week: "Se copiaron %{count} comidas de la semana anterior."
       nothing_to_copy: "No hubo comidas disponibles para copiar de la semana anterior."
+      invalid_slot: "La comida seleccionada no es válida."
+      slot_empty: "No hay un plato asignado en ese horario."
+      slot_marked_not_cooked: "Marcado como «No se cocinó»."
+      slot_marked_cooked: "Marcado nuevamente como cocinado."
   dishes:
     index:
       title: "🍽️ Catálogo de Platos"

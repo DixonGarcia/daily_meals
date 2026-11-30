@@ -131,11 +131,31 @@ RSpec.describe MealPlan, type: :model do
       expect(summary).to eq([
         {
           week: "2026-W47",
-          days: [ { day: "Monday", lunch: dish_1.name, dinner: dish_2.name } ]
+          days: [ { day: "Monday", lunch: dish_1.name, lunch_cooked: true, dinner: dish_2.name, dinner_cooked: true } ]
         },
         {
           week: "2026-W48",
-          days: [ { day: "Tuesday", lunch: dish_2.name, dinner: nil } ]
+          days: [ { day: "Tuesday", lunch: dish_2.name, lunch_cooked: true, dinner: nil, dinner_cooked: true } ]
+        }
+      ])
+    end
+
+    it "includes lunch_cooked and dinner_cooked flags for skipped slots" do
+      target_week = PlanningWeek.parse("2026-W49")
+      described_class.create!(
+        date: Date.new(2026, 11, 24),
+        lunch_dish: dish_1,
+        lunch_cooked: false,
+        dinner_dish: dish_2,
+        dinner_cooked: true
+      )
+
+      summary = described_class.recent_weeks_summary(before: target_week, count: 1)
+
+      expect(summary).to eq([
+        {
+          week: "2026-W48",
+          days: [ { day: "Tuesday", lunch: dish_1.name, lunch_cooked: false, dinner: dish_2.name, dinner_cooked: true } ]
         }
       ])
     end
@@ -145,6 +165,86 @@ RSpec.describe MealPlan, type: :model do
       described_class.create!(date: Date.new(2026, 11, 23), lunch_dish: nil, dinner_dish: nil)
 
       expect(described_class.recent_weeks_summary(before: target_week, count: 2)).to eq([])
+    end
+  end
+
+  describe "cooked status flags (FEAT-13)" do
+    let(:week_49) { PlanningWeek.parse("2026-W49") }
+    let(:week_50) { PlanningWeek.parse("2026-W50") }
+
+    it "defaults lunch_cooked and dinner_cooked to true" do
+      plan = described_class.create!(date: monday, lunch_dish: dish_1, dinner_dish: dish_2)
+      expect(plan.lunch_cooked?).to be(true)
+      expect(plan.dinner_cooked?).to be(true)
+    end
+
+    it "returns only cooked assigned dishes from #active_dishes" do
+      plan = described_class.create!(
+        date: monday,
+        lunch_dish: dish_1,
+        lunch_cooked: false,
+        dinner_dish: dish_2,
+        dinner_cooked: true
+      )
+      expect(plan.active_dishes).to eq([ dish_2 ])
+    end
+
+    it "excludes skipped slots from #defrost_ingredient_names" do
+      chicken = Ingredient.create!(name: "Pechuga de pollo", supermarket_section: "Carnicería")
+      frozen_peas = Ingredient.create!(name: "Guisantes congelados", supermarket_section: "Congelados")
+      DishIngredient.create!(dish: dish_1, ingredient: chicken, suggested_quantity: "90g")
+      DishIngredient.create!(dish: dish_2, ingredient: frozen_peas, suggested_quantity: "150g")
+
+      plan = described_class.create!(
+        date: monday + 1,
+        lunch_dish: dish_1,
+        lunch_cooked: false,
+        dinner_dish: dish_2,
+        dinner_cooked: true
+      )
+      expect(plan.defrost_ingredient_names).to eq([ "Guisantes congelados" ])
+    end
+
+    it "saves explicit cooked flags in .save_week! and resets cooked to true when dish changes without explicit flag" do
+      plan = described_class.create!(
+        date: monday,
+        lunch_dish: dish_1,
+        lunch_cooked: false,
+        dinner_dish: dish_2,
+        dinner_cooked: false
+      )
+
+      ok = described_class.save_week!(week_49, [
+        { date: monday.iso8601, lunch_dish_id: dish_2.id, dinner_dish_id: dish_2.id, dinner_cooked: "0" }
+      ])
+      expect(ok).to be(true)
+
+      plan.reload
+      expect(plan.lunch_dish).to eq(dish_2)
+      expect(plan.lunch_cooked?).to be(true)
+      expect(plan.dinner_dish).to eq(dish_2)
+      expect(plan.dinner_cooked?).to be(false)
+
+      # Clearing a dish resets cooked back to true
+      described_class.save_week!(week_49, [
+        { date: monday.iso8601, lunch_dish_id: dish_2.id, lunch_cooked: "0", dinner_dish_id: nil, dinner_cooked: "0" }
+      ])
+      plan.reload
+      expect(plan.lunch_cooked?).to be(false)
+      expect(plan.dinner_dish).to be_nil
+      expect(plan.dinner_cooked?).to be(true)
+    end
+
+    it "always sets copied slots to cooked: true in .copy_week! even when target row had false" do
+      described_class.create!(date: Date.new(2026, 11, 30), lunch_dish: dish_1, lunch_cooked: false, dinner_dish: dish_2)
+      described_class.create!(date: Date.new(2026, 12, 7), lunch_dish: nil, lunch_cooked: false, dinner_dish: nil, dinner_cooked: false)
+
+      copied = described_class.copy_week!(from: week_49, to: week_50)
+      expect(copied).to eq(2)
+
+      target = described_class.find_by!(date: Date.new(2026, 12, 7))
+      expect(target.lunch_cooked?).to be(true)
+      expect(target.dinner_cooked?).to be(true)
     end
   end
 end

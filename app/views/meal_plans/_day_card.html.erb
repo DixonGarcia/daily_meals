@@ -22,16 +22,40 @@
   </div>
 
   <% if authenticated? && view_mode == "week" %>
-    <div class="meal-slot meal-slot-spaced">
-      <span class="meal-label"><%= t('meal_plans.index.lunch') %></span>
+    <% lunch_skipped = plan.lunch_dish_id.present? && !plan.lunch_cooked? %>
+    <div class="meal-slot meal-slot-spaced<%= ' meal-slot-skipped' if lunch_skipped %>">
+      <div class="week-slot-header">
+        <span class="meal-label"><%= t('meal_plans.index.lunch') %></span>
+        <% if plan.lunch_dish_id.present? %>
+          <label class="week-slot-status-toggle">
+            <%= hidden_field_tag "days[#{date.iso8601}][lunch_cooked]", "1", id: nil %>
+            <%= check_box_tag "days[#{date.iso8601}][lunch_cooked]", "0", !plan.lunch_cooked?,
+                              id: "days_#{date.iso8601}_lunch_skipped",
+                              class: "week-slot-skipped-checkbox" %>
+            <span><%= t('meal_plans.index.not_cooked_badge') %></span>
+          </label>
+        <% end %>
+      </div>
       <%= select_tag "days[#{date.iso8601}][lunch_dish_id]",
                      options_from_collection_for_select(@dishes, :id, :name, plan.lunch_dish_id),
                      include_blank: t('meal_plans.index.none'),
                      class: "meal-dish-selector week-dish-selector" %>
     </div>
 
-    <div class="meal-slot meal-slot-last">
-      <span class="meal-label"><%= t('meal_plans.index.dinner') %></span>
+    <% dinner_skipped = plan.dinner_dish_id.present? && !plan.dinner_cooked? %>
+    <div class="meal-slot meal-slot-last<%= ' meal-slot-skipped' if dinner_skipped %>">
+      <div class="week-slot-header">
+        <span class="meal-label"><%= t('meal_plans.index.dinner') %></span>
+        <% if plan.dinner_dish_id.present? %>
+          <label class="week-slot-status-toggle">
+            <%= hidden_field_tag "days[#{date.iso8601}][dinner_cooked]", "1", id: nil %>
+            <%= check_box_tag "days[#{date.iso8601}][dinner_cooked]", "0", !plan.dinner_cooked?,
+                              id: "days_#{date.iso8601}_dinner_skipped",
+                              class: "week-slot-skipped-checkbox" %>
+            <span><%= t('meal_plans.index.not_cooked_badge') %></span>
+          </label>
+        <% end %>
+      </div>
       <%= select_tag "days[#{date.iso8601}][dinner_dish_id]",
                      options_from_collection_for_select(@dishes, :id, :name, plan.dinner_dish_id),
                      include_blank: t('meal_plans.index.none'),
@@ -42,11 +66,19 @@
       <%= render "meal_plans/readonly_meal_slot",
                  label: t('meal_plans.index.lunch'),
                  dish: plan.lunch_dish,
+                 cooked: plan.lunch_cooked?,
+                 plan_date: date,
+                 slot_name: "lunch",
+                 show_cooked_toggle: (view_mode == "day"),
                  detailed: detailed,
                  last_slot: false %>
       <%= render "meal_plans/readonly_meal_slot",
                  label: t('meal_plans.index.dinner'),
                  dish: plan.dinner_dish,
+                 cooked: plan.dinner_cooked?,
+                 plan_date: date,
+                 slot_name: "dinner",
+                 show_cooked_toggle: (view_mode == "day"),
                  detailed: detailed,
                  last_slot: true %>
     </div>

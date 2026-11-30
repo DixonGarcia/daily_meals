@@ -19,6 +19,8 @@ class Api::V1::MealPlansController < Api::V1::BaseController
         day_of_week: plan.day_of_week,
         lunch_dish_id: plan.lunch_dish_id,
         dinner_dish_id: plan.dinner_dish_id,
+        lunch_cooked: plan.lunch_cooked?,
+        dinner_cooked: plan.dinner_cooked?,
         lunch_dish: serialize_dish(plan.lunch_dish),
         dinner_dish: serialize_dish(plan.dinner_dish),
         defrost_items: plan.defrost_ingredient_names
