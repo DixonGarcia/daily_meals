@@ -239,7 +239,12 @@
       <% if has_plan || has_new_dishes %>
         <%= form_with url: apply_ai_chat_session_path(@active_chat_session), method: :post, local: true, class: "proposed-menu-preview" do %>
           <div class="proposed-menu-header">
-            <span class="proposed-menu-title"><%= t('ai_chat_sessions.preview_title') %></span>
+            <span class="proposed-menu-title">
+              <%= t('ai_chat_sessions.preview_title') %>
+              <% if has_plan %>
+                · <%= t('meal_plans.index.week_label', number: @copilot_target_week.week_number, range: @copilot_target_week.formatted_range) %>
+              <% end %>
+            </span>
             <span class="proposed-status-badge <%= @active_chat_session.applied? ? 'badge-applied' : 'badge-ready' %>">
               <%= @active_chat_session.applied? ? t('ai_chat_sessions.status_applied') : t('ai_chat_sessions.status_ready') %>
             </span>

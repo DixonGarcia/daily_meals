@@ -16,7 +16,7 @@ class ShoppingListsController < ApplicationController
     @servings = resolve_servings
     @current_week = PlanningWeek.current
     @upcoming_week = PlanningWeek.upcoming
-    @week = params[:week].present? ? PlanningWeek.parse(params[:week]) : PlanningWeek.default_for_planning
+    @week = PlanningWeek.parse_strict(params[:week]) || PlanningWeek.default_for_planning
     @week = PlanningWeek.default_for_planning if !authenticated? && !@week.guest_accessible?
 
     current_plans = MealPlan.with_dishes_and_ingredients.in_week(@week).to_a

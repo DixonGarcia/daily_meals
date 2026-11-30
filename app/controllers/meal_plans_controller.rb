@@ -44,7 +44,13 @@ class MealPlansController < ApplicationController
     @dishes_by_id = @dishes.index_by(&:id)
     @active_chat_session = resolve_active_chat_session
     @copilot_target_week = @active_chat_session.target_week
-    @copilot_target_plans_by_date = @copilot_target_week == @week ? @meal_plans_by_date : MealPlan.for_week(@copilot_target_week)
+    @copilot_target_plans_by_date = if @active_chat_session.proposed_plan.blank?
+      {}
+    elsif @copilot_target_week == @week
+      @meal_plans_by_date
+    else
+      MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
+    end
   end
 
   # PATCH /meal_plans/update_day

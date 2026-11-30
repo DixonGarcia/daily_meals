@@ -88,7 +88,7 @@ class AiCopilotService
     assistant_message = nil
     ActiveRecord::Base.transaction do
       session_attrs = { parameters: merged_params }
-      session_attrs[:week_start_date] = parsed_target_week.start_date if parsed_target_week
+      session_attrs[:week_start_date] = resolved_target_week.start_date if parsed_target_week || session.week_start_date.nil?
       session.update!(session_attrs)
 
       session.ai_chat_messages.create!(
