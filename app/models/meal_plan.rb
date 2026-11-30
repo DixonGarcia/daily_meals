@@ -208,6 +208,11 @@ class MealPlan < ApplicationRecord
       return
     end
 
+    if plan.persisted? && plan.will_save_change_to_attribute?(dish_attr) && plan.attribute_was(dish_attr).present?
+      plan.public_send(:"#{cooked_attr}=", true)
+      return
+    end
+
     has_explicit_flag = item.key?(cooked_attr) || item.key?(str_key)
     if has_explicit_flag
       raw_flag = item.key?(cooked_attr) ? item[cooked_attr] : item[str_key]

@@ -2822,6 +2822,12 @@ html {
   border-color: #d4d4d4;
 }
 
+.meal-slot.meal-slot-skipped {
+  border: 1px dashed #d4d4d4;
+  border-radius: 10px;
+  padding: 0.45rem 0.55rem;
+}
+
 .meal-slot-skipped .readonly-dish-link {
   color: var(--color-subtitle);
   text-decoration: line-through;

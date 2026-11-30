@@ -148,6 +148,27 @@ RSpec.describe "MealPlans", type: :request do
       patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-30", slot: "snack", view: "day" }
       expect(response).to redirect_to(root_path(view: "day", date: "2026-11-30"))
       expect(flash[:alert]).to be_present
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "not-a-date", slot: "lunch", view: "day" }
+      expect(flash[:alert]).to be_present
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-12-10", slot: "lunch", view: "day" }
+      expect(flash[:alert]).to be_present
+    end
+
+    it "resets lunch_cooked to true when replacing a skipped dish in update_week even if lunch_cooked=0 is sent" do
+      plan = MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish, lunch_cooked: false)
+
+      patch update_week_meal_plans_path, params: {
+        week: "2026-W50",
+        days: {
+          "2026-12-07" => { lunch_dish_id: dinner_dish.id, lunch_cooked: "0", dinner_dish_id: "" }
+        }
+      }
+
+      expect(response).to redirect_to(root_path(view: "week", week: "2026-W50"))
+      expect(plan.reload.lunch_dish).to eq(dinner_dish)
+      expect(plan.lunch_cooked?).to be(true)
     end
   end
 

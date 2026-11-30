@@ -471,6 +471,16 @@
       weeklyForm.querySelectorAll(".week-dish-selector").forEach(function(select) {
         select.addEventListener("change", function() {
           select.classList.add("selector-dirty");
+          const slotEl = select.closest(".meal-slot");
+          if (slotEl) {
+            const cb = slotEl.querySelector(".week-slot-skipped-checkbox");
+            if (cb) {
+              cb.checked = false;
+              const toggleLabel = cb.closest(".week-slot-skipped-toggle");
+              if (toggleLabel) toggleLabel.hidden = (select.value === "");
+            }
+            slotEl.classList.remove("meal-slot-skipped");
+          }
           weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
           weekSaveHint.classList.add("week-save-hint-dirty");
         });

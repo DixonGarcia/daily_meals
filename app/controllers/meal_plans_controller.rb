@@ -138,7 +138,7 @@ class MealPlansController < ApplicationController
     redirect_params = {
       view: view_param,
       date: (target_date&.iso8601 unless view_param == "week"),
-      week: (params[:week].presence if view_param == "week")
+      week: (PlanningWeek.parse_strict(params[:week])&.key if view_param == "week")
     }.compact
 
     unless target_date

@@ -408,13 +408,13 @@ class AiCopilotService
 
       if allow_lunch && lunch_id.present?
         plan.lunch_dish_id = lunch_id
-        plan.lunch_cooked = true if plan.will_save_change_to_lunch_dish_id?
+        plan.lunch_cooked = true
         changed = true
       end
 
       if allow_dinner && dinner_id.present?
         plan.dinner_dish_id = dinner_id
-        plan.dinner_cooked = true if plan.will_save_change_to_dinner_dish_id?
+        plan.dinner_cooked = true
         changed = true
       end
 
