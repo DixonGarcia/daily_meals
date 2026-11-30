@@ -25,12 +25,12 @@ class AiChatMessagesController < ApplicationController
     include_lunch = ActiveModel::Type::Boolean.new.cast(msg_params[:include_lunch])
     include_dinner = ActiveModel::Type::Boolean.new.cast(msg_params[:include_dinner])
     days_scope = msg_params[:days_scope].presence || "weekdays"
-    days_scope = "none" if !include_lunch && !include_dinner
+    days_scope = "weekdays" if days_scope == "none"
 
     parameters = {
       "days_scope" => days_scope,
-      "include_lunch" => days_scope == "none" ? false : include_lunch,
-      "include_dinner" => days_scope == "none" ? false : include_dinner,
+      "include_lunch" => include_lunch,
+      "include_dinner" => include_dinner,
       "avoid_repetition" => ActiveModel::Type::Boolean.new.cast(msg_params[:avoid_repetition])
     }
 

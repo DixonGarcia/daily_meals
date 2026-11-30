@@ -35,6 +35,9 @@ Rails.application.routes.draw do
     member do
       patch :switch
       post :apply
+      post :generate_menu
+      patch :back_to_discussion
+      delete :remove_shortlist_item
     end
     resources :ai_chat_messages, only: [ :create ]
   end
