@@ -40,7 +40,7 @@ class SettingsController < ApplicationController
     when "diet"
       @household_setting ||= HouseholdSetting.current unless preserve_household
     when "dishes"
-      @dishes = Dish.includes(dish_ingredients: :ingredient).order(:name)
+      @dishes = Dish.includes(:ingredients).order(:name)
     when "integrations"
       @api_keys = ApiKey.order(created_at: :desc)
       @api_key = ApiKey.new

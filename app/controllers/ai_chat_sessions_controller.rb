@@ -20,12 +20,14 @@ class AiChatSessionsController < ApplicationController
     @current_week = PlanningWeek.current
     @upcoming_week = PlanningWeek.upcoming
     @copilot_target_week = @active_chat_session.target_week
-    @dishes = Dish.order(:name)
-    @dishes_by_id = @dishes.index_by(&:id)
-    @copilot_target_plans_by_date = if @active_chat_session.proposed_plan.present?
-      MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
+    if @active_chat_session.proposed_plan.present?
+      @dishes = Dish.order(:name)
+      @dishes_by_id = @dishes.index_by(&:id)
+      @copilot_target_plans_by_date = MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
     else
-      {}
+      @dishes = []
+      @dishes_by_id = {}
+      @copilot_target_plans_by_date = {}
     end
   end
 
@@ -154,7 +156,8 @@ class AiChatSessionsController < ApplicationController
     return unless chat_session.discussing? && chat_session.proposed_plan.blank?
 
     requested_week = PlanningWeek.parse_strict(params[:week])
-    return unless requested_week && chat_session.week_start_date != requested_week.start_date
+    return unless requested_week && [ PlanningWeek.current, PlanningWeek.upcoming ].include?(requested_week)
+    return unless chat_session.week_start_date != requested_week.start_date
 
     chat_session.update!(week_start_date: requested_week.start_date)
   end

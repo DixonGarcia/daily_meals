@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-15] Dedicated AI Chat Screen, Minimalist Dashboard & Settings Dishes Tab — 2026-11-30
+
+Embedding the 3-phase Gemini AI Copilot directly inside the home calendar (`/`) made mobile browsing crowded, while keeping `Platos` in the 4-link owner navbar left no room for a dedicated AI planner destination. To make DailyMeals cleaner and more intuitive on mobile phones, the AI Copilot was moved to its own focused screen (`GET /ai_chat`) and the owner dishes catalog moved into a `🍽️ Platos` tab inside `⚙️ Configuración` (`/settings?tab=dishes`), keeping the mobile navbar strictly within its 4-link budget (`📆 Calendario`, `🛒 Compras`, `🤖 Chat IA`, `⚙️ Configuración` for the owner; `📆 Calendario`, `🛒 Compras`, `🍽️ Platos` for unauthenticated guests).
+
+`config/routes.rb` added owner-only `GET /ai_chat` (`ai_chat_path` -> `AiChatSessionsController#show`), moving `resolve_active_chat_session` out of `MealPlansController` and adding `?week=` pre-targeting constrained to selectable planning weeks (`PlanningWeek.current` and `PlanningWeek.upcoming`). The Copilot UI moved to `app/views/ai_chat_sessions/show.html.erb` and `_workspace.html.erb` in a centered `.ai-chat-page` layout; all conversational actions redirect back to `ai_chat_path`, while accepting a proposed menu (`POST /ai_chat_sessions/:id/apply`) flashes the Spanish confirmation toast and redirects directly to the loaded week on `/`. `SettingsController` added `"dishes"` to `VALID_TABS` with lazy per-tab loading (`Dish.includes(:ingredients).order(:name)`), `app/views/dishes/_catalog.html.erb` was extracted to share catalog markup DRYly between `/dishes` and `/settings?tab=dishes`, and `app/views/pwa/service-worker.js` now skips `/ai_chat` with `CACHE_NAME = "dailymeals-v4"`.
+
+An independent subagent code review caught an N+1 query in `SettingsController` (`includes(:ingredients)` vs `includes(dish_ingredients: :ingredient)`), `?week=` pre-targeting allowing past/unselectable weeks, and unnecessary `Dish.order(:name)` loading during Phase 1 discussion—all resolved before opening the stacked PR. The RSpec suite closed at 195 examples, 0 failures, RuboCop reported 0 offenses across 95 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-14] 3-Phase Conversational AI Copilot, Shortlist & Editable Review Grid — 2026-11-30
 
 The Gemini AI Copilot previously forced a full weekly `meal_plan` JSON payload on every chat turn (`GeminiClient::RESPONSE_SCHEMA`), preventing a natural back-and-forth discussion about cravings, available proteins, or missing catalog dishes before generating a schedule, and offering no way to tweak individual slots before accepting.
