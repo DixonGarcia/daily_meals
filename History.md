@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-11] Dated Weekly Calendar, Week Navigation & History Removal — 2026-11-30
+
+DailyMeals previously stored the weekly meal calendar as seven undated rows in `meal_plans` keyed by `day_of_week`, paired with a duplicate `meal_plan_histories` table that copied JSONB snapshots on every save. That structure prevented planning upcoming weeks without overwriting the current week, corrupted the closing week's snapshot whenever changes were applied on Sundays, and caused Sunday's tomorrow-defrost radar to inspect the same week's Monday instead of next Monday.
+
+Database migrations `ConvertMealPlansToDatedRows` and `DropMealPlanHistories` converted `meal_plans` to one row per calendar `date` (unique index, backfilled from existing weekdays into the current Caracas ISO week, with `lunch_dish_id` and `dinner_dish_id` foreign keys updated to `on_delete: :nullify`) and dropped `meal_plan_histories`. A new immutable `PlanningWeek` value object (`app/models/planning_week.rb`) centralizes Caracas ISO-8601 week calculations (`%G-W%V`, 53-week year boundaries, safe parsing, and guest visibility), while `MealPlan` gained `in_week`, `for_week`, transactional `save_week!`, `copy_week!` (preserving existing slots by default), and derived `#day_of_week`. `MealPlanHistory`, `MealPlanHistoriesController`, its routes, and the `Historial` tab in `SettingsController` / `app/views/settings/show.html.erb` were removed (`SettingsController` now defaults to `tab=diet`). `MealPlansController` and `app/views/meal_plans/index.html.erb` / `_day_card.html.erb` introduced Variant 1's compact Biteclub week navigation bar (`‹ Semana N · rango ›` with `Esta semana` / `Próxima semana` pills), dated day chips, a dated `selected_date + 1` tomorrow defrost radar, an owner-only `POST /meal_plans/copy_previous_week` empty-week banner, and server-side guest clamping restricting unauthenticated visitors to read-only access on the current and upcoming weeks only. `ShoppingListsController`, `AiCopilotService`, and `Api::V1::MealPlansController` (`GET /api/v1/meal_plans?week=` and `POST /api/v1/meal_plans/import`) were updated for dated weeks, and `app/views/pwa/service-worker.js` bumped `CACHE_NAME` to `dailymeals-v3`.
+
+Visual and functional QA in Playwright Chrome across desktop (`1280x800`) and mobile (`390x844`) viewports verified zero console errors, zero uncaught exceptions, zero HTTP errors, zero missing i18n keys, and zero horizontal overflow for both guest and owner flows. The RSpec suite closed at 154 examples, 0 failures, and 0 deprecation warnings, RuboCop reported 0 offenses across 92 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FIX-05] Modular Gitignored Caddy Drop-Ins & Safe Production Deploys — 2026-11-28
 
 Automated GitHub Actions deployments previously ran `git reset --hard origin/main` inside `/opt/daily_meals`, which overwrote local VPS edits made to the Git-tracked `deploy/Caddyfile` (where other sites hosted on the same Hetzner VPS—such as the main website—were configured) and brought down the main website on every deploy.
