@@ -46,3 +46,8 @@ Two interactive Biteclub HTML mockups are provided under `_product/dated_weekly_
 - **Calendar Week Navigator & Empty Week Experience**:
   - **Variant 1 (`variant_1_compact_bar.html`)**: **Compact Integrated Week Bar** — Places `‹ Semana 49 · 30 nov – 6 dic ›` inside a single sleek horizontal bar directly below the title/view toggle, paired with inline quick-jump pills (`Esta semana`, `Próxima semana`) and a slim contextual banner when a week is empty (`📋 Copiar semana anterior` + `🤖 Planificar con IA`). Maximizes vertical space on mobile (`390px`).
   - **Variant 2 (`variant_2_segmented_header.html`)**: **Segmented Week Switcher Card** — Groups week navigation into a dedicated white Biteclub header card with a prominent status badge (`Semana actual`, `Planificando`, `Semana pasada`), larger touch-friendly prev/next buttons, and a centered empty-state card with dual action buttons when a week has no dishes yet.
+
+## 6. Selected Variant
+- **Selected Layout**: **Variant 1 (`variant_1_compact_bar.html` — Compact Integrated Week Bar)**
+- **Rationale**: Maximizes vertical space on mobile (`390px` / `412px`) by combining week navigation arrows, week range + status badge, and quick-jump pills (`Esta semana` / `Próxima semana`) into a single compact Biteclub bar, paired with a slim empty-week banner (`📋 Copiar semana anterior` + `🤖 Planificar con IA`).
+
