@@ -2659,3 +2659,141 @@ html {
     text-align: center;
   }
 }
+
+/* =========================================================
+   FEAT-12: Week-Aware Shopping List & Copilot Target Week
+   ========================================================= */
+.shopping-week-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.95rem;
+}
+
+.shopping-week-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.12rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-text);
+  text-decoration: none;
+  transition: all 0.15s ease;
+  min-height: 52px;
+}
+
+.shopping-week-tab:hover:not(.active) {
+  border-color: var(--color-secondary);
+  background: var(--color-body);
+}
+
+.shopping-week-tab.active {
+  background: var(--color-secondary);
+  border-color: var(--color-secondary);
+  color: var(--color-body);
+  box-shadow: var(--shadow-sm);
+}
+
+.shopping-week-tab-title {
+  font-family: var(--font-family-title);
+  font-weight: 800;
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+
+.shopping-week-tab-range {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-subtitle);
+  line-height: 1.2;
+}
+
+.shopping-week-tab.active .shopping-week-tab-range {
+  color: #d6e4a8;
+}
+
+.shopping-week-other-banner {
+  margin-bottom: 0.85rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: #e6f5fd;
+  border: 1px solid #bae6fd;
+  color: #0369a1;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.copilot-target-week-group {
+  margin-bottom: 0.65rem;
+}
+
+.copilot-target-week-label {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--color-subtitle);
+  margin-bottom: 0.35rem;
+}
+
+.copilot-target-week-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.copilot-week-pill {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.copilot-week-pill input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.copilot-week-pill-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0.42rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-body);
+  color: var(--color-text);
+  transition: all 0.15s ease;
+}
+
+.copilot-week-pill-body strong {
+  font-family: var(--font-family-title);
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.copilot-week-pill-body small {
+  font-size: 0.7rem;
+  color: var(--color-subtitle);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body {
+  background: var(--color-secondary);
+  border-color: var(--color-secondary);
+  color: var(--color-body);
+}
+
+.copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body small {
+  color: #d6e4a8;
+}
+
+.copilot-week-pill input[type="radio"]:focus-visible + .copilot-week-pill-body {
+  outline: 2px solid var(--blue-high);
+  outline-offset: 2px;
+}

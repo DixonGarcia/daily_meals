@@ -6,18 +6,39 @@
       <h1 class="section-title shopping-page-title"><%= t('shopping_lists.show.title') %></h1>
       <div class="servings-stepper" role="group" aria-label="<%= t('shopping_lists.show.title') %>">
         <% if @servings > 1 %>
-          <a href="<%= shopping_list_path(servings: @servings - 1) %>" class="stepper-btn" aria-label="<%= t('shopping_lists.show.decrease_servings') %>">−</a>
+          <a href="<%= shopping_list_path(week: @week.key, servings: @servings - 1) %>" class="stepper-btn" aria-label="<%= t('shopping_lists.show.decrease_servings') %>">−</a>
         <% else %>
           <span class="stepper-btn stepper-btn-disabled" aria-disabled="true">−</span>
         <% end %>
         <span class="stepper-value">👥 <%= @servings %> <%= servings_label %></span>
         <% if @servings < ShoppingListGenerator::MAX_SERVINGS %>
-          <a href="<%= shopping_list_path(servings: @servings + 1) %>" class="stepper-btn" aria-label="<%= t('shopping_lists.show.increase_servings') %>">+</a>
+          <a href="<%= shopping_list_path(week: @week.key, servings: @servings + 1) %>" class="stepper-btn" aria-label="<%= t('shopping_lists.show.increase_servings') %>">+</a>
         <% else %>
           <span class="stepper-btn stepper-btn-disabled" aria-disabled="true">+</span>
         <% end %>
       </div>
     </div>
+
+    <nav class="shopping-week-tabs" aria-label="<%= t('shopping_lists.show.week_switcher_aria') %>">
+      <a href="<%= shopping_list_path(week: @current_week.key) %>"
+         class="shopping-week-tab <%= 'active' if @week == @current_week %>"
+         <% if @week == @current_week %>aria-current="page"<% end %>>
+        <span class="shopping-week-tab-title"><%= t('shopping_lists.show.this_week') %></span>
+        <span class="shopping-week-tab-range"><%= t('shopping_lists.show.week_label', number: @current_week.week_number, range: @current_week.formatted_range) %></span>
+      </a>
+      <a href="<%= shopping_list_path(week: @upcoming_week.key) %>"
+         class="shopping-week-tab <%= 'active' if @week == @upcoming_week %>"
+         <% if @week == @upcoming_week %>aria-current="page"<% end %>>
+        <span class="shopping-week-tab-title"><%= t('shopping_lists.show.next_week') %></span>
+        <span class="shopping-week-tab-range"><%= t('shopping_lists.show.week_label', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></span>
+      </a>
+    </nav>
+
+    <% if @week != @current_week && @week != @upcoming_week %>
+      <div class="shopping-week-other-banner">
+        <span><%= t('shopping_lists.show.viewing_other_week', label: t('shopping_lists.show.week_label', number: @week.week_number, range: @week.formatted_range)) %></span>
+      </div>
+    <% end %>
 
     <% if @total_count > 0 %>
       <div class="shopping-progress-wrap">
@@ -52,7 +73,7 @@
       <div class="card shopping-empty-card">
         <h3><%= t('shopping_lists.show.empty_title') %></h3>
         <p><%= t('shopping_lists.show.empty_subtitle') %></p>
-        <a href="<%= root_path %>" class="btn-action"><%= t('shopping_lists.show.go_to_calendar') %></a>
+        <a href="<%= root_path(view: 'week', week: @week.key) %>" class="btn-action"><%= t('shopping_lists.show.go_to_calendar') %></a>
       </div>
     <% elsif @fresh_sections.empty? %>
       <div class="card shopping-empty-card">

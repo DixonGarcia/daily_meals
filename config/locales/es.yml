@@ -198,6 +198,10 @@ es:
     delete_confirm: "¿Eliminar esta conversación de planificación?"
     history_label: "Conversación activa:"
     params_title: "Parámetros de Planificación"
+    target_week_label: "Semana objetivo"
+    target_this_week: "Esta semana"
+    target_next_week: "Próxima semana"
+    target_week_meta: "Sem %{number} · %{range}"
     days_weekdays: "📅 Lun a Vie"
     days_full_week: "📅 Lun a Dom"
     days_none: "🚫 Sin calendario"
@@ -249,6 +253,11 @@ es:
   shopping_lists:
     show:
       title: "🛒 Lista de Compras"
+      week_switcher_aria: "Seleccionar semana de compras"
+      this_week: "Esta semana"
+      next_week: "Próxima semana"
+      week_label: "Semana %{number} · %{range}"
+      viewing_other_week: "Viendo %{label}"
       person_singular: "persona"
       person_plural: "personas"
       decrease_servings: "Reducir porciones"

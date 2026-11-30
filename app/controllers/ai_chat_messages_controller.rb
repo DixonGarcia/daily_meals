@@ -13,7 +13,7 @@ class AiChatMessagesController < ApplicationController
     session[:active_ai_chat_session_id] = chat_session.id
 
     msg_params = params.expect(
-      ai_chat_message: %i[content days_scope include_lunch include_dinner avoid_repetition]
+      ai_chat_message: %i[content days_scope include_lunch include_dinner avoid_repetition target_week]
     )
 
     content = msg_params[:content].to_s.strip
@@ -37,7 +37,8 @@ class AiChatMessagesController < ApplicationController
     AiCopilotService.new.converse!(
       session: chat_session,
       user_message: content,
-      parameters: parameters
+      parameters: parameters,
+      target_week: msg_params[:target_week]
     )
 
     redirect_to root_path(anchor: "ai-copilot-panel")

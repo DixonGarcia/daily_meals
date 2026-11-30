@@ -34,4 +34,12 @@ class AiChatSession < ApplicationRecord
   def effective_parameters
     DEFAULT_PARAMETERS.merge((parameters || {}).stringify_keys)
   end
+
+  # Returns the PlanningWeek targeted by this chat session.
+  # Falls back to PlanningWeek.default_for_planning when week_start_date is not set.
+  #
+  # @return [PlanningWeek]
+  def target_week
+    week_start_date ? PlanningWeek.new(week_start_date) : PlanningWeek.default_for_planning
+  end
 end

@@ -10,7 +10,8 @@ class AiChatSessionsController < ApplicationController
     title = "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m %H:%M')})"
     chat_session = AiChatSession.create!(
       title: title,
-      parameters: AiChatSession::DEFAULT_PARAMETERS
+      parameters: AiChatSession::DEFAULT_PARAMETERS,
+      week_start_date: PlanningWeek.default_for_planning.start_date
     )
     session[:active_ai_chat_session_id] = chat_session.id
     redirect_to root_path(anchor: "ai-copilot-panel"), notice: t("ai_chat_sessions.controller.created")
@@ -34,7 +35,7 @@ class AiChatSessionsController < ApplicationController
 
     if AiCopilotService.new.apply_session_plan!(@chat_session, dish_overrides: params[:dish_overrides])
       if had_plan
-        redirect_to root_path, notice: t("ai_chat_sessions.controller.applied")
+        redirect_to root_path(view: "week", week: @chat_session.target_week.key), notice: t("ai_chat_sessions.controller.applied")
       else
         redirect_to root_path(anchor: "ai-copilot-panel"), notice: t("ai_chat_sessions.controller.dishes_saved")
       end

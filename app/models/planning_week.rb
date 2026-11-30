@@ -22,6 +22,15 @@ class PlanningWeek
     new(Date.current.next_week(:monday))
   end
 
+  # Returns the default PlanningWeek for grocery shopping and AI meal planning.
+  # On Friday through Sunday (cwday >= 5), returns the upcoming week;
+  # on Monday through Thursday, returns the current week.
+  #
+  # @return [PlanningWeek]
+  def self.default_for_planning
+    Date.current.cwday >= 5 ? upcoming : current
+  end
+
   # Parses an ISO week key strictly, returning nil when blank, malformed, or out of range.
   # Use this on mutating endpoints so invalid input never silently targets the current week.
   #

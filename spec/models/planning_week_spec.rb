@@ -60,4 +60,24 @@ RSpec.describe PlanningWeek, type: :model do
       end
     end
   end
+
+  describe ".default_for_planning" do
+    it "returns current week on Monday through Thursday" do
+      [ Date.new(2026, 11, 30), Date.new(2026, 12, 3) ].each do |weekday|
+        travel_to weekday do
+          expect(described_class.default_for_planning).to eq(described_class.current)
+          expect(described_class.default_for_planning.key).to eq("2026-W49")
+        end
+      end
+    end
+
+    it "returns upcoming week on Friday through Sunday" do
+      [ Date.new(2026, 12, 4), Date.new(2026, 12, 5), Date.new(2026, 12, 6) ].each do |weekend_day|
+        travel_to weekend_day do
+          expect(described_class.default_for_planning).to eq(described_class.upcoming)
+          expect(described_class.default_for_planning.key).to eq("2026-W50")
+        end
+      end
+    end
+  end
 end

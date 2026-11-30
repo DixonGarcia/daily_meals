@@ -8,12 +8,17 @@ class ShoppingListsController < ApplicationController
   DEFAULT_HOUSEHOLD_SERVINGS = 2
 
   # GET /shopping_list
-  # Renders the interactive shopping list grouped into weekly fresh stops and pantry staples.
+  # Renders the interactive shopping list grouped into weekly fresh stops and pantry staples
+  # for the requested (or smart-default) PlanningWeek, clamping guests to accessible weeks.
   #
   # @return [void]
   def show
     @servings = resolve_servings
-    @week = PlanningWeek.current
+    @current_week = PlanningWeek.current
+    @upcoming_week = PlanningWeek.upcoming
+    @week = params[:week].present? ? PlanningWeek.parse(params[:week]) : PlanningWeek.default_for_planning
+    @week = PlanningWeek.default_for_planning if !authenticated? && !@week.guest_accessible?
+
     current_plans = MealPlan.with_dishes_and_ingredients.in_week(@week).to_a
     @grouped_list = ShoppingListGenerator.new(servings: @servings, meal_plans: current_plans).generate_grouped
     @fresh_sections = @grouped_list[:fresh]

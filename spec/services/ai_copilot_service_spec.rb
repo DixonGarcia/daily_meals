@@ -129,6 +129,7 @@ RSpec.describe AiCopilotService do
     it 'applies the session proposed_plan to MealPlan and marks the session as applied' do
       chat_session = AiChatSession.create!(
         title: 'Plan Semanal',
+        week_start_date: PlanningWeek.current.start_date,
         proposed_plan: [
           { 'day' => 'Wednesday', 'lunch_dish_id' => dish1.id, 'dinner_dish_id' => dish2.id }
         ]
@@ -137,7 +138,7 @@ RSpec.describe AiCopilotService do
       expect(service.apply_session_plan!(chat_session)).to be true
       expect(chat_session.reload.applied?).to be true
 
-      wednesday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Wednesday'))
+      wednesday = MealPlan.find_by!(date: chat_session.target_week.date_for_weekday('Wednesday'))
       expect(wednesday.lunch_dish).to eq(dish1)
       expect(wednesday.dinner_dish).to eq(dish2)
     end
@@ -147,6 +148,7 @@ RSpec.describe AiCopilotService do
 
       chat_session = AiChatSession.create!(
         title: 'Plan con Platos Nuevos',
+        week_start_date: PlanningWeek.current.start_date,
         proposed_dishes: [
           {
             'name' => 'Pollo al curry',
@@ -185,7 +187,7 @@ RSpec.describe AiCopilotService do
       expect(new_dish.dish_ingredients.find_by(ingredient: existing_ing).suggested_quantity).to eq('750g')
       expect(Ingredient.find_by(name: 'Cilantro')).to be_nil
 
-      thursday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Thursday'))
+      thursday = MealPlan.find_by!(date: chat_session.target_week.date_for_weekday('Thursday'))
       expect(thursday.lunch_dish).to eq(new_dish)
       expect(thursday.dinner_dish).to eq(dish2)
     end
@@ -223,6 +225,7 @@ RSpec.describe AiCopilotService do
       MealPlan.create!(date: PlanningWeek.current.date_for_weekday('Monday'), lunch_dish: dish1, dinner_dish: nil)
       chat_session = AiChatSession.create!(
         title: 'Solo cenas',
+        week_start_date: PlanningWeek.current.start_date,
         parameters: { 'days_scope' => 'weekdays', 'include_lunch' => false, 'include_dinner' => true, 'avoid_repetition' => true }
       )
 
@@ -329,6 +332,56 @@ RSpec.describe AiCopilotService do
 
       expect(captured_instruction).to include('Pareja joven en Venezuela. Priorizar meal prep en 2 tandas.')
       expect(captured_instruction).to include('Household size: 2')
+    end
+  end
+
+  describe 'FEAT-12 target week persistence, recent weeks context, and target-week apply' do
+    let(:gemini_client) { instance_double(GeminiClient) }
+    let(:service_with_client) { described_class.new(gemini_client: gemini_client) }
+
+    it 'persists target_week, injects target schedule and RECENT_WEEKS into Gemini prompt, and applies to target_week' do
+      # Recent weeks before 2026-W50 (starts 2026-12-07): W48 (Nov 23) and W49 (Nov 30)
+      MealPlan.create!(date: Date.new(2026, 11, 24), lunch_dish: dish1) # W48 Tuesday
+      MealPlan.create!(date: Date.new(2026, 12, 1), dinner_dish: dish2) # W49 Tuesday
+      # Existing slot in target week W50
+      MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish2)  # W50 Monday
+
+      chat_session = AiChatSession.create!(title: 'Plan próxima semana', week_start_date: Date.new(2026, 11, 30))
+
+      captured_instruction = nil
+      allow(gemini_client).to receive(:generate_plan_response) do |args|
+        captured_instruction = args[:system_instruction]
+        {
+          reply: 'Menú listo para la próxima semana.',
+          new_dishes: [],
+          meal_plan: [
+            { 'day' => 'Wednesday', 'lunch_dish_id' => dish1.id, 'dinner_dish_id' => dish2.id }
+          ]
+        }
+      end
+
+      service_with_client.converse!(
+        session: chat_session,
+        user_message: 'Planifica la próxima semana',
+        parameters: { 'days_scope' => 'weekdays', 'include_lunch' => true, 'include_dinner' => true },
+        target_week: '2026-W50'
+      )
+
+      expect(chat_session.reload.week_start_date).to eq(Date.new(2026, 12, 7))
+      expect(captured_instruction).to include('Target week: 2026-W50')
+      expect(captured_instruction).to include('RECENT_WEEKS')
+      expect(captured_instruction).to include('2026-W48')
+      expect(captured_instruction).to include('2026-W49')
+      expect(captured_instruction).to include(dish1.name)
+      expect(captured_instruction).to include(dish2.name)
+      expect(captured_instruction).to include("\"lunch_dish_id\":#{dish2.id}")
+
+      expect(service_with_client.apply_session_plan!(chat_session)).to be true
+      w50_wednesday = MealPlan.find_by!(date: Date.new(2026, 12, 9))
+      expect(w50_wednesday.lunch_dish).to eq(dish1)
+      expect(w50_wednesday.dinner_dish).to eq(dish2)
+      # Current week W49 Wednesday was not touched
+      expect(MealPlan.find_by(date: Date.new(2026, 12, 2))).to be_nil
     end
   end
 end

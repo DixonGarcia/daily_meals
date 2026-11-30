@@ -120,6 +120,43 @@ class MealPlan < ApplicationRecord
     copied_slots
   end
 
+  # Returns a structured summary of meals from the preceding `count` ISO weeks before `before`.
+  # Uses a single eager-loaded query for lunch/dinner dishes (no N+1) and omits empty weeks.
+  #
+  # @param before [PlanningWeek] Reference week whose predecessors should be summarized.
+  # @param count [Integer] Number of preceding weeks to inspect (defaults to 2).
+  # @return [Array<Hash>] Array of `{ week: String, days: Array<Hash> }` ordered oldest to newest.
+  def self.recent_weeks_summary(before:, count: 2)
+    return [] if count <= 0
+
+    range_start = before.start_date - (count * 7)
+    range_end = before.start_date - 1
+
+    plans_by_week = includes(:lunch_dish, :dinner_dish)
+                    .where(date: range_start..range_end)
+                    .order(:date)
+                    .group_by { |mp| PlanningWeek.new(mp.date).key }
+
+    (1..count).to_a.reverse.filter_map do |offset|
+      week = PlanningWeek.new(before.start_date - (offset * 7))
+      week_plans = plans_by_week[week.key]
+      next if week_plans.blank?
+
+      days = week_plans.filter_map do |mp|
+        next if mp.lunch_dish.nil? && mp.dinner_dish.nil?
+
+        {
+          day: mp.day_of_week,
+          lunch: mp.lunch_dish&.name,
+          dinner: mp.dinner_dish&.name
+        }
+      end
+      next if days.empty?
+
+      { week: week.key, days: days }
+    end
+  end
+
   # Resolves the canonical English weekday name from the row's date.
   #
   # @return [String, nil]

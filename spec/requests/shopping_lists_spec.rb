@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "ShoppingLists", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let!(:chicken) { Ingredient.create!(name: "Pechuga de pollo", supermarket_section: "Carnicería", pantry_staple: false) }
   let!(:potato) { Ingredient.create!(name: "Papa", supermarket_section: "Verdulería", pantry_staple: false) }
   let!(:olive_oil) { Ingredient.create!(name: "Aceite de oliva", supermarket_section: "Despensa", pantry_staple: true) }
@@ -15,9 +17,12 @@ RSpec.describe "ShoppingLists", type: :request do
 
   describe "GET /shopping_list (public guest access)", unauthenticated: true do
     before do
+      travel_to Date.new(2026, 11, 30)
       MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: dish)
       MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Tuesday"), lunch_dish: dish)
     end
+
+    after { travel_back }
 
     it "renders the interactive shopping list without login using default 2 servings" do
       get shopping_list_path
@@ -69,9 +74,12 @@ RSpec.describe "ShoppingLists", type: :request do
     end
 
     before do
+      travel_to Date.new(2026, 11, 30)
       MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: dish, dinner_dish: dish_2)
       MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Tuesday"), lunch_dish: dish_3)
     end
+
+    after { travel_back }
 
     it "renders a compact collapsible meal count toggle instead of a wall of dish names" do
       get shopping_list_path
@@ -88,6 +96,75 @@ RSpec.describe "ShoppingLists", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("shopping_lists.show.empty_title"))
+    end
+  end
+
+  describe "week awareness, Fri-Sun default, servings preservation, and guest clamping" do
+    let!(:salmon) { Ingredient.create!(name: "Salmón", supermarket_section: "Carnicería", pantry_staple: false) }
+    let!(:next_week_dish) do
+      record = Dish.create!(name: "Salmón al horno", categories: [ "Dinner" ])
+      DishIngredient.create!(dish: record, ingredient: salmon, suggested_quantity: "150g")
+      record
+    end
+    let!(:past_ingredient) { Ingredient.create!(name: "Atún fresco", supermarket_section: "Carnicería", pantry_staple: false) }
+    let!(:past_week_dish) do
+      record = Dish.create!(name: "Atún a la plancha", categories: [ "Lunch" ])
+      DishIngredient.create!(dish: record, ingredient: past_ingredient, suggested_quantity: "200g")
+      record
+    end
+
+    before do
+      MealPlan.create!(date: Date.new(2026, 11, 23), lunch_dish: past_week_dish) # 2026-W48
+      MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: dish)           # 2026-W49
+      MealPlan.create!(date: Date.new(2026, 12, 7), dinner_dish: next_week_dish) # 2026-W50
+    end
+
+    it "defaults to upcoming week on Friday-Sunday and renders both week tabs", :unauthenticated do
+      travel_to Date.new(2026, 12, 4) do # Friday of W49
+        get shopping_list_path
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-week-key="2026-W50"')
+        expect(response.body).to include("Salmón")
+        expect(response.body).not_to include("Pechuga de pollo")
+        expect(response.body).to include(I18n.t("shopping_lists.show.this_week"))
+        expect(response.body).to include(I18n.t("shopping_lists.show.next_week"))
+        expect(response.body).to include(CGI.escapeHTML(shopping_list_path(week: "2026-W50", servings: 3)))
+      end
+    end
+
+    it "allows switching to upcoming week explicitly on Monday and preserves week on servings buttons", :unauthenticated do
+      travel_to Date.new(2026, 11, 30) do # Monday of W49
+        get shopping_list_path(week: "2026-W50")
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-week-key="2026-W50"')
+        expect(response.body).to include("Salmón")
+        expect(response.body).not_to include("Pechuga de pollo")
+        expect(response.body).to include(CGI.escapeHTML(shopping_list_path(week: "2026-W50", servings: 1)))
+        expect(response.body).to include(CGI.escapeHTML(shopping_list_path(week: "2026-W50", servings: 3)))
+      end
+    end
+
+    it "clamps unauthenticated guest requests for past weeks to default_for_planning", :unauthenticated do
+      travel_to Date.new(2026, 11, 30) do
+        get shopping_list_path(week: "2026-W48")
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-week-key="2026-W49"')
+        expect(response.body).to include("Pechuga de pollo")
+        expect(response.body).not_to include("Atún fresco")
+      end
+    end
+
+    it "allows authenticated owners to inspect past weeks" do
+      travel_to Date.new(2026, 11, 30) do
+        get shopping_list_path(week: "2026-W48")
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('data-week-key="2026-W48"')
+        expect(response.body).to include("Atún fresco")
+      end
     end
   end
 end

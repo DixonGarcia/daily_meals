@@ -1,8 +1,10 @@
+<% shopping_list_target = (@week.guest_accessible? || authenticated?) ? shopping_list_path(week: @week.key) : shopping_list_path %>
+
 <div class="mobile-quick-jumps">
   <% if authenticated? %>
     <a href="#ai-copilot-panel" class="quick-jump-pill jump-ai"><%= t('ai_chat_sessions.jump_to_chat') %></a>
   <% end %>
-  <a href="<%= shopping_list_path %>" class="quick-jump-pill jump-cart"><%= t('ai_chat_sessions.jump_to_shopping') %></a>
+  <a href="<%= shopping_list_target %>" class="quick-jump-pill jump-cart"><%= t('ai_chat_sessions.jump_to_shopping') %></a>
 </div>
 
 <div class="dashboard-grid">
@@ -307,7 +309,7 @@
             <div class="proposed-days-list">
               <% @active_chat_session.proposed_plan.each do |entry| %>
                 <% day_key = (entry["day"] || entry[:day]).to_s %>
-                <% existing_day = @meal_plans_by_date[@week.date_for_weekday(day_key)] %>
+                <% existing_day = @copilot_target_plans_by_date[@copilot_target_week.date_for_weekday(day_key)] %>
                 <% lunch_dish = @dishes_by_id[(entry["lunch_dish_id"] || entry[:lunch_dish_id]).to_i] %>
                 <% dinner_dish = @dishes_by_id[(entry["dinner_dish_id"] || entry[:dinner_dish_id]).to_i] %>
                 <% lunch_new = (entry["lunch_new_dish_name"] || entry[:lunch_new_dish_name]).to_s.presence %>
@@ -358,6 +360,26 @@
                     class: "copilot-chat-form" do |f| %>
         <div class="copilot-params-panel">
           <span class="copilot-params-title"><%= t('ai_chat_sessions.params_title') %></span>
+          <% selected_target_key = [ @current_week.key, @upcoming_week.key ].include?(@copilot_target_week.key) ? @copilot_target_week.key : PlanningWeek.default_for_planning.key %>
+          <div class="copilot-target-week-group">
+            <span class="copilot-target-week-label"><%= t('ai_chat_sessions.target_week_label') %></span>
+            <div class="copilot-target-week-pills" role="radiogroup" aria-label="<%= t('ai_chat_sessions.target_week_label') %>">
+              <label class="copilot-week-pill">
+                <%= f.radio_button :target_week, @current_week.key, checked: selected_target_key == @current_week.key %>
+                <span class="copilot-week-pill-body">
+                  <strong><%= t('ai_chat_sessions.target_this_week') %></strong>
+                  <small><%= t('ai_chat_sessions.target_week_meta', number: @current_week.week_number, range: @current_week.formatted_range) %></small>
+                </span>
+              </label>
+              <label class="copilot-week-pill">
+                <%= f.radio_button :target_week, @upcoming_week.key, checked: selected_target_key == @upcoming_week.key %>
+                <span class="copilot-week-pill-body">
+                  <strong><%= t('ai_chat_sessions.target_next_week') %></strong>
+                  <small><%= t('ai_chat_sessions.target_week_meta', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></small>
+                </span>
+              </label>
+            </div>
+          </div>
           <div class="param-chips-grid">
             <label class="param-chip">
               <%= f.radio_button :days_scope, "weekdays", checked: !%w[full_week none].include?(active_scope) %>
@@ -425,7 +447,7 @@
             </span>
           <% end %>
         </div>
-        <a href="<%= shopping_list_path %>" class="btn-action shopping-summary-cta">
+        <a href="<%= shopping_list_target %>" class="btn-action shopping-summary-cta">
           <%= t('meal_plans.index.open_shopping_list') %>
         </a>
       <% end %>

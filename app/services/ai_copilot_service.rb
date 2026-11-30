@@ -61,11 +61,14 @@ class AiCopilotService
   # @param session [AiChatSession] The active chat session.
   # @param user_message [String] Natural language prompt from the owner.
   # @param parameters [Hash] Planning parameters selected in the UI.
+  # @param target_week [String, nil] Optional ISO week key (e.g. "2026-W50") validated strictly.
   # @return [AiChatMessage] The persisted assistant message.
-  def converse!(session:, user_message:, parameters: {})
+  def converse!(session:, user_message:, parameters: {}, target_week: nil)
     ensure_latest_schema_cache!
     merged_params = session.effective_parameters.merge(parameters.to_h.stringify_keys)
     cleaned_message = user_message.to_s.strip
+    parsed_target_week = PlanningWeek.parse_strict(target_week)
+    resolved_target_week = parsed_target_week || session.target_week
 
     no_calendar = calendar_disabled?(merged_params)
 
@@ -75,7 +78,7 @@ class AiCopilotService
     history << { role: "user", content: cleaned_message }
 
     response = client.generate_plan_response(
-      system_instruction: build_system_instruction(merged_params),
+      system_instruction: build_system_instruction(merged_params, target_week: resolved_target_week),
       messages: history
     )
 
@@ -84,7 +87,9 @@ class AiCopilotService
 
     assistant_message = nil
     ActiveRecord::Base.transaction do
-      session.update!(parameters: merged_params)
+      session_attrs = { parameters: merged_params }
+      session_attrs[:week_start_date] = parsed_target_week.start_date if parsed_target_week
+      session.update!(session_attrs)
 
       session.ai_chat_messages.create!(
         role: "user",
@@ -128,7 +133,12 @@ class AiCopilotService
 
       if session.proposed_plan.present? && !calendar_disabled?(params)
         resolved_plan = resolve_plan_dish_ids(session.proposed_plan, created_dishes_by_name)
-        apply_selective_meal_plan!(resolved_plan, allow_lunch: allow_lunch, allow_dinner: allow_dinner)
+        apply_selective_meal_plan!(
+          resolved_plan,
+          allow_lunch: allow_lunch,
+          allow_dinner: allow_dinner,
+          week: session.target_week
+        )
       end
 
       session.update!(status: "applied", proposed_plan: [], proposed_dishes: [])
@@ -187,7 +197,7 @@ class AiCopilotService
   #
   # @return [void]
   def ensure_latest_schema_cache!
-    unless AiChatSession.column_names.include?("proposed_dishes")
+    unless AiChatSession.column_names.include?("proposed_dishes") && AiChatSession.column_names.include?("week_start_date")
       AiChatSession.connection.schema_cache.clear!
       AiChatSession.reset_column_information
     end
@@ -226,18 +236,21 @@ class AiCopilotService
     ActiveModel::Type::Boolean.new.cast(value)
   end
 
-  # Constructs the system prompt with the current Dish catalog, Ingredient catalog, active MealPlan, and parameters.
+  # Constructs the system prompt with the current Dish catalog, Ingredient catalog,
+  # target week's MealPlan, recent weeks history, and planning parameters.
   #
   # @param params [Hash]
+  # @param target_week [PlanningWeek]
   # @return [String]
-  def build_system_instruction(params)
+  def build_system_instruction(params, target_week: PlanningWeek.default_for_planning)
     catalog = Dish.order(:name).map do |d|
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
     ingredients = Ingredient.order(:name).map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
-    current_schedule = MealPlan.in_week(PlanningWeek.current).map do |mp|
+    current_schedule = MealPlan.in_week(target_week).map do |mp|
       { day: mp.day_of_week, lunch_dish_id: mp.lunch_dish_id, dinner_dish_id: mp.dinner_dish_id }
     end
+    recent_weeks = MealPlan.recent_weeks_summary(before: target_week, count: 2)
 
     no_calendar = calendar_disabled?(params)
     days_rule = if no_calendar
@@ -253,7 +266,7 @@ class AiCopilotService
     slots_rule << "Dinner (`dinner_dish_id` / `dinner_new_dish_name`)" if cast_bool(params["include_dinner"])
     slots_text = no_calendar ? "None (chat/dish creation only)" : slots_rule.join(" and ")
 
-    repetition_rule = cast_bool(params["avoid_repetition"]) ? "Avoid repeating the same dish on consecutive days." : "Repetition is allowed."
+    repetition_rule = cast_bool(params["avoid_repetition"]) ? "Avoid repeating the same dish on consecutive days or over-repeating dishes from RECENT_WEEKS." : "Repetition is allowed."
     household_setting = HouseholdSetting.current
     household_profile_lines = [
       "- Household size: #{household_setting.servings_multiplier} people (catalog ingredient quantities represent 1 single serving per person; the shopping list automatically multiplies by household size)."
@@ -275,12 +288,14 @@ class AiCopilotService
       - Emit AT MOST ONE object per day in `meal_plan` (never repeat the same `day` twice).
       - Only populate the meal slots requested in ACTIVE PLANNING PARAMETERS (`Meal slots to fill`). Leave unrequested slots as null.
       - If Target days is NONE, ALWAYS return `meal_plan: []` (you may still return `new_dishes` if the user wants to create dishes).
+      - Use RECENT_WEEKS to keep weekly variety fresh and avoid repeating the same meals week after week.
 
       HOW TO HANDLE EXISTING VS. NEW DISHES:
       1. If a dish already exists in DISH_CATALOG, set `lunch_dish_id` or `dinner_dish_id` to its integer `id` and leave `lunch_new_dish_name` / `dinner_new_dish_name` null.
       2. If the user asks for a dish NOT in DISH_CATALOG, or asks you to invent/suggest new dishes, add each new dish to `new_dishes` with its `name` (in Spanish), `categories` (array of applicable categories), and `ingredients` (reusing exact names from EXISTING_INGREDIENTS whenever applicable, with realistic quantities in Spanish like "500g", "1 lata", "2 unidades"). Then reference that exact dish `name` in `lunch_new_dish_name` or `dinner_new_dish_name` on the scheduled day (unless Target days is NONE).
 
       ACTIVE PLANNING PARAMETERS:
+      - Target week: #{target_week.key} (#{target_week.start_date.iso8601} to #{target_week.end_date.iso8601})
       - Target days: #{days_rule}
       - Meal slots to fill: #{slots_text}
       - Variety rule: #{repetition_rule}
@@ -293,6 +308,9 @@ class AiCopilotService
 
       CURRENT_WEEKLY_SCHEDULE (JSON):
       #{current_schedule.to_json}
+
+      RECENT_WEEKS (JSON):
+      #{recent_weeks.to_json}
     PROMPT
   end
 

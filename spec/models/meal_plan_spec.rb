@@ -113,4 +113,38 @@ RSpec.describe MealPlan, type: :model do
       expect(plan.defrost_ingredient_names).to eq([ "Guisantes congelados", "Pechuga de pollo" ])
     end
   end
+
+  describe ".recent_weeks_summary" do
+    it "returns chronological summaries of the preceding count weeks and excludes empty or out-of-range weeks" do
+      target_week = PlanningWeek.parse("2026-W49") # starts 2026-11-30
+      # W46 (3 weeks before — should be excluded when count: 2)
+      described_class.create!(date: Date.new(2026, 11, 9), lunch_dish: dish_1)
+      # W47 (2 weeks before)
+      described_class.create!(date: Date.new(2026, 11, 16), lunch_dish: dish_1, dinner_dish: dish_2)
+      # W48 (1 week before)
+      described_class.create!(date: Date.new(2026, 11, 24), lunch_dish: dish_2, dinner_dish: nil)
+      # W49 (target week itself — should be excluded)
+      described_class.create!(date: Date.new(2026, 11, 30), lunch_dish: dish_1)
+
+      summary = described_class.recent_weeks_summary(before: target_week, count: 2)
+
+      expect(summary).to eq([
+        {
+          week: "2026-W47",
+          days: [ { day: "Monday", lunch: dish_1.name, dinner: dish_2.name } ]
+        },
+        {
+          week: "2026-W48",
+          days: [ { day: "Tuesday", lunch: dish_2.name, dinner: nil } ]
+        }
+      ])
+    end
+
+    it "omits weeks with no assigned dishes" do
+      target_week = PlanningWeek.parse("2026-W49")
+      described_class.create!(date: Date.new(2026, 11, 23), lunch_dish: nil, dinner_dish: nil)
+
+      expect(described_class.recent_weeks_summary(before: target_week, count: 2)).to eq([])
+    end
+  end
 end
