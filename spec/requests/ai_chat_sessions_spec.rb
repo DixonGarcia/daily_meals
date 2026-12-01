@@ -33,6 +33,69 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       expect(response).to have_http_status(:ok)
       expect(proposed_session.reload.week_start_date).to eq(Date.new(2026, 11, 30))
     end
+
+    it "renders the conversation history modal with past sessions, message counts, and zero nested forms" do
+      older_session = AiChatSession.create!(
+        title: "Plan Pasado",
+        week_start_date: Date.new(2026, 11, 23),
+        updated_at: 2.days.ago
+      )
+      older_session.ai_chat_messages.create!(role: "user", content: "Hola")
+      older_session.ai_chat_messages.create!(role: "assistant", content: "¡Hola! ¿Qué cocinamos?")
+
+      active_session = AiChatSession.create!(
+        title: "Plan Actual",
+        week_start_date: Date.new(2026, 11, 30),
+        updated_at: 1.minute.ago
+      )
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css("form form")).to be_empty
+
+      modal = doc.at_css("#chat-history-modal")
+      expect(modal).to be_present
+      expect(modal.text).to include("Plan Actual")
+      expect(modal.text).to include("Plan Pasado")
+      expect(modal.text).to include(I18n.t("ai_chat_sessions.history.messages_count", count: 2))
+      expect(modal.text).to include(I18n.t("ai_chat_sessions.history.active_badge"))
+      expect(modal.at_css("form[action='#{switch_ai_chat_session_path(older_session)}']")).to be_present
+      expect(modal.at_css("form[action='#{switch_ai_chat_session_path(active_session)}']")).to be_nil
+    end
+
+    it "renders ephemeral suggestion chips when the active session has 0 messages and omits them once a message exists" do
+      empty_session = AiChatSession.create!(title: "Chat Nuevo", week_start_date: Date.new(2026, 11, 30))
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css(".copilot-suggestions-strip")).to be_present
+
+      empty_session.ai_chat_messages.create!(role: "user", content: "Quiero pollo esta semana")
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+      doc_after = Nokogiri::HTML(response.body)
+      expect(doc_after.at_css(".copilot-suggestions-strip")).to be_nil
+    end
+  end
+
+  describe "PATCH /ai_chat_sessions/:id/switch" do
+    it "switches the active conversation and redirects to ai_chat_path with notice" do
+      older_session = AiChatSession.create!(title: "Conversación Anterior", updated_at: 1.day.ago)
+      older_session.ai_chat_messages.create!(role: "user", content: "Mensaje histórico")
+      AiChatSession.create!(title: "Conversación Reciente", updated_at: 1.minute.ago)
+
+      patch switch_ai_chat_session_path(older_session)
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:notice]).to eq(I18n.t("ai_chat_sessions.controller.switched"))
+
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Mensaje histórico")
+    end
   end
 
   describe "POST /ai_chat_sessions" do
@@ -294,12 +357,28 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
   describe "DELETE /ai_chat_sessions/:id" do
     let!(:chat_session) { AiChatSession.create!(title: "Sesión Temporal") }
 
-    it "deletes the chat session and redirects to root" do
+    it "deletes the active chat session and redirects to ai_chat_path" do
+      patch switch_ai_chat_session_path(chat_session)
+
       expect {
         delete ai_chat_session_path(chat_session)
       }.to change(AiChatSession, :count).by(-1)
 
       expect(response).to redirect_to(ai_chat_path)
+    end
+
+    it "deletes a past session from history without disturbing the active session" do
+      active_session = AiChatSession.create!(title: "Sesión Activa Actual")
+      active_session.ai_chat_messages.create!(role: "user", content: "Seguimos aquí")
+      patch switch_ai_chat_session_path(active_session)
+
+      expect {
+        delete ai_chat_session_path(chat_session)
+      }.to change(AiChatSession, :count).by(-1)
+
+      expect(response).to redirect_to(ai_chat_path)
+      follow_redirect!
+      expect(response.body).to include("Seguimos aquí")
     end
   end
 

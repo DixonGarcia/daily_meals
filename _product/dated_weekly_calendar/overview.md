@@ -12,7 +12,9 @@ FEAT-11 is the foundational PR in a multi-PR evolution of DailyMeals:
 - **FEAT-13 (planned)**: Per-slot `"No se cocinó"` (skipped/not cooked) status so mid-week deviations (e.g., eating out) stay visible without daily friction and are excluded from defrost alerts, shopping lists, and AI repetition penalties.
 - **FEAT-14 (implemented)**: 3-phase conversational AI Copilot (**Discuss** with removable *"Platos en la mira"* shortlist chips → **Generate Menu** → **Editable Review Grid & Accept**).
 - **FEAT-15 (implemented)**: Dedicated `/ai_chat` workspace, minimalist mobile-first `/` dashboard, and navbar reorganization (`Calendario`, `Compras`, `Chat IA`, `Configuración` with `Platos` tab inside `/settings`).
-- **FEAT-16 (future backlog)**: Persistent Pantry & Fridge Inventory database + server-backed shopping list check-offs (marking what was actually purchased vs. not purchased) so the AI Copilot can recommend dishes based on ingredients currently on hand in the fridge/pantry.
+- **FEAT-16 (implemented)**: Mobile UI minimalism across the navbar, home calendar, collapsible AI chat parameters, dish detail, and shopping list.
+- **FEAT-17 (implemented)**: WhatsApp-style full-screen mobile AI chat, ephemeral suggestion chips, and conversation history modal (`#chat-history-modal`).
+- **FEAT-18 (future backlog)**: Persistent Pantry & Fridge Inventory database + server-backed shopping list check-offs (marking what was actually purchased vs. not purchased) so the AI Copilot can recommend dishes based on ingredients currently on hand in the fridge/pantry.
 
 ## 2. Concepts & Domain Terminology
 - **PlanningWeek**: An immutable ISO-8601 week value object (Monday through Sunday) calculated strictly in the `Caracas` time zone (`Date.current`). Identified by its canonical ISO key `%G-W%V` (e.g., `2026-W49`, correctly handling 53-week ISO years like `2026-W53` → `2027-W01`).
