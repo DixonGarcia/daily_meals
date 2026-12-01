@@ -15,6 +15,7 @@ RSpec.describe "MealPlans", type: :request do
         expect(response.body).to include("Semana 49")
         expect(response.body).not_to include("ai-copilot-panel")
         expect(response.body).not_to include("mobile-quick-jumps")
+        expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).to include(ai_chat_path)
 
         get root_path(view: "week", week: "2026-W50")
@@ -24,6 +25,7 @@ RSpec.describe "MealPlans", type: :request do
         expect(response.body).to include(shopping_list_path)
         expect(response.body).to include(ai_chat_path(week: "2026-W50"))
         expect(response.body).not_to include("ai-copilot-panel")
+        expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).not_to include("day-header-icon")
       end
     end

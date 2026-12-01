@@ -4,7 +4,7 @@ class MealPlansController < ApplicationController
 
   # GET /
   # GET /meal_plans
-  # Renders the minimalist dashboard featuring the dated daily/weekly calendar and shopping summary.
+  # Renders the minimalist dashboard featuring the dated daily/weekly calendar.
   #
   # @return [void]
   def index
@@ -27,11 +27,6 @@ class MealPlansController < ApplicationController
       end
     end
     @week_empty = @meal_plans_by_date.values.all? { |p| p.lunch_dish_id.blank? && p.dinner_dish_id.blank? }
-
-    @household_setting = HouseholdSetting.current_or_default
-    @servings = current_household_servings(@household_setting)
-    week_plans = @meal_plans_by_date.values.select(&:persisted?)
-    @shopping_summary = ShoppingListGenerator.new(servings: @servings, meal_plans: week_plans).generate_grouped
 
     return unless authenticated?
 

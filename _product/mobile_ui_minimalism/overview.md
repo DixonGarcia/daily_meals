@@ -21,7 +21,8 @@ DailyMeals is primarily used on phones (`390x844` / `412x915`) during grocery ru
   - Removed `.mobile-quick-jumps` pill bar and its dead CSS (replaced by the persistent top navbar).
   - Hid `.calendar-main-title` on mobile and centered a compact `.view-toggle`.
   - Tightened `.week-compact-bar` so the week range and status tag fit on one row with compact `Esta semana` / `Próxima semana` pills below.
-  - Hid `.sidebar-panel` (`.shopping-summary-card`) on `<= 768px` (kept in DOM and visible on desktop).
+  - Removed `.sidebar-panel` (`.shopping-summary-card`) and its unused `ShoppingListGenerator` query completely from `/` (Shopping List lives in its dedicated `🛒 Compras` tab), rendering the calendar in a focused single-column container across desktop and mobile.
+  - Unified active pill/tab accents across Calendar (`.quick-week-pill.active`), Shopping List (`.shopping-week-tab.active`), and AI Chat (`.copilot-week-pill`, `.copilot-phase-step.is-active`) to Biteclub Lime Green (`#9bc024`) with dark charcoal (`#141414` / `#262626`) text for crisp WCAG AAA contrast.
   - Removed the decorative calendar emoji from non-today Week View day cards.
   - Styled the empty-week banner actions (`Copiar semana anterior` + `Planificar con IA`) side-by-side in a compact row with secondary outline styling on the AI CTA, and hid the verbose save hint on mobile when no unsaved changes exist.
 - **Dedicated AI Chat (`/ai_chat`)**:

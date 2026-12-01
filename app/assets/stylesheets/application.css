@@ -162,17 +162,14 @@ a {
   transform: translateY(-2px);
 }
 
-/* Dashboard / Weekly Planner Grid */
+/* Dashboard / Weekly Planner Container */
 .dashboard-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 2rem;
+  max-width: 1040px;
+  margin: 0 auto;
 }
 
-@media (max-width: 992px) {
-  .dashboard-grid {
-    grid-template-columns: 1fr;
-  }
+.dashboard-grid.dashboard-day-view {
+  max-width: 760px;
 }
 
 .section-title {
@@ -263,13 +260,7 @@ a {
   box-shadow: var(--shadow-glow);
 }
 
-/* Sidebar / Shopping List */
-.sidebar-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-}
-
+/* Shopping List Base */
 .shopping-list-card {
   background: var(--color-body);
 }
@@ -304,13 +295,6 @@ a {
 .shopping-item-qty {
   font-weight: 700;
   color: var(--blue-high);
-}
-
-.empty-shopping-list {
-  color: var(--color-subtitle);
-  font-style: italic;
-  text-align: center;
-  padding: 1.5rem 0;
 }
 
 /* AI Copilot Panel */
@@ -771,8 +755,7 @@ html {
   scroll-behavior: smooth;
 }
 
-#ai-copilot-panel,
-#shopping-list-panel {
+#ai-copilot-panel {
   scroll-margin-top: 105px;
 }
 
@@ -1689,61 +1672,6 @@ html {
   margin-top: 0.15rem;
 }
 
-/* Compact Shopping Summary Card on / */
-.shopping-summary-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-
-.shopping-summary-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.shopping-summary-title {
-  font-size: 1.2rem;
-  margin-bottom: 0;
-  color: var(--color-primary);
-}
-
-.shopping-summary-pill {
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--color-secondary);
-  background: var(--color-body-alt);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  padding: 0.22rem 0.65rem;
-}
-
-.shopping-summary-stops {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.shopping-stop-badge {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--color-text);
-  background: var(--color-body-alt);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  padding: 0.25rem 0.65rem;
-}
-
-.shopping-summary-cta {
-  width: 100%;
-  text-align: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
 /* Dedicated /shopping_list Workspace */
 .shopping-workspace {
   max-width: 1040px;
@@ -2541,9 +2469,9 @@ html {
 }
 
 .quick-week-pill.active {
-  background: var(--color-secondary);
-  color: var(--color-body);
-  border-color: var(--color-secondary);
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  border-color: var(--color-primary);
 }
 
 .day-chip-num {
@@ -2652,9 +2580,9 @@ html {
 }
 
 .shopping-week-tab.active {
-  background: var(--color-secondary);
-  border-color: var(--color-secondary);
-  color: var(--color-body);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-secondary);
   box-shadow: var(--shadow-sm);
 }
 
@@ -2673,7 +2601,7 @@ html {
 }
 
 .shopping-week-tab.active .shopping-week-tab-range {
-  color: #d6e4a8;
+  color: #262626;
 }
 
 .shopping-week-other-banner {
@@ -2744,13 +2672,13 @@ html {
 }
 
 .copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body {
-  background: var(--color-secondary);
-  border-color: var(--color-secondary);
-  color: var(--color-body);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-secondary);
 }
 
 .copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body small {
-  color: #d6e4a8;
+  color: #262626;
 }
 
 .copilot-week-pill input[type="radio"]:focus-visible + .copilot-week-pill-body {
@@ -2907,8 +2835,8 @@ html {
 }
 
 .copilot-phase-step.is-active {
-  background: var(--color-secondary);
-  color: #ffffff;
+  background: var(--color-primary);
+  color: var(--color-secondary);
 }
 
 .copilot-phase-step.is-done {
@@ -3308,11 +3236,6 @@ html {
 }
 
 @media (max-width: 768px) {
-  /* Hide duplicate shopping summary sidebar on mobile/tablet (remains in DOM for desktop) */
-  .sidebar-panel {
-    display: none;
-  }
-
   /* Dish Show action buttons stay side-by-side without overlapping */
   .dish-show-actions {
     width: 100%;

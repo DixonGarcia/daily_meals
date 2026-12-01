@@ -1,8 +1,4 @@
-<% shopping_list_target = (@week.guest_accessible? || authenticated?) ? shopping_list_path(week: @week.key) : shopping_list_path %>
-
-<div class="dashboard-grid">
-  <!-- Left Side: Daily / Weekly Calendar -->
-  <div>
+<div class="dashboard-grid <%= 'dashboard-day-view' if @view_mode == 'day' %>">
     <div class="calendar-header-row">
       <h2 class="section-title calendar-main-title"><%= t('meal_plans.index.title') %></h2>
       <div class="view-toggle" role="tablist">
@@ -175,40 +171,6 @@
         </div>
       <% end %>
     <% end %>
-  </div>
-
-  <!-- Right Side: Sidebar (Shopping List Summary) -->
-  <div class="sidebar-panel">
-    <!-- Compact Shopping List CTA Card -->
-    <div id="shopping-list-panel" class="card shopping-summary-card">
-      <div class="shopping-summary-head">
-        <h3 class="section-title shopping-summary-title"><%= t('meal_plans.index.shopping_list') %></h3>
-        <% if @shopping_summary[:total_count] > 0 %>
-          <span class="shopping-summary-pill">
-            <%= t('meal_plans.index.shopping_summary_count',
-                  fresh: @shopping_summary[:fresh_count],
-                  pantry: @shopping_summary[:pantry_count],
-                  servings: @servings) %>
-          </span>
-        <% end %>
-      </div>
-
-      <% if @shopping_summary[:total_count].zero? %>
-        <p class="empty-shopping-list"><%= t('meal_plans.index.no_ingredients') %></p>
-      <% else %>
-        <div class="shopping-summary-stops">
-          <% @shopping_summary[:fresh].each do |section, items| %>
-            <span class="shopping-stop-badge">
-              <%= shopping_section_emoji(section) %> <%= section %> (<%= items.size %>)
-            </span>
-          <% end %>
-        </div>
-        <a href="<%= shopping_list_target %>" class="btn-action shopping-summary-cta">
-          <%= t('meal_plans.index.open_shopping_list') %>
-        </a>
-      <% end %>
-    </div>
-  </div>
 </div>
 
 <% if authenticated? %>
