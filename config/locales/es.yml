@@ -252,8 +252,6 @@ es:
     apply_dishes_only_button: "📥 Guardar Platos Nuevos en el Catálogo"
     apply_with_dishes_button: "📥 Guardar Platos Nuevos y Cargar Menú"
     manual_json_summary: "⚙️ Herramienta manual JSON (Respaldo)"
-    jump_to_chat: "🤖 Chat Gemini"
-    jump_to_shopping: "🛒 Lista de Compras"
     controller:
       created: "Nueva conversación de planificación iniciada."
       menu_generated: "¡Propuesta de menú generada! Revísala o ajústala antes de cargar."

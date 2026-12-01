@@ -2248,10 +2248,6 @@ html {
   gap: 0.5rem;
 }
 
-.day-header-icon {
-  font-size: 1.1rem;
-}
-
 .day-edit-toggle-btn {
   border: 1px solid var(--color-border);
   background: var(--color-body-alt);
@@ -3182,13 +3178,6 @@ html {
   padding: 0.4rem 0.8rem;
 }
 
-@media (max-width: 640px) {
-  .ai-chat-page .copilot-chat-thread {
-    min-height: 150px;
-    max-height: 40vh;
-  }
-}
-
 /* =========================================================
    FEAT-16: Mobile UI Minimalism & Phone Layout Polish
    ========================================================= */
@@ -3226,6 +3215,11 @@ html {
 
 .copilot-params-summary::-webkit-details-marker {
   display: none;
+}
+
+.copilot-params-summary:focus-visible {
+  outline: 2px solid var(--blue-high);
+  outline-offset: -2px;
 }
 
 .copilot-params-summary-text {
@@ -3266,6 +3260,10 @@ html {
 
 .dish-show-edit-btn {
   background: var(--blue-high);
+}
+
+.dish-show-edit-btn:hover {
+  background: #007ec2;
 }
 
 .dish-show-card {
@@ -3620,6 +3618,7 @@ html {
   .copilot-params-summary {
     padding: 0.45rem 0.65rem;
     font-size: 0.74rem;
+    min-height: 38px;
   }
 
   /* 4. Dish Detail Mobile Polish */
