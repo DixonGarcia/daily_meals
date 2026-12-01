@@ -6,6 +6,7 @@ es:
       title: "📆 Calendario Semanal de Comidas"
       view_day: "Día"
       view_week: "Semana"
+      view_mode_aria: "Vista del calendario"
       week_label: "Semana %{number} · %{range}"
       week_short_meta: "Sem. %{number} · %{status}"
       jump_today: "↩ Hoy"

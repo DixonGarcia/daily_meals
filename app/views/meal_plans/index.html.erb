@@ -9,6 +9,7 @@
     <% jump_classes = "calendar-jump-chip #{'is-today-return' if show_return_today}" %>
 
     <!-- Proposal 1: Unified Native Calendar Header Bar -->
+    <h1 class="sr-only"><%= t('meal_plans.index.title') %></h1>
     <div class="calendar-unified-bar">
       <div class="calendar-unified-top">
         <div class="calendar-week-nav">
@@ -17,7 +18,7 @@
                class="week-arrow-btn"
                aria-label="<%= t('meal_plans.index.previous_week_aria') %>">‹</a>
           <% else %>
-            <span class="week-arrow-btn is-disabled" aria-disabled="true">‹</span>
+            <span class="week-arrow-btn is-disabled" aria-hidden="true">‹</span>
           <% end %>
 
           <div class="calendar-date-stack">
@@ -33,7 +34,7 @@
                class="week-arrow-btn"
                aria-label="<%= t('meal_plans.index.next_week_aria') %>">›</a>
           <% else %>
-            <span class="week-arrow-btn is-disabled" aria-disabled="true">›</span>
+            <span class="week-arrow-btn is-disabled" aria-hidden="true">›</span>
           <% end %>
         </div>
 
@@ -42,13 +43,15 @@
             <%= jump_label %>
           </a>
 
-          <div class="view-toggle" role="tablist">
+          <div class="view-toggle" role="group" aria-label="<%= t('meal_plans.index.view_mode_aria') %>">
             <a href="<%= root_path(view: 'day', date: @selected_date.iso8601) %>"
-               class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>">
+               class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>"
+               <%= tag.attributes(aria: { current: (@view_mode == 'day' ? 'page' : nil) }) %>>
               <%= t('meal_plans.index.view_day') %>
             </a>
             <a href="<%= root_path(view: 'week', week: @week.key) %>"
-               class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>">
+               class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>"
+               <%= tag.attributes(aria: { current: (@view_mode == 'week' ? 'page' : nil) }) %>>
               <%= t('meal_plans.index.view_week') %>
             </a>
           </div>

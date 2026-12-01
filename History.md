@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-18] Unified Native Calendar Header Bar & 4-Tier Biteclub Typography Hierarchy — 2026-12-01
+
+Stacking a floating Lime Green `Por Día | Semana` pill above a separate week card with a second Lime Green `Esta semana | Próxima semana` toggle created visual competition at the top of `/`, while 27 `font-weight: 800`/`850` CSS rules and `<strong>` tags on secondary metadata diluted primary visual focus across the app.
+
+`app/views/meal_plans/index.html.erb`, `app/assets/stylesheets/application.css`, and `config/locales/es.yml` replaced the stacked header with Proposal 1's unified `.calendar-unified-bar`: a single cohesive Biteclub card combining `‹ 30 nov – 6 dic ›` (with a subtle `Sem. N · Status` subline), a clean segmented `Día | Semana` toggle on a `#f1f3f5` track with an elevated white active pill, an integrated `Lun..Dom` strip in Day View, and a single contextual quick-jump chip (`Próxima semana →` when on the current week/today, or `↩ Hoy` when viewing another week/day). Across `app/assets/stylesheets/application.css` and ERB partials (`_readonly_meal_slot.html.erb`, `index.html.erb`, `_workspace.html.erb`, `_manager.html.erb`), all `font-weight: 800`/`850` declarations were eliminated in favor of a disciplined 4-tier Biteclub weight scale (`400` regular/ranges, `500` inactive tabs/badges/utility buttons/ingredient quantities, `600` active tabs/eyebrows/week labels, `700` strictly reserved for primary headings, active day headers, dish titles, and primary CTAs).
+
+An independent subagent code review caught ARIA `role="group"` + `aria-current="page"` semantics on the `Día | Semana` navigation links, WCAG AA contrast (`#006da8` on `↩ Hoy`, `#5c5c5c` on inactive `.view-toggle-btn`), explicit `:focus-visible` outlines, a screen-reader `<h1 class="sr-only">` landmark, `aria-hidden="true"` on disabled week arrows, and dead FEAT-11 CSS cleanup—all resolved before opening the stacked PR. Playwright Chrome QA (`390x844` and `1280x800`) verified zero console/HTTP/overflow errors. The RSpec suite closed at 201 examples, 0 failures, RuboCop reported 0 offenses across 95 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-17] WhatsApp-Style Full-Screen Mobile AI Chat, Ephemeral Suggestions & Conversation History — 2026-12-01
 
 On mobile phones, the dedicated `/ai_chat` workspace still gave too much visual weight to static options and starter cards rather than the conversation itself, and offered no way to revisit or switch back to previous planning chats.
