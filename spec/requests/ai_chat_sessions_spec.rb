@@ -400,6 +400,12 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
 
       post apply_ai_chat_session_path(chat_session)
       expect(response).to redirect_to(new_session_path)
+
+      patch switch_ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
+
+      delete ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
     end
   end
 end

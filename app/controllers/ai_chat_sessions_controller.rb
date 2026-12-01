@@ -25,6 +25,7 @@ class AiChatSessionsController < ApplicationController
                                   .group("ai_chat_sessions.id")
                                   .order(updated_at: :desc)
                                   .limit(30)
+                                  .load
     if @active_chat_session.proposed_plan.present?
       @dishes = Dish.order(:name)
       @dishes_by_id = @dishes.index_by(&:id)

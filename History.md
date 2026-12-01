@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-17] WhatsApp-Style Full-Screen Mobile AI Chat, Ephemeral Suggestions & Conversation History — 2026-12-01
+
+On mobile phones, the dedicated `/ai_chat` workspace still gave too much visual weight to static options and starter cards rather than the conversation itself, and offered no way to revisit or switch back to previous planning chats.
+
+`app/views/layouts/application.html.erb`, `app/views/ai_chat_sessions/show.html.erb`, `_workspace.html.erb`, `_history_modal.html.erb`, `app/controllers/ai_chat_sessions_controller.rb`, `app/assets/stylesheets/application.css`, and `config/locales/es.yml` redesigned `/ai_chat` into a WhatsApp-style full-viewport flex chat (`100dvh` on mobile with zero double scrollbar and a centered full-height Biteclub chat workspace on desktop). The scrollable chat thread now takes primary prominence with right-aligned Lime-tinted user bubbles and crisp white assistant bubbles; starter prompts render as a lightweight horizontal `.copilot-suggestions-strip` above the sticky bottom composer only while `ai_chat_messages.empty?` and disappear immediately on submit; and planning parameters stay tucked inside a collapsible `<details class="copilot-params-disclosure">` linked to `#copilot-chat-form` via HTML5 `form` attributes with zero nested `<form>` tags. A `🕘 Historial` header button opens an accessible `#chat-history-modal` populated by a single materialized `left_joins(:ai_chat_messages)` query (`messages_count`, `.load`), allowing the owner to load (`PATCH /ai_chat_sessions/:id/switch`) or delete (`DELETE /ai_chat_sessions/:id`) previous conversations cleanly.
+
+An independent subagent code review found zero High or Medium issues and recommended `.load` materialization on `@chat_sessions` (eliminating an extra `EXISTS` query) plus guest auth regression specs for `switch` and `destroy`, both applied before opening the stacked PR. Visual QA in Playwright Chrome (`390x844`) verified the full-screen WhatsApp layout, Biteclub Lime Green consistency, and zero console/HTTP/overflow errors. The RSpec suite closed at 200 examples, 0 failures, RuboCop reported 0 offenses across 95 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-16] Mobile UI Minimalism & Phone Layout Polish — 2026-11-30
 
 A full 10-screen Playwright mobile audit at `390x844` revealed excessive above-the-fold chrome on phones: redundant `.mobile-quick-jumps` buttons duplicating the top navbar, oversized headings repeating the active nav tab, a duplicate bottom Shopping List summary card on `/`, expanded AI planning parameters pushing the chat composer below the fold, awkward wrapped tabs in Settings and Shopping List, and an overlapping-button bug on `/dishes/:id`.
