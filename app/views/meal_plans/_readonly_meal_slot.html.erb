@@ -24,7 +24,7 @@
     <% if detailed && dish.dish_ingredients.any? %>
       <div class="day-dish-ingredients">
         <% dish.dish_ingredients.each do |di| %>
-          <span class="day-ing-pill"><%= di.ingredient.name %> · <strong><%= di.suggested_quantity %></strong></span>
+          <span class="day-ing-pill"><%= di.ingredient.name %> · <span class="day-ing-qty"><%= di.suggested_quantity %></span></span>
         <% end %>
       </div>
     <% end %>

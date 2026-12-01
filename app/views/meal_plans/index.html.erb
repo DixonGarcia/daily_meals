@@ -1,76 +1,88 @@
 <div class="dashboard-grid <%= 'dashboard-day-view' if @view_mode == 'day' %>">
-    <div class="calendar-header-row">
-      <h2 class="section-title calendar-main-title"><%= t('meal_plans.index.title') %></h2>
-      <div class="view-toggle" role="tablist">
-        <a href="<%= root_path(view: 'day', date: @selected_date.iso8601) %>"
-           class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>">
-          <%= t('meal_plans.index.view_day') %>
-        </a>
-        <a href="<%= root_path(view: 'week', week: @week.key) %>"
-           class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>">
-          <%= t('meal_plans.index.view_week') %>
-        </a>
-      </div>
-    </div>
-
-    <!-- Variant 1: Compact Integrated Week Bar -->
     <% can_go_prev = authenticated? || @week.previous.guest_accessible? %>
     <% can_go_next = authenticated? || @week.next.guest_accessible? %>
-    <% week_badge_key = @week.current? ? "badge_current" : (@week.upcoming? ? "badge_upcoming" : "badge_past") %>
-    <% week_badge_class = @week.current? ? "tag-current" : (@week.upcoming? ? "tag-upcoming" : "tag-past") %>
-    <div class="week-compact-bar">
-      <div class="week-nav-group">
-        <% if can_go_prev %>
-          <a href="<%= root_path(view: @view_mode, week: @week.previous.key) %>"
-             class="week-arrow-btn"
-             aria-label="<%= t('meal_plans.index.previous_week_aria') %>">‹</a>
-        <% else %>
-          <span class="week-arrow-btn is-disabled" aria-disabled="true">‹</span>
-        <% end %>
+    <% week_status = @week.current? ? "current" : (@week.upcoming? ? "upcoming" : "past") %>
+    <% week_badge_key = "badge_#{week_status}" %>
+    <% show_return_today = (@week != @current_week) || (@view_mode == "day" && @selected_date != @today) %>
+    <% jump_path = show_return_today ? root_path(view: @view_mode) : root_path(view: @view_mode, week: @upcoming_week.key) %>
+    <% jump_label = show_return_today ? t('meal_plans.index.jump_today') : t('meal_plans.index.jump_next_week') %>
+    <% jump_classes = "calendar-jump-chip #{'is-today-return' if show_return_today}" %>
 
-        <div class="week-label-meta">
-          <span class="week-label-text"><%= t('meal_plans.index.week_label', number: @week.week_number, range: @week.formatted_range) %></span>
-          <span class="week-status-tag <%= week_badge_class %>"><%= t("meal_plans.index.#{week_badge_key}") %></span>
+    <!-- Proposal 1: Unified Native Calendar Header Bar -->
+    <div class="calendar-unified-bar">
+      <div class="calendar-unified-top">
+        <div class="calendar-week-nav">
+          <% if can_go_prev %>
+            <a href="<%= root_path(view: @view_mode, week: @week.previous.key) %>"
+               class="week-arrow-btn"
+               aria-label="<%= t('meal_plans.index.previous_week_aria') %>">‹</a>
+          <% else %>
+            <span class="week-arrow-btn is-disabled" aria-disabled="true">‹</span>
+          <% end %>
+
+          <div class="calendar-date-stack">
+            <span class="calendar-date-range"><%= @week.formatted_range %></span>
+            <span class="calendar-date-sub">
+              <span class="calendar-status-dot is-<%= week_status %>" aria-hidden="true"></span>
+              <span><%= t('meal_plans.index.week_short_meta', number: @week.week_number, status: t("meal_plans.index.#{week_badge_key}")) %></span>
+            </span>
+          </div>
+
+          <% if can_go_next %>
+            <a href="<%= root_path(view: @view_mode, week: @week.next.key) %>"
+               class="week-arrow-btn"
+               aria-label="<%= t('meal_plans.index.next_week_aria') %>">›</a>
+          <% else %>
+            <span class="week-arrow-btn is-disabled" aria-disabled="true">›</span>
+          <% end %>
         </div>
 
-        <% if can_go_next %>
-          <a href="<%= root_path(view: @view_mode, week: @week.next.key) %>"
-             class="week-arrow-btn"
-             aria-label="<%= t('meal_plans.index.next_week_aria') %>">›</a>
-        <% else %>
-          <span class="week-arrow-btn is-disabled" aria-disabled="true">›</span>
-        <% end %>
+        <div class="calendar-right-controls">
+          <a href="<%= jump_path %>" class="<%= jump_classes %> calendar-jump-desktop">
+            <%= jump_label %>
+          </a>
+
+          <div class="view-toggle" role="tablist">
+            <a href="<%= root_path(view: 'day', date: @selected_date.iso8601) %>"
+               class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>">
+              <%= t('meal_plans.index.view_day') %>
+            </a>
+            <a href="<%= root_path(view: 'week', week: @week.key) %>"
+               class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>">
+              <%= t('meal_plans.index.view_week') %>
+            </a>
+          </div>
+        </div>
       </div>
 
-      <div class="week-quick-pills">
-        <a href="<%= root_path(view: @view_mode, week: @current_week.key) %>"
-           class="quick-week-pill <%= 'active' if @week == @current_week %>">
-          <%= t('meal_plans.index.this_week') %>
-        </a>
-        <a href="<%= root_path(view: @view_mode, week: @upcoming_week.key) %>"
-           class="quick-week-pill <%= 'active' if @week == @upcoming_week %>">
-          <%= t('meal_plans.index.next_week') %>
+      <% if @view_mode == "day" %>
+        <div class="calendar-day-strip">
+          <div class="day-chips-bar">
+            <% @week.dates.each do |date| %>
+              <% day_name = date.strftime("%A") %>
+              <% is_selected = (date == @selected_date) %>
+              <% is_today = (date == @today) %>
+              <a href="<%= root_path(view: 'day', date: date.iso8601) %>"
+                 class="day-chip <%= 'active' if is_selected %> <%= 'is-today' if is_today %>">
+                <span><%= t("days_of_week_short.#{day_name.downcase}") %></span>
+                <span class="day-chip-num"><%= date.day %></span>
+                <% if is_today %>
+                  <span class="today-dot" title="<%= t('meal_plans.index.today_badge') %>"></span>
+                <% end %>
+              </a>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
+
+      <div class="calendar-quick-row">
+        <a href="<%= jump_path %>" class="<%= jump_classes %> calendar-jump-mobile">
+          <%= jump_label %>
         </a>
       </div>
     </div>
 
     <% if @view_mode == "day" %>
-      <div class="day-chips-bar">
-        <% @week.dates.each do |date| %>
-          <% day_name = date.strftime("%A") %>
-          <% is_selected = (date == @selected_date) %>
-          <% is_today = (date == @today) %>
-          <a href="<%= root_path(view: 'day', date: date.iso8601) %>"
-             class="day-chip <%= 'active' if is_selected %> <%= 'is-today' if is_today %>">
-            <span><%= t("days_of_week_short.#{day_name.downcase}") %></span>
-            <span class="day-chip-num"><%= date.day %></span>
-            <% if is_today %>
-              <span class="today-dot" title="<%= t('meal_plans.index.today_badge') %>"></span>
-            <% end %>
-          </a>
-        <% end %>
-      </div>
-
       <div class="calendar-single-day">
         <%= render "meal_plans/day_card",
                    date: @selected_date,
@@ -93,9 +105,9 @@
             <% tomorrow_dinner = @tomorrow_plan.dinner_cooked? ? @tomorrow_plan.dinner_dish : nil %>
             <% if tomorrow_lunch.present? || tomorrow_dinner.present? %>
               <div class="tomorrow-radar-dishes">
-                <span>☀️ <strong><%= tomorrow_lunch&.name || t('meal_plans.index.none') %></strong></span>
+                <span>☀️ <span class="tomorrow-radar-dish"><%= tomorrow_lunch&.name || t('meal_plans.index.none') %></span></span>
                 <span class="tomorrow-radar-sep">·</span>
-                <span>🌙 <strong><%= tomorrow_dinner&.name || t('meal_plans.index.none') %></strong></span>
+                <span>🌙 <span class="tomorrow-radar-dish"><%= tomorrow_dinner&.name || t('meal_plans.index.none') %></span></span>
               </div>
             <% else %>
               <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>

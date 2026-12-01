@@ -370,7 +370,7 @@
                        data-summary-week="<%= t('ai_chat_sessions.params_summary_week', number: @current_week.week_number) %>"
                        <%= "checked" if selected_target_key == @current_week.key %>>
                 <span class="copilot-week-pill-body">
-                  <strong><%= t('ai_chat_sessions.target_this_week') %></strong>
+                  <span class="copilot-week-pill-title"><%= t('ai_chat_sessions.target_this_week') %></span>
                   <small><%= t('ai_chat_sessions.target_week_meta', number: @current_week.week_number, range: @current_week.formatted_range) %></small>
                 </span>
               </label>
@@ -382,7 +382,7 @@
                        data-summary-week="<%= t('ai_chat_sessions.params_summary_week', number: @upcoming_week.week_number) %>"
                        <%= "checked" if selected_target_key == @upcoming_week.key %>>
                 <span class="copilot-week-pill-body">
-                  <strong><%= t('ai_chat_sessions.target_next_week') %></strong>
+                  <span class="copilot-week-pill-title"><%= t('ai_chat_sessions.target_next_week') %></span>
                   <small><%= t('ai_chat_sessions.target_week_meta', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></small>
                 </span>
               </label>

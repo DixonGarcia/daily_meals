@@ -4,9 +4,12 @@ es:
   meal_plans:
     index:
       title: "📆 Calendario Semanal de Comidas"
-      view_day: "📅 Por Día"
-      view_week: "🗓️ Semana"
+      view_day: "Día"
+      view_week: "Semana"
       week_label: "Semana %{number} · %{range}"
+      week_short_meta: "Sem. %{number} · %{status}"
+      jump_today: "↩ Hoy"
+      jump_next_week: "Próxima semana →"
       this_week: "Esta semana"
       next_week: "Próxima semana"
       previous_week_aria: "Semana anterior"
