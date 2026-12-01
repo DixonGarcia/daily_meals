@@ -336,51 +336,74 @@
                 local: true,
                 id: "copilot-chat-form",
                 class: "copilot-chat-form" do |f| %>
-    <div class="copilot-params-panel">
-      <span class="copilot-params-title"><%= t('ai_chat_sessions.params_title') %></span>
-      <% selected_target_key = [ @current_week.key, @upcoming_week.key ].include?(@copilot_target_week.key) ? @copilot_target_week.key : PlanningWeek.default_for_planning.key %>
-      <div class="copilot-target-week-group">
-        <span class="copilot-target-week-label"><%= t('ai_chat_sessions.target_week_label') %></span>
-        <div class="copilot-target-week-pills" role="radiogroup" aria-label="<%= t('ai_chat_sessions.target_week_label') %>">
-          <label class="copilot-week-pill">
-            <%= f.radio_button :target_week, @current_week.key, checked: selected_target_key == @current_week.key %>
-            <span class="copilot-week-pill-body">
-              <strong><%= t('ai_chat_sessions.target_this_week') %></strong>
-              <small><%= t('ai_chat_sessions.target_week_meta', number: @current_week.week_number, range: @current_week.formatted_range) %></small>
-            </span>
+    <% selected_target_key = [ @current_week.key, @upcoming_week.key ].include?(@copilot_target_week.key) ? @copilot_target_week.key : PlanningWeek.default_for_planning.key %>
+    <% selected_week_obj = selected_target_key == @upcoming_week.key ? @upcoming_week : @current_week %>
+    <% summary_scope_label = active_scope == "full_week" ? t('ai_chat_sessions.params_summary_full_week') : t('ai_chat_sessions.params_summary_weekdays') %>
+    <% summary_slots_label = if include_lunch_flag && include_dinner_flag
+                               t('ai_chat_sessions.params_summary_both')
+                             elsif include_lunch_flag
+                               t('ai_chat_sessions.params_summary_lunch')
+                             elsif include_dinner_flag
+                               t('ai_chat_sessions.params_summary_dinner')
+                             else
+                               t('ai_chat_sessions.params_summary_none')
+                             end %>
+    <details class="copilot-params-disclosure">
+      <summary class="copilot-params-summary">
+        <span class="copilot-params-summary-text" id="copilot-params-summary-text">
+          ⚙️ <%= t('ai_chat_sessions.params_summary_week', number: selected_week_obj.week_number) %> · <%= summary_scope_label %> · <%= summary_slots_label %>
+        </span>
+        <span class="copilot-params-summary-chevron" aria-hidden="true">▾</span>
+      </summary>
+      <div class="copilot-params-panel">
+        <span class="copilot-params-title"><%= t('ai_chat_sessions.params_title') %></span>
+        <div class="copilot-target-week-group">
+          <span class="copilot-target-week-label"><%= t('ai_chat_sessions.target_week_label') %></span>
+          <div class="copilot-target-week-pills" role="radiogroup" aria-label="<%= t('ai_chat_sessions.target_week_label') %>">
+            <label class="copilot-week-pill">
+              <%= f.radio_button :target_week, @current_week.key,
+                                 checked: selected_target_key == @current_week.key,
+                                 data: { summary_week: t('ai_chat_sessions.params_summary_week', number: @current_week.week_number) } %>
+              <span class="copilot-week-pill-body">
+                <strong><%= t('ai_chat_sessions.target_this_week') %></strong>
+                <small><%= t('ai_chat_sessions.target_week_meta', number: @current_week.week_number, range: @current_week.formatted_range) %></small>
+              </span>
+            </label>
+            <label class="copilot-week-pill">
+              <%= f.radio_button :target_week, @upcoming_week.key,
+                                 checked: selected_target_key == @upcoming_week.key,
+                                 data: { summary_week: t('ai_chat_sessions.params_summary_week', number: @upcoming_week.week_number) } %>
+              <span class="copilot-week-pill-body">
+                <strong><%= t('ai_chat_sessions.target_next_week') %></strong>
+                <small><%= t('ai_chat_sessions.target_week_meta', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></small>
+              </span>
+            </label>
+          </div>
+        </div>
+        <div class="param-chips-grid">
+          <label class="param-chip">
+            <%= f.radio_button :days_scope, "weekdays", checked: active_scope != "full_week" %>
+            <span><%= t('ai_chat_sessions.days_weekdays') %></span>
           </label>
-          <label class="copilot-week-pill">
-            <%= f.radio_button :target_week, @upcoming_week.key, checked: selected_target_key == @upcoming_week.key %>
-            <span class="copilot-week-pill-body">
-              <strong><%= t('ai_chat_sessions.target_next_week') %></strong>
-              <small><%= t('ai_chat_sessions.target_week_meta', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></small>
-            </span>
+          <label class="param-chip">
+            <%= f.radio_button :days_scope, "full_week", checked: active_scope == "full_week" %>
+            <span><%= t('ai_chat_sessions.days_full_week') %></span>
+          </label>
+          <label class="param-chip" id="chip-include-lunch">
+            <%= f.check_box :include_lunch, checked: include_lunch_flag %>
+            <span><%= t('ai_chat_sessions.slot_lunch') %></span>
+          </label>
+          <label class="param-chip" id="chip-include-dinner">
+            <%= f.check_box :include_dinner, checked: include_dinner_flag %>
+            <span><%= t('ai_chat_sessions.slot_dinner') %></span>
+          </label>
+          <label class="param-chip" id="chip-avoid-repetition">
+            <%= f.check_box :avoid_repetition, checked: ActiveModel::Type::Boolean.new.cast(active_params["avoid_repetition"]) %>
+            <span><%= t('ai_chat_sessions.avoid_repetition') %></span>
           </label>
         </div>
       </div>
-      <div class="param-chips-grid">
-        <label class="param-chip">
-          <%= f.radio_button :days_scope, "weekdays", checked: active_scope != "full_week" %>
-          <span><%= t('ai_chat_sessions.days_weekdays') %></span>
-        </label>
-        <label class="param-chip">
-          <%= f.radio_button :days_scope, "full_week", checked: active_scope == "full_week" %>
-          <span><%= t('ai_chat_sessions.days_full_week') %></span>
-        </label>
-        <label class="param-chip" id="chip-include-lunch">
-          <%= f.check_box :include_lunch, checked: include_lunch_flag %>
-          <span><%= t('ai_chat_sessions.slot_lunch') %></span>
-        </label>
-        <label class="param-chip" id="chip-include-dinner">
-          <%= f.check_box :include_dinner, checked: include_dinner_flag %>
-          <span><%= t('ai_chat_sessions.slot_dinner') %></span>
-        </label>
-        <label class="param-chip" id="chip-avoid-repetition">
-          <%= f.check_box :avoid_repetition, checked: ActiveModel::Type::Boolean.new.cast(active_params["avoid_repetition"]) %>
-          <span><%= t('ai_chat_sessions.avoid_repetition') %></span>
-        </label>
-      </div>
-    </div>
+    </details>
 
     <div class="copilot-input-row">
       <%= f.text_field :content,

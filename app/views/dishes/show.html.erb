@@ -1,35 +1,35 @@
-<div class="header-actions">
-  <h2 class="section-title"><%= t('dishes.show.title') %></h2>
-  <div>
-    <% if authenticated? %>
-      <a href="<%= edit_dish_path(@dish) %>" class="btn-action" style="margin-right: 0.5rem; background: var(--blue-high);"><%= t('dishes.show.edit_dish') %></a>
-    <% end %>
+<div class="header-actions dish-show-top-bar">
+  <h2 class="section-title dish-show-page-title"><%= t('dishes.show.title') %></h2>
+  <div class="dish-show-actions">
     <% if params[:from] == "calendar" %>
-      <a href="<%= root_path %>" class="btn-secondary"><%= t('dishes.show.back_to_calendar') %></a>
+      <a href="<%= root_path %>" class="btn-secondary dish-show-back-btn"><%= t('dishes.show.back_to_calendar') %></a>
     <% else %>
-      <a href="<%= dishes_path %>" class="btn-secondary"><%= t('dishes.show.back') %></a>
+      <a href="<%= dishes_path %>" class="btn-secondary dish-show-back-btn"><%= t('dishes.show.back') %></a>
+    <% end %>
+    <% if authenticated? %>
+      <a href="<%= edit_dish_path(@dish) %>" class="btn-action dish-show-edit-btn"><%= t('dishes.show.edit_dish') %></a>
     <% end %>
   </div>
 </div>
 
-<div class="card" style="max-width: 600px; margin: 0 auto;">
-  <div class="day-header dish-show-header" style="border-bottom: 2px solid var(--color-primary); margin-bottom: 1.5rem;">
+<div class="card dish-show-card">
+  <div class="day-header dish-show-header">
     <span><%= @dish.name %></span>
     <div class="category-tags-group">
       <% @dish.effective_categories.each do |cat| %>
-        <span class="category-tag <%= dish_category_badge_class(cat) %>" style="font-size: 0.85rem; padding: 0.25rem 0.7rem;">
+        <span class="category-tag dish-show-category-tag <%= dish_category_badge_class(cat) %>">
           <%= t("dish_categories.#{cat.downcase}", default: cat) %>
         </span>
       <% end %>
     </div>
   </div>
 
-  <h3 class="form-label" style="margin-bottom: 1rem; color: var(--color-secondary);"><%= t('dishes.show.ingredients_title') %></h3>
-  
+  <h3 class="form-label dish-show-ingredients-title"><%= t('dishes.show.ingredients_title') %></h3>
+
   <% if @dish.dish_ingredients.empty? %>
-    <p style="font-style: italic; color: var(--text-secondary);"><%= t('dishes.show.empty_ingredients') %></p>
+    <p class="dish-show-empty"><%= t('dishes.show.empty_ingredients') %></p>
   <% else %>
-    <table class="table-card">
+    <table class="table-card dish-ingredients-table">
       <thead>
         <tr>
           <th><%= t('dishes.show.table.ingredient') %></th>
@@ -40,14 +40,12 @@
       <tbody>
         <% @dish.dish_ingredients.includes(:ingredient).each do |di| %>
           <tr>
-            <td style="font-weight: 600;"><%= di.ingredient.name %></td>
-            <td>
-              <span style="color: var(--text-secondary);">
-                <% section_key = di.ingredient.supermarket_section.downcase %>
-                <%= t("ingredients.sections.#{section_key}", default: di.ingredient.supermarket_section) %>
-              </span>
+            <td class="dish-ing-name"><%= di.ingredient.name %></td>
+            <td class="dish-ing-section">
+              <% section_key = di.ingredient.supermarket_section.downcase %>
+              <%= t("ingredients.sections.#{section_key}", default: di.ingredient.supermarket_section) %>
             </td>
-            <td style="color: var(--blue-high); font-weight: 700;"><%= di.suggested_quantity %></td>
+            <td class="dish-ing-qty"><%= di.suggested_quantity %></td>
           </tr>
         <% end %>
       </tbody>

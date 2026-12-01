@@ -1,12 +1,5 @@
 <% shopping_list_target = (@week.guest_accessible? || authenticated?) ? shopping_list_path(week: @week.key) : shopping_list_path %>
 
-<div class="mobile-quick-jumps">
-  <% if authenticated? %>
-    <a href="<%= ai_chat_path(week: @week.key) %>" class="quick-jump-pill jump-ai"><%= t('ai_chat_sessions.jump_to_chat') %></a>
-  <% end %>
-  <a href="<%= shopping_list_target %>" class="quick-jump-pill jump-cart"><%= t('ai_chat_sessions.jump_to_shopping') %></a>
-</div>
-
 <div class="dashboard-grid">
   <!-- Left Side: Daily / Weekly Calendar -->
   <div>
@@ -132,9 +125,10 @@
               <%= button_to t('meal_plans.index.copy_previous_week'),
                             copy_previous_week_meal_plans_path(week: @week.key),
                             method: :post,
+                            form_class: "empty-week-copy-form",
                             class: "btn-primary empty-week-copy-btn" %>
             <% end %>
-            <a href="<%= ai_chat_path(week: @week.key) %>" class="btn-action empty-week-ai-btn">
+            <a href="<%= ai_chat_path(week: @week.key) %>" class="btn-secondary empty-week-ai-btn">
               <%= t('meal_plans.index.plan_with_ai') %>
             </a>
           </div>

@@ -7,7 +7,7 @@
     <h2 class="section-title"><%= t('dishes.index.title') %></h2>
   <% end %>
   <% if authenticated? %>
-    <div class="header-actions-group">
+    <div class="header-actions-group dish-catalog-top-actions">
       <a href="<%= ingredients_path %>" class="btn-secondary"><%= t('dishes.index.ingredients_button') %></a>
       <a href="<%= new_dish_path %>" class="btn-action"><%= t('dishes.index.add_new') %></a>
     </div>
