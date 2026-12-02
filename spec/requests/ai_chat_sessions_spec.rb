@@ -13,6 +13,8 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("ai-chat-page")
         expect(response.body).to include("ai-copilot-panel")
+        expect(response.body).to include("copilot-params-disclosure")
+        expect(response.body).to include("copilot-params-summary")
         expect(response.body).to include(I18n.t("ai_chat_sessions.phase_step_discuss"))
         expect(AiChatSession.last.week_start_date).to eq(Date.new(2026, 12, 7))
       end

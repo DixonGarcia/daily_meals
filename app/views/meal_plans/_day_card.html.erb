@@ -6,8 +6,6 @@
       <span><%= t("days_of_week.#{day_name.downcase}") %> <%= date.day %></span>
       <% if is_today %>
         <span class="today-badge"><%= t('meal_plans.index.today_badge') %></span>
-      <% elsif view_mode == "week" %>
-        <span class="day-header-icon">🗓️</span>
       <% end %>
     </div>
 

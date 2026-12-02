@@ -35,5 +35,43 @@
         sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
       });
     }
+
+    const paramsSummaryEl = document.getElementById("copilot-params-summary-text");
+    if (chatForm && paramsSummaryEl) {
+      const SUMMARY_I18N = {
+        weekdays: "<%= j t('ai_chat_sessions.params_summary_weekdays') %>",
+        fullWeek: "<%= j t('ai_chat_sessions.params_summary_full_week') %>",
+        both: "<%= j t('ai_chat_sessions.params_summary_both') %>",
+        lunch: "<%= j t('ai_chat_sessions.params_summary_lunch') %>",
+        dinner: "<%= j t('ai_chat_sessions.params_summary_dinner') %>",
+        none: "<%= j t('ai_chat_sessions.params_summary_none') %>"
+      };
+
+      function updateParamsSummary() {
+        const weekRadio = chatForm.querySelector('input[name="ai_chat_message[target_week]"]:checked');
+        const scopeRadio = chatForm.querySelector('input[name="ai_chat_message[days_scope]"]:checked');
+        const lunchBox = chatForm.querySelector('input[type="checkbox"][name="ai_chat_message[include_lunch]"]');
+        const dinnerBox = chatForm.querySelector('input[type="checkbox"][name="ai_chat_message[include_dinner]"]');
+
+        const weekLabel = weekRadio ? weekRadio.dataset.summaryWeek : "";
+        const scopeLabel = scopeRadio && scopeRadio.value === "full_week" ? SUMMARY_I18N.fullWeek : SUMMARY_I18N.weekdays;
+        const lunchOn = lunchBox ? lunchBox.checked : true;
+        const dinnerOn = dinnerBox ? dinnerBox.checked : true;
+        let slotsLabel = SUMMARY_I18N.none;
+        if (lunchOn && dinnerOn) {
+          slotsLabel = SUMMARY_I18N.both;
+        } else if (lunchOn) {
+          slotsLabel = SUMMARY_I18N.lunch;
+        } else if (dinnerOn) {
+          slotsLabel = SUMMARY_I18N.dinner;
+        }
+
+        paramsSummaryEl.textContent = "⚙️ " + weekLabel + " · " + scopeLabel + " · " + slotsLabel;
+      }
+
+      chatForm.querySelectorAll(".copilot-params-disclosure input").forEach(function(input) {
+        input.addEventListener("change", updateParamsSummary);
+      });
+    }
   })();
 </script>

@@ -24,13 +24,13 @@
          class="shopping-week-tab <%= 'active' if @week == @current_week %>"
          <% if @week == @current_week %>aria-current="page"<% end %>>
         <span class="shopping-week-tab-title"><%= t('shopping_lists.show.this_week') %></span>
-        <span class="shopping-week-tab-range"><%= t('shopping_lists.show.week_label', number: @current_week.week_number, range: @current_week.formatted_range) %></span>
+        <span class="shopping-week-tab-range"><span class="shopping-week-num-prefix"><%= t('shopping_lists.show.week_prefix', number: @current_week.week_number) %></span><%= @current_week.formatted_range %></span>
       </a>
       <a href="<%= shopping_list_path(week: @upcoming_week.key) %>"
          class="shopping-week-tab <%= 'active' if @week == @upcoming_week %>"
          <% if @week == @upcoming_week %>aria-current="page"<% end %>>
         <span class="shopping-week-tab-title"><%= t('shopping_lists.show.next_week') %></span>
-        <span class="shopping-week-tab-range"><%= t('shopping_lists.show.week_label', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></span>
+        <span class="shopping-week-tab-range"><span class="shopping-week-num-prefix"><%= t('shopping_lists.show.week_prefix', number: @upcoming_week.week_number) %></span><%= @upcoming_week.formatted_range %></span>
       </a>
     </nav>
 

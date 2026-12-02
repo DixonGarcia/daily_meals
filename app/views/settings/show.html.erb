@@ -62,7 +62,7 @@
       <% end %>
     </section>
   <% elsif @active_tab == "dishes" %>
-    <section class="card settings-panel">
+    <section class="card settings-panel settings-panel-dishes">
       <%= render "dishes/catalog", dishes: @dishes, embedded: true %>
     </section>
   <% else %>

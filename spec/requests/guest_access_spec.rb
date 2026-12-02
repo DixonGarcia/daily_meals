@@ -29,7 +29,6 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
         expect(response.body).to include("Pollo con arroz integral")
         expect(response.body).to include("Pechuga de pollo")
         expect(response.body).to include("90g")
-        expect(response.body).to include(I18n.t("meal_plans.index.shopping_list"))
         expect(response.body).to include(I18n.t("layout.login"))
 
         doc = Nokogiri::HTML(response.body)
@@ -39,7 +38,9 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
           I18n.t("layout.shopping_list"),
           I18n.t("layout.dishes")
         ])
+        expect(doc.at_css("nav.app-nav a.nav-link[href='#{shopping_list_path}']")).to be_present
 
+        expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).not_to include("ai-copilot-panel")
         expect(response.body).not_to include("copilot-chat-form")
         expect(response.body).not_to include("meal-dish-selector")
