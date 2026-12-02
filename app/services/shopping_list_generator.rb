@@ -157,7 +157,7 @@ class ShoppingListGenerator
   #
   # @return [Hash{Ingredient => Array<Hash>}]
   def collect_ingredient_occurrences
-    plans = @meal_plans || MealPlan.with_dishes_and_ingredients.to_a
+    plans = @meal_plans || MealPlan.with_dishes_and_ingredients.in_week(PlanningWeek.current).to_a
 
     occurrences = Hash.new { |hash, key| hash[key] = [] }
 

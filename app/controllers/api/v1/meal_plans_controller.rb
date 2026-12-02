@@ -1,17 +1,21 @@
-# API controller to expose and import weekly meal plans programmatically.
+# API controller to expose and import week-scoped dated meal plans programmatically.
 # Enriches each day with nested dish details, ingredients, and overnight defrost items
 # so a single HTTP call can power daily Telegram/WhatsApp household notifications.
 class Api::V1::MealPlansController < Api::V1::BaseController
   # GET /api/v1/meal_plans
-  # Returns active weekly meal plans including nested lunch/dinner dishes, ingredients, and defrost items.
+  # Returns dated meal plans for the requested ISO week (default: current week),
+  # including nested lunch/dinner dishes, ingredients, and defrost items.
   #
   # @return [void]
   def index
-    plans = MealPlan.with_dishes_and_ingredients.to_a
+    week = params[:week].present? ? PlanningWeek.parse(params[:week]) : PlanningWeek.current
+    plans_by_date = MealPlan.for_week(week)
 
-    payload = plans.map do |plan|
+    days_payload = week.dates.map do |date|
+      plan = plans_by_date[date]
       {
         id: plan.id,
+        date: date.iso8601,
         day_of_week: plan.day_of_week,
         lunch_dish_id: plan.lunch_dish_id,
         dinner_dish_id: plan.dinner_dish_id,
@@ -21,18 +25,30 @@ class Api::V1::MealPlansController < Api::V1::BaseController
       }
     end
 
-    render json: payload
+    render json: {
+      week: week.key,
+      start_date: week.start_date.iso8601,
+      end_date: week.end_date.iso8601,
+      days: days_payload
+    }
   end
 
   # POST /api/v1/meal_plans/import
-  # Imports the weekly meal plan suggestions atomically inside a transaction.
+  # Imports week-scoped meal plan entries atomically inside a transaction.
   #
   # @return [void]
   def import
-    meal_plan_payload = params.expect(meal_plan: [ [ :day, :lunch_dish_id, :dinner_dish_id ] ])
+    week = if params[:week].present?
+      PlanningWeek.parse_strict(params[:week])
+    else
+      PlanningWeek.current
+    end
+    return render json: { error: "Invalid week parameter" }, status: :unprocessable_content unless week
 
-    if MealPlan.import_schedule!(meal_plan_payload)
-      render json: { status: "success" }, status: :ok
+    meal_plan_payload = params.expect(meal_plan: [ [ :date, :day, :lunch_dish_id, :dinner_dish_id ] ])
+
+    if MealPlan.import_schedule!(meal_plan_payload, week: week)
+      render json: { status: "success", week: week.key }, status: :ok
     else
       render json: { error: "Failed to import meal plan" }, status: :unprocessable_content
     end

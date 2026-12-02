@@ -1,8 +1,9 @@
-<% is_today = (day == today_key) %>
+<% day_name = date.strftime("%A") %>
+<% is_today = (date == today) %>
 <div class="card day-card <%= 'day-card-today' if is_today %> <%= 'day-card-detailed' if detailed %>">
   <div class="day-header">
     <div class="day-header-title-group">
-      <span><%= t("days_of_week.#{day.downcase}") %></span>
+      <span><%= t("days_of_week.#{day_name.downcase}") %> <%= date.day %></span>
       <% if is_today %>
         <span class="today-badge"><%= t('meal_plans.index.today_badge') %></span>
       <% elsif view_mode == "week" %>
@@ -21,17 +22,17 @@
   </div>
 
   <% if authenticated? && view_mode == "week" %>
-    <div class="meal-slot" style="margin-bottom: 0.8rem;">
+    <div class="meal-slot meal-slot-spaced">
       <span class="meal-label"><%= t('meal_plans.index.lunch') %></span>
-      <%= select_tag "days[#{day}][lunch_dish_id]",
+      <%= select_tag "days[#{date.iso8601}][lunch_dish_id]",
                      options_from_collection_for_select(@dishes, :id, :name, plan.lunch_dish_id),
                      include_blank: t('meal_plans.index.none'),
                      class: "meal-dish-selector week-dish-selector" %>
     </div>
 
-    <div class="meal-slot" style="margin-bottom: 0;">
+    <div class="meal-slot meal-slot-last">
       <span class="meal-label"><%= t('meal_plans.index.dinner') %></span>
-      <%= select_tag "days[#{day}][dinner_dish_id]",
+      <%= select_tag "days[#{date.iso8601}][dinner_dish_id]",
                      options_from_collection_for_select(@dishes, :id, :name, plan.dinner_dish_id),
                      include_blank: t('meal_plans.index.none'),
                      class: "meal-dish-selector week-dish-selector" %>
@@ -53,11 +54,10 @@
     <% if authenticated? && view_mode == "day" %>
       <div class="day-inline-edit-form" data-day-edit-view hidden>
         <%= form_with url: update_day_meal_plans_path, method: :patch, local: true do |f| %>
-          <%= f.hidden_field :day_of_week, value: day %>
+          <%= f.hidden_field :date, value: date.iso8601 %>
           <%= hidden_field_tag :view, view_mode %>
-          <%= hidden_field_tag :day, day %>
 
-          <div class="meal-slot" style="margin-bottom: 0.8rem;">
+          <div class="meal-slot meal-slot-spaced">
             <span class="meal-label"><%= t('meal_plans.index.lunch') %></span>
             <%= f.select :lunch_dish_id,
                          options_from_collection_for_select(@dishes, :id, :name, plan.lunch_dish_id),
@@ -65,7 +65,7 @@
                          { class: "meal-dish-selector" } %>
           </div>
 
-          <div class="meal-slot" style="margin-bottom: 1rem;">
+          <div class="meal-slot meal-slot-spaced-lg">
             <span class="meal-label"><%= t('meal_plans.index.dinner') %></span>
             <%= f.select :dinner_dish_id,
                          options_from_collection_for_select(@dishes, :id, :name, plan.dinner_dish_id),

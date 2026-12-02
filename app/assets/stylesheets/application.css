@@ -2462,3 +2462,200 @@ html {
 
 
 
+
+/* =========================================================
+   FEAT-11: Dated Weekly Calendar (Variant 1: Compact Bar)
+   ========================================================= */
+.calendar-main-title {
+  margin-bottom: 0;
+}
+
+.meal-slot-spaced {
+  margin-bottom: 0.8rem;
+}
+
+.meal-slot-spaced-lg {
+  margin-bottom: 1rem;
+}
+
+.meal-slot-last {
+  margin-bottom: 0;
+}
+
+.week-compact-bar {
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 0.55rem 0.85rem;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.week-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.week-arrow-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-title);
+  font-size: 1rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.week-arrow-btn:hover:not(.is-disabled) {
+  border-color: var(--color-secondary);
+  background: var(--color-body);
+}
+
+.week-arrow-btn.is-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.week-label-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.week-label-text {
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: var(--color-title);
+}
+
+.week-status-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.week-status-tag.tag-current {
+  background: #eef7d6;
+  color: #3a5206;
+}
+
+.week-status-tag.tag-upcoming {
+  background: #e6f5fd;
+  color: #006da8;
+}
+
+.week-status-tag.tag-past {
+  background: var(--grey-box-fill);
+  color: var(--color-subtitle);
+}
+
+.week-quick-pills {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.quick-week-pill {
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-text);
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.quick-week-pill.active {
+  background: var(--color-secondary);
+  color: var(--color-body);
+  border-color: var(--color-secondary);
+}
+
+.day-chip-num {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.empty-week-banner {
+  background: var(--color-body);
+  border: 1px dashed #c8d88f;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.empty-week-copy strong {
+  display: block;
+  font-size: 0.95rem;
+  color: var(--color-title);
+}
+
+.empty-week-copy span {
+  font-size: 0.82rem;
+  color: var(--color-subtitle);
+}
+
+.empty-week-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.empty-week-copy-btn {
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  border: none;
+  padding: 0.5rem 0.9rem;
+  border-radius: 9px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.empty-week-ai-btn {
+  padding: 0.5rem 0.9rem;
+  border-radius: 9px;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 600px) {
+  .week-compact-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .week-nav-group {
+    justify-content: space-between;
+  }
+
+  .week-quick-pills {
+    width: 100%;
+  }
+
+  .quick-week-pill {
+    flex: 1;
+    text-align: center;
+  }
+}

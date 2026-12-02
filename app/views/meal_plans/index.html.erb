@@ -9,27 +9,70 @@
   <!-- Left Side: Daily / Weekly Calendar -->
   <div>
     <div class="calendar-header-row">
-      <h2 class="section-title" style="margin-bottom: 0;"><%= t('meal_plans.index.title') %></h2>
+      <h2 class="section-title calendar-main-title"><%= t('meal_plans.index.title') %></h2>
       <div class="view-toggle" role="tablist">
-        <a href="<%= root_path(view: 'day', day: @selected_day) %>"
+        <a href="<%= root_path(view: 'day', date: @selected_date.iso8601) %>"
            class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>">
           <%= t('meal_plans.index.view_day') %>
         </a>
-        <a href="<%= root_path(view: 'week') %>"
+        <a href="<%= root_path(view: 'week', week: @week.key) %>"
            class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>">
           <%= t('meal_plans.index.view_week') %>
         </a>
       </div>
     </div>
 
+    <!-- Variant 1: Compact Integrated Week Bar -->
+    <% can_go_prev = authenticated? || @week.previous.guest_accessible? %>
+    <% can_go_next = authenticated? || @week.next.guest_accessible? %>
+    <% week_badge_key = @week.current? ? "badge_current" : (@week.upcoming? ? "badge_upcoming" : "badge_past") %>
+    <% week_badge_class = @week.current? ? "tag-current" : (@week.upcoming? ? "tag-upcoming" : "tag-past") %>
+    <div class="week-compact-bar">
+      <div class="week-nav-group">
+        <% if can_go_prev %>
+          <a href="<%= root_path(view: @view_mode, week: @week.previous.key) %>"
+             class="week-arrow-btn"
+             aria-label="<%= t('meal_plans.index.previous_week_aria') %>">‹</a>
+        <% else %>
+          <span class="week-arrow-btn is-disabled" aria-disabled="true">‹</span>
+        <% end %>
+
+        <div class="week-label-meta">
+          <span class="week-label-text"><%= t('meal_plans.index.week_label', number: @week.week_number, range: @week.formatted_range) %></span>
+          <span class="week-status-tag <%= week_badge_class %>"><%= t("meal_plans.index.#{week_badge_key}") %></span>
+        </div>
+
+        <% if can_go_next %>
+          <a href="<%= root_path(view: @view_mode, week: @week.next.key) %>"
+             class="week-arrow-btn"
+             aria-label="<%= t('meal_plans.index.next_week_aria') %>">›</a>
+        <% else %>
+          <span class="week-arrow-btn is-disabled" aria-disabled="true">›</span>
+        <% end %>
+      </div>
+
+      <div class="week-quick-pills">
+        <a href="<%= root_path(view: @view_mode, week: @current_week.key) %>"
+           class="quick-week-pill <%= 'active' if @week == @current_week %>">
+          <%= t('meal_plans.index.this_week') %>
+        </a>
+        <a href="<%= root_path(view: @view_mode, week: @upcoming_week.key) %>"
+           class="quick-week-pill <%= 'active' if @week == @upcoming_week %>">
+          <%= t('meal_plans.index.next_week') %>
+        </a>
+      </div>
+    </div>
+
     <% if @view_mode == "day" %>
       <div class="day-chips-bar">
-        <% MealPlan::DAYS_OF_WEEK.each do |day_name| %>
-          <% is_selected = (day_name == @selected_day) %>
-          <% is_today = (day_name == @today_key) %>
-          <a href="<%= root_path(view: 'day', day: day_name) %>"
+        <% @week.dates.each do |date| %>
+          <% day_name = date.strftime("%A") %>
+          <% is_selected = (date == @selected_date) %>
+          <% is_today = (date == @today) %>
+          <a href="<%= root_path(view: 'day', date: date.iso8601) %>"
              class="day-chip <%= 'active' if is_selected %> <%= 'is-today' if is_today %>">
             <span><%= t("days_of_week_short.#{day_name.downcase}") %></span>
+            <span class="day-chip-num"><%= date.day %></span>
             <% if is_today %>
               <span class="today-dot" title="<%= t('meal_plans.index.today_badge') %>"></span>
             <% end %>
@@ -39,40 +82,64 @@
 
       <div class="calendar-single-day">
         <%= render "meal_plans/day_card",
-                   day: @selected_day,
-                   plan: @meal_plans[@selected_day],
-                   today_key: @today_key,
+                   date: @selected_date,
+                   plan: @meal_plans_by_date[@selected_date],
+                   today: @today,
                    view_mode: @view_mode,
                    detailed: true %>
 
-        <% tomorrow_name = t("days_of_week.#{@tomorrow_key.downcase}", default: @tomorrow_key) %>
-        <% tomorrow_prefix = @selected_day == @today_key ? t('meal_plans.index.tomorrow_prefix', day: tomorrow_name) : t('meal_plans.index.next_day_prefix', day: tomorrow_name) %>
-        <a href="<%= root_path(view: 'day', day: @tomorrow_key) %>" class="tomorrow-radar-strip">
-          <div class="tomorrow-radar-top">
-            <span class="tomorrow-radar-label"><%= tomorrow_prefix %></span>
-            <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
-          </div>
-
-          <% if @tomorrow_plan.lunch_dish.present? || @tomorrow_plan.dinner_dish.present? %>
-            <div class="tomorrow-radar-dishes">
-              <span>☀️ <strong><%= @tomorrow_plan.lunch_dish&.name || t('meal_plans.index.none') %></strong></span>
-              <span class="tomorrow-radar-sep">·</span>
-              <span>🌙 <strong><%= @tomorrow_plan.dinner_dish&.name || t('meal_plans.index.none') %></strong></span>
+        <% if @tomorrow_visible %>
+          <% tomorrow_weekday = @tomorrow_date.strftime("%A") %>
+          <% tomorrow_name = "#{t("days_of_week.#{tomorrow_weekday.downcase}", default: tomorrow_weekday)} #{@tomorrow_date.day}" %>
+          <% tomorrow_prefix = @selected_date == @today ? t('meal_plans.index.tomorrow_prefix', day: tomorrow_name) : t('meal_plans.index.next_day_prefix', day: tomorrow_name) %>
+          <a href="<%= root_path(view: 'day', date: @tomorrow_date.iso8601) %>" class="tomorrow-radar-strip">
+            <div class="tomorrow-radar-top">
+              <span class="tomorrow-radar-label"><%= tomorrow_prefix %></span>
+              <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
             </div>
-          <% else %>
-            <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
-          <% end %>
 
-          <% if @tomorrow_defrost_items.any? %>
-            <div class="defrost-pill">
-              <%= t('meal_plans.index.defrost_alert', items: @tomorrow_defrost_items.join(", ")) %>
-            </div>
-          <% end %>
-        </a>
+            <% if @tomorrow_plan.lunch_dish.present? || @tomorrow_plan.dinner_dish.present? %>
+              <div class="tomorrow-radar-dishes">
+                <span>☀️ <strong><%= @tomorrow_plan.lunch_dish&.name || t('meal_plans.index.none') %></strong></span>
+                <span class="tomorrow-radar-sep">·</span>
+                <span>🌙 <strong><%= @tomorrow_plan.dinner_dish&.name || t('meal_plans.index.none') %></strong></span>
+              </div>
+            <% else %>
+              <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
+            <% end %>
+
+            <% if @tomorrow_defrost_items.any? %>
+              <div class="defrost-pill">
+                <%= t('meal_plans.index.defrost_alert', items: @tomorrow_defrost_items.join(", ")) %>
+              </div>
+            <% end %>
+          </a>
+        <% end %>
       </div>
     <% else %>
+      <% if authenticated? && @week_empty %>
+        <div class="empty-week-banner">
+          <div class="empty-week-copy">
+            <strong><%= t('meal_plans.index.empty_week_title') %></strong>
+            <span><%= t('meal_plans.index.empty_week_hint') %></span>
+          </div>
+          <div class="empty-week-actions">
+            <% if @has_previous_week_meals %>
+              <%= button_to t('meal_plans.index.copy_previous_week'),
+                            copy_previous_week_meal_plans_path(week: @week.key),
+                            method: :post,
+                            class: "btn-primary empty-week-copy-btn" %>
+            <% end %>
+            <a href="#ai-copilot-panel" class="btn-action empty-week-ai-btn">
+              <%= t('meal_plans.index.plan_with_ai') %>
+            </a>
+          </div>
+        </div>
+      <% end %>
+
       <% if authenticated? %>
         <%= form_with url: update_week_meal_plans_path, method: :patch, local: true, id: "weekly-meal-plan-form" do %>
+          <%= hidden_field_tag :week, @week.key %>
           <div class="week-save-bar">
             <span class="week-save-hint" id="week-save-hint"><%= t('meal_plans.index.week_save_hint') %></span>
             <button type="submit" class="btn-action week-save-btn" id="week-save-btn-top">
@@ -81,11 +148,11 @@
           </div>
 
           <div class="calendar-grid">
-            <% MealPlan::DAYS_OF_WEEK.each do |day| %>
+            <% @week.dates.each do |date| %>
               <%= render "meal_plans/day_card",
-                         day: day,
-                         plan: @meal_plans[day],
-                         today_key: @today_key,
+                         date: date,
+                         plan: @meal_plans_by_date[date],
+                         today: @today,
                          view_mode: @view_mode,
                          detailed: false %>
             <% end %>
@@ -99,11 +166,11 @@
         <% end %>
       <% else %>
         <div class="calendar-grid">
-          <% MealPlan::DAYS_OF_WEEK.each do |day| %>
+          <% @week.dates.each do |date| %>
             <%= render "meal_plans/day_card",
-                       day: day,
-                       plan: @meal_plans[day],
-                       today_key: @today_key,
+                       date: date,
+                       plan: @meal_plans_by_date[date],
+                       today: @today,
                        view_mode: @view_mode,
                        detailed: false %>
           <% end %>
@@ -240,7 +307,7 @@
             <div class="proposed-days-list">
               <% @active_chat_session.proposed_plan.each do |entry| %>
                 <% day_key = (entry["day"] || entry[:day]).to_s %>
-                <% existing_day = @meal_plans[day_key] %>
+                <% existing_day = @meal_plans_by_date[@week.date_for_weekday(day_key)] %>
                 <% lunch_dish = @dishes_by_id[(entry["lunch_dish_id"] || entry[:lunch_dish_id]).to_i] %>
                 <% dinner_dish = @dishes_by_id[(entry["dinner_dish_id"] || entry[:dinner_dish_id]).to_i] %>
                 <% lunch_new = (entry["lunch_new_dish_name"] || entry[:lunch_new_dish_name]).to_s.presence %>

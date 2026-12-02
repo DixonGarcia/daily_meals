@@ -1,9 +1,23 @@
 es:
+  planning_week:
+    short_months: [ "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic" ]
   meal_plans:
     index:
       title: "📆 Calendario Semanal de Comidas"
       view_day: "📅 Por Día"
       view_week: "🗓️ Semana"
+      week_label: "Semana %{number} · %{range}"
+      this_week: "Esta semana"
+      next_week: "Próxima semana"
+      previous_week_aria: "Semana anterior"
+      next_week_aria: "Semana siguiente"
+      badge_current: "Actual"
+      badge_upcoming: "Planificando"
+      badge_past: "Semana pasada"
+      empty_week_title: "Esta semana aún no tiene comidas planificadas"
+      empty_week_hint: "Copia la semana anterior como punto de partida o ármala con la IA."
+      copy_previous_week: "📋 Copiar semana anterior"
+      plan_with_ai: "🤖 Planificar con IA"
       today_badge: "📍 Hoy"
       no_dish_assigned: "Sin plato asignado"
       ingredients_summary: "Ingredientes:"
@@ -44,6 +58,12 @@ es:
       error_update: "No se pudo actualizar el plan de comidas para %{day}: %{errors}"
       week_updated: "¡Plan semanal guardado con éxito!"
       error_week_update: "No se pudo guardar el plan semanal: %{errors}"
+      invalid_date: "La fecha seleccionada no es válida."
+      invalid_week: "La semana seleccionada no es válida."
+      invalid_dish: "Uno de los platos seleccionados ya no existe en el catálogo."
+      invalid_week_dates: "Las fechas enviadas no pertenecen a la semana seleccionada."
+      copied_previous_week: "Se copiaron %{count} comidas de la semana anterior."
+      nothing_to_copy: "No hubo comidas disponibles para copiar de la semana anterior."
   dishes:
     index:
       title: "🍽️ Catálogo de Platos"

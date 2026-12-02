@@ -34,9 +34,9 @@ RSpec.describe ShoppingListGenerator do
 
     context 'when dishes are repeated across multiple days' do
       before do
-        MealPlan.create!(day_of_week: 'Monday', lunch_dish: meal_prep_dish)
-        MealPlan.create!(day_of_week: 'Tuesday', lunch_dish: meal_prep_dish)
-        MealPlan.create!(day_of_week: 'Wednesday', lunch_dish: meal_prep_dish)
+        MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: meal_prep_dish)
+        MealPlan.create!(date: Date.new(2026, 12, 1), lunch_dish: meal_prep_dish)
+        MealPlan.create!(date: Date.new(2026, 12, 2), lunch_dish: meal_prep_dish)
       end
 
       it 'multiplies ingredient quantities by dish occurrence count and servings' do
@@ -69,7 +69,7 @@ RSpec.describe ShoppingListGenerator do
         DishIngredient.create!(dish: dish_a, ingredient: cheese, suggested_quantity: '½ paquete')
         DishIngredient.create!(dish: dish_b, ingredient: cheese, suggested_quantity: '1 1/2 paquetes')
 
-        MealPlan.create!(day_of_week: 'Monday', lunch_dish: dish_a, dinner_dish: dish_b)
+        MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: dish_a, dinner_dish: dish_b)
       end
 
       it 'normalizes grams/kg, ml/L, fractions, decimal commas, and singular/plural units' do
@@ -91,7 +91,7 @@ RSpec.describe ShoppingListGenerator do
 
     context 'when consolidating matching weights >= 1000g' do
       before do
-        MealPlan.create!(day_of_week: 'Monday', lunch_dish: dish_1, dinner_dish: dish_2)
+        MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: dish_1, dinner_dish: dish_2)
       end
 
       it 'promotes 1000g to 1 kg and orders sections canonically' do
@@ -111,8 +111,8 @@ RSpec.describe ShoppingListGenerator do
       before do
         dish_3 = Dish.create!(name: 'Tacos', category: 'Dinner')
         DishIngredient.create!(dish: dish_3, ingredient: beef, suggested_quantity: '2 paquetes')
-        MealPlan.create!(day_of_week: 'Monday', lunch_dish: dish_1)
-        MealPlan.create!(day_of_week: 'Tuesday', lunch_dish: dish_3)
+        MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: dish_1)
+        MealPlan.create!(date: Date.new(2026, 12, 1), lunch_dish: dish_3)
       end
 
       it 'concatenates incompatible units cleanly' do
@@ -130,7 +130,7 @@ RSpec.describe ShoppingListGenerator do
       DishIngredient.create!(dish: dish_charc, ingredient: cheese, suggested_quantity: '150g')
       DishIngredient.create!(dish: dish_charc, ingredient: potato, suggested_quantity: '300g')
 
-      MealPlan.create!(day_of_week: 'Monday', lunch_dish: meal_prep_dish, dinner_dish: dish_charc)
+      MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: meal_prep_dish, dinner_dish: dish_charc)
     end
 
     it 'separates fresh weekly items from pantry staples in canonical Venezuelan section order' do
