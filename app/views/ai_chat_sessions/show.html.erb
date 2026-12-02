@@ -1,0 +1,39 @@
+<div class="ai-chat-page">
+  <%= render "ai_chat_sessions/workspace" %>
+</div>
+
+<script>
+  (function() {
+    const chatThread = document.getElementById("copilot-chat-thread");
+    if (chatThread) {
+      chatThread.scrollTop = chatThread.scrollHeight;
+    }
+
+    const messageInput = document.getElementById("copilot-message-input");
+    const chatForm = document.getElementById("copilot-chat-form");
+    const sendBtn = document.getElementById("copilot-send-btn");
+    const generateBtn = document.getElementById("copilot-generate-btn");
+
+    if (generateBtn && generateBtn.form) {
+      generateBtn.form.addEventListener("submit", function() {
+        generateBtn.disabled = true;
+        generateBtn.textContent = "<%= j t('ai_chat_sessions.generating_menu_button') %>";
+      });
+    }
+
+    document.querySelectorAll(".quick-prompt-btn").forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        if (messageInput && chatForm) {
+          messageInput.value = btn.getAttribute("data-prompt");
+          chatForm.requestSubmit();
+        }
+      });
+    });
+
+    if (chatForm && sendBtn) {
+      chatForm.addEventListener("submit", function() {
+        sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
+      });
+    }
+  })();
+</script>

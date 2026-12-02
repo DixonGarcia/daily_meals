@@ -2,7 +2,7 @@
 
 <div class="mobile-quick-jumps">
   <% if authenticated? %>
-    <a href="#ai-copilot-panel" class="quick-jump-pill jump-ai"><%= t('ai_chat_sessions.jump_to_chat') %></a>
+    <a href="<%= ai_chat_path(week: @week.key) %>" class="quick-jump-pill jump-ai"><%= t('ai_chat_sessions.jump_to_chat') %></a>
   <% end %>
   <a href="<%= shopping_list_target %>" class="quick-jump-pill jump-cart"><%= t('ai_chat_sessions.jump_to_shopping') %></a>
 </div>
@@ -134,7 +134,7 @@
                             method: :post,
                             class: "btn-primary empty-week-copy-btn" %>
             <% end %>
-            <a href="#ai-copilot-panel" class="btn-action empty-week-ai-btn">
+            <a href="<%= ai_chat_path(week: @week.key) %>" class="btn-action empty-week-ai-btn">
               <%= t('meal_plans.index.plan_with_ai') %>
             </a>
           </div>
@@ -183,12 +183,8 @@
     <% end %>
   </div>
 
-  <!-- Right Side: Sidebar (Gemini Pseudo-Chat & Shopping List) -->
+  <!-- Right Side: Sidebar (Shopping List Summary) -->
   <div class="sidebar-panel">
-    <% if authenticated? %>
-      <%= render "meal_plans/ai_copilot" %>
-    <% end %>
-
     <!-- Compact Shopping List CTA Card -->
     <div id="shopping-list-panel" class="card shopping-summary-card">
       <div class="shopping-summary-head">
@@ -255,32 +251,6 @@
       });
     }
 
-    const chatThread = document.getElementById("copilot-chat-thread");
-    if (chatThread) {
-      chatThread.scrollTop = chatThread.scrollHeight;
-    }
-
-    const messageInput = document.getElementById("copilot-message-input");
-    const chatForm = document.getElementById("copilot-chat-form");
-    const sendBtn = document.getElementById("copilot-send-btn");
-    const generateBtn = document.getElementById("copilot-generate-btn");
-
-    if (generateBtn && generateBtn.form) {
-      generateBtn.form.addEventListener("submit", function() {
-        generateBtn.disabled = true;
-        generateBtn.textContent = "<%= j t('ai_chat_sessions.generating_menu_button') %>";
-      });
-    }
-
-    document.querySelectorAll(".quick-prompt-btn").forEach(function(btn) {
-      btn.addEventListener("click", function() {
-        if (messageInput && chatForm) {
-          messageInput.value = btn.getAttribute("data-prompt");
-          chatForm.requestSubmit();
-        }
-      });
-    });
-
     document.querySelectorAll("[data-day-edit-open]").forEach(function(btn) {
       btn.addEventListener("click", function() {
         const card = btn.closest(".day-card");
@@ -313,12 +283,6 @@
         }
       });
     });
-
-    if (chatForm && sendBtn) {
-      chatForm.addEventListener("submit", function() {
-        sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
-      });
-    }
   })();
 </script>
 <% end %>

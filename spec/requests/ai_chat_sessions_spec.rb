@@ -6,6 +6,33 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
   let!(:dish1) { Dish.create!(name: "Milanesa de pollo", category: "Lunch") }
   let!(:dish2) { Dish.create!(name: "Ensalada César", category: "Dinner") }
 
+  describe "GET /ai_chat" do
+    it "renders the dedicated 3-phase AI chat workspace and pre-targets ?week= during discussing phase" do
+      travel_to Date.new(2026, 11, 30) do
+        get ai_chat_path(week: "2026-W50")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("ai-chat-page")
+        expect(response.body).to include("ai-copilot-panel")
+        expect(response.body).to include(I18n.t("ai_chat_sessions.phase_step_discuss"))
+        expect(AiChatSession.last.week_start_date).to eq(Date.new(2026, 12, 7))
+      end
+    end
+
+    it "does not overwrite week_start_date from ?week= when a proposed plan is active" do
+      proposed_session = AiChatSession.create!(
+        title: "Con propuesta",
+        phase: "proposed",
+        week_start_date: Date.new(2026, 11, 30),
+        proposed_plan: [ { "day" => "Monday", "lunch_dish_id" => dish1.id } ]
+      )
+      patch switch_ai_chat_session_path(proposed_session)
+
+      get ai_chat_path(week: "2026-W50")
+      expect(response).to have_http_status(:ok)
+      expect(proposed_session.reload.week_start_date).to eq(Date.new(2026, 11, 30))
+    end
+  end
+
   describe "POST /ai_chat_sessions" do
     it "creates a new chat session initialized in discussing phase with default_for_planning week" do
       travel_to Date.new(2026, 12, 5) do # Saturday -> upcoming week 2026-W50 (starts 2026-12-07)
@@ -13,7 +40,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
           post ai_chat_sessions_path
         }.to change(AiChatSession, :count).by(1)
 
-        expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+        expect(response).to redirect_to(ai_chat_path)
         created = AiChatSession.last
         expect(created.week_start_date).to eq(Date.new(2026, 12, 7))
         expect(created.discussing?).to be true
@@ -54,7 +81,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       expect(chat_session.proposed_plan).to eq([])
       expect(chat_session.ready_to_generate?).to be true
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
       follow_redirect!
       expect(response.body).to include("¡Buenísimo! Anoté Milanesa de pollo.")
       expect(response.body).to include(I18n.t("ai_chat_sessions.shortlist_title"))
@@ -77,7 +104,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
 
     it "removes the matching shortlist item and redirects to the copilot panel" do
       delete remove_shortlist_item_ai_chat_session_path(chat_session), params: { name: "Tacos de pescado" }
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
       expect(chat_session.reload.shortlist).to eq([
         { "dish_id" => dish1.id, "name" => "Milanesa de pollo" }
       ])
@@ -115,7 +142,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
 
       post generate_menu_ai_chat_session_path(chat_session)
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
       expect(chat_session.reload.proposed?).to be true
       expect(chat_session.ready_to_generate?).to be false
 
@@ -142,7 +169,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
 
     it "returns the session to discussing phase while keeping shortlist" do
       patch back_to_discussion_ai_chat_session_path(chat_session)
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
 
       chat_session.reload
       expect(chat_session.discussing?).to be true
@@ -253,7 +280,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
         }
       }
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
       expect(Dish.find_by!(name: "Sopa de lentejas").categories).to eq([ "Lunch", "Dinner" ])
       dish_only_session.reload
       expect(dish_only_session.discussing?).to be true
@@ -270,14 +297,17 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
         delete ai_chat_session_path(chat_session)
       }.to change(AiChatSession, :count).by(-1)
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
     end
   end
 
   describe "Guest access protection", unauthenticated: true do
     let!(:chat_session) { AiChatSession.create!(title: "Sesión Privada", phase: "proposed") }
 
-    it "redirects unauthenticated guests to login for all phase transition and shortlist endpoints" do
+    it "redirects unauthenticated guests to login for GET /ai_chat and all phase transition and shortlist endpoints" do
+      get ai_chat_path
+      expect(response).to redirect_to(new_session_path)
+
       post generate_menu_ai_chat_session_path(chat_session)
       expect(response).to redirect_to(new_session_path)
 

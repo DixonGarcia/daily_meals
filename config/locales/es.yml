@@ -264,6 +264,7 @@ es:
     title: "Daily Meals"
     calendar: "📆 Calendario"
     shopping_list: "🛒 Compras"
+    ai_chat: "🤖 Chat IA"
     dishes: "🍽️ Platos"
     ingredients: "🥕 Ingredientes"
     api_keys: "🔑 API Keys"
@@ -312,6 +313,7 @@ es:
       title: "⚙️ Configuración"
       tabs:
         diet: "🥗 Dieta y Hogar"
+        dishes: "🍽️ Platos"
         history: "📚 Historial"
         integrations: "🔌 Integraciones"
       history_title: "Historial de Menús Semanales"

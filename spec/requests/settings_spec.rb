@@ -2,16 +2,20 @@ require "rails_helper"
 
 RSpec.describe "Settings & Integrations", type: :request do
   describe "Navigation consolidation" do
-    it "replaces API Keys navbar item with Configuración and moves Ingredientes to the dishes catalog" do
+    it "shows exactly 4 owner navbar links (Calendario, Compras, Chat IA, Configuración) and moves Platos into Settings" do
       get root_path
       expect(response).to have_http_status(:success)
-      expect(response.body).to include(I18n.t("layout.settings"))
-      expect(response.body).to include(I18n.t("layout.shopping_list"))
+
+      doc = Nokogiri::HTML(response.body)
+      nav_links = doc.css("nav.app-nav a.nav-link").map { |el| el.text.strip }
+      expect(nav_links).to eq([
+        I18n.t("layout.calendar"),
+        I18n.t("layout.shopping_list"),
+        I18n.t("layout.ai_chat"),
+        I18n.t("layout.settings")
+      ])
       expect(response.body).not_to include("🔑 API Keys")
       expect(response.body).not_to include(I18n.t("layout.ingredients"))
-
-      nav_links = response.body.scan(/<a [^>]*class="nav-link[^"]*"/).size
-      expect(nav_links).to eq(4)
 
       get dishes_path
       expect(response).to have_http_status(:success)
@@ -25,7 +29,18 @@ RSpec.describe "Settings & Integrations", type: :request do
       expect(response).to have_http_status(:success)
       expect(response.body).to include(I18n.t("settings.show.title"))
       expect(response.body).to include(I18n.t("settings.diet.title"))
+      expect(response.body).to include(I18n.t("settings.show.tabs.dishes"))
       expect(response.body).not_to include(I18n.t("settings.show.tabs.history"))
+    end
+
+    it "renders the Dishes catalog tab with Ingredientes and Add New Dish actions when tab=dishes" do
+      Dish.create!(name: "Pabellón criollo", categories: [ "Lunch" ])
+
+      get settings_path(tab: "dishes")
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include("Pabellón criollo")
+      expect(response.body).to include(I18n.t("dishes.index.add_new"))
+      expect(response.body).to include(I18n.t("dishes.index.ingredients_button"))
     end
 
     it "renders the Integrations tab with API Key manager when tab=integrations" do

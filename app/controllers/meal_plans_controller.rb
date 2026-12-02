@@ -4,8 +4,7 @@ class MealPlansController < ApplicationController
 
   # GET /
   # GET /meal_plans
-  # Renders the dashboard featuring the dated daily/weekly calendar, shopping summary,
-  # and (when authenticated) Gemini AI Copilot chat.
+  # Renders the minimalist dashboard featuring the dated daily/weekly calendar and shopping summary.
   #
   # @return [void]
   def index
@@ -41,16 +40,6 @@ class MealPlansController < ApplicationController
                                        .where("lunch_dish_id IS NOT NULL OR dinner_dish_id IS NOT NULL")
                                        .exists?
     @dishes = Dish.order(:name)
-    @dishes_by_id = @dishes.index_by(&:id)
-    @active_chat_session = resolve_active_chat_session
-    @copilot_target_week = @active_chat_session.target_week
-    @copilot_target_plans_by_date = if @active_chat_session.proposed_plan.blank?
-      {}
-    elsif @copilot_target_week == @week
-      @meal_plans_by_date
-    else
-      MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
-    end
   end
 
   # PATCH /meal_plans/update_day
@@ -211,26 +200,5 @@ class MealPlansController < ApplicationController
 
     @week = @current_week
     @selected_date = @today
-  end
-
-  # Finds the single active AiChatSession or creates a default initial session.
-  #
-  # @return [AiChatSession]
-  def resolve_active_chat_session
-    if session[:active_ai_chat_session_id].present?
-      found = AiChatSession.includes(:ai_chat_messages).find_by(id: session[:active_ai_chat_session_id])
-      return found if found
-    end
-
-    latest = AiChatSession.includes(:ai_chat_messages).order(updated_at: :desc).first
-    return latest if latest
-
-    created = AiChatSession.create!(
-      title: "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m')})",
-      parameters: AiChatSession::DEFAULT_PARAMETERS,
-      week_start_date: PlanningWeek.default_for_planning.start_date
-    )
-    session[:active_ai_chat_session_id] = created.id
-    created
   end
 end

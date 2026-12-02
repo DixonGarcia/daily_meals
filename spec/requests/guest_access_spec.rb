@@ -32,6 +32,14 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
         expect(response.body).to include(I18n.t("meal_plans.index.shopping_list"))
         expect(response.body).to include(I18n.t("layout.login"))
 
+        doc = Nokogiri::HTML(response.body)
+        nav_links = doc.css("nav.app-nav a.nav-link").map { |el| el.text.strip }
+        expect(nav_links).to eq([
+          I18n.t("layout.calendar"),
+          I18n.t("layout.shopping_list"),
+          I18n.t("layout.dishes")
+        ])
+
         expect(response.body).not_to include("ai-copilot-panel")
         expect(response.body).not_to include("copilot-chat-form")
         expect(response.body).not_to include("meal-dish-selector")
@@ -96,6 +104,9 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
       expect(response).to redirect_to(new_session_path)
 
       get settings_path
+      expect(response).to redirect_to(new_session_path)
+
+      get ai_chat_path
       expect(response).to redirect_to(new_session_path)
 
       patch update_day_meal_plans_path, params: { date: "2026-11-18", lunch_dish_id: nil }

@@ -31,6 +31,8 @@ Rails.application.routes.draw do
 
   resource :shopping_list, only: [ :show ]
 
+  get "ai_chat", to: "ai_chat_sessions#show", as: :ai_chat
+
   resources :ai_chat_sessions, only: [ :create, :destroy ] do
     member do
       patch :switch
