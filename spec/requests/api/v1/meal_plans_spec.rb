@@ -40,11 +40,26 @@ RSpec.describe "Api::V1::MealPlans", type: :request do
         expect(monday_plan["day_of_week"]).to eq("Monday")
         expect(monday_plan["lunch_dish_id"]).to eq(dish_lunch.id)
         expect(monday_plan["dinner_dish_id"]).to eq(dish_dinner.id)
+        expect(monday_plan["lunch_cooked"]).to be(true)
+        expect(monday_plan["dinner_cooked"]).to be(true)
         expect(monday_plan.dig("lunch_dish", "name")).to eq("Chilaquiles")
         expect(monday_plan.dig("lunch_dish", "ingredients")).to include(
           { "name" => "Pechuga de pollo", "quantity" => "90g", "supermarket_section" => "Carnicería" }
         )
         expect(monday_plan["defrost_items"]).to eq([ "Pechuga de pollo" ])
+      end
+
+      it "exposes false cooked flags and excludes skipped dishes from defrost_items" do
+        MealPlan.find_by!(date: Date.new(2026, 12, 7)).update!(lunch_cooked: false)
+
+        get api_v1_meal_plans_path(week: "2026-W50"), headers: { "Authorization" => "Bearer #{token}" }
+        expect(response).to have_http_status(:ok)
+
+        json = JSON.parse(response.body)
+        monday_plan = json["days"].find { |p| p["date"] == "2026-12-07" }
+        expect(monday_plan["lunch_cooked"]).to be(false)
+        expect(monday_plan["dinner_cooked"]).to be(true)
+        expect(monday_plan["defrost_items"]).to eq([])
       end
     end
   end

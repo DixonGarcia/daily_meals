@@ -288,7 +288,7 @@ class AiCopilotService
       - Emit AT MOST ONE object per day in `meal_plan` (never repeat the same `day` twice).
       - Only populate the meal slots requested in ACTIVE PLANNING PARAMETERS (`Meal slots to fill`). Leave unrequested slots as null.
       - If Target days is NONE, ALWAYS return `meal_plan: []` (you may still return `new_dishes` if the user wants to create dishes).
-      - Use RECENT_WEEKS to keep weekly variety fresh and avoid repeating the same meals week after week.
+      - Use RECENT_WEEKS to keep weekly variety fresh: each day includes `lunch_cooked` and `dinner_cooked` booleans. Avoid repeating dishes that were actually cooked (`true`) in recent weeks, while dishes marked not cooked (`false`) were skipped (and may still have leftover ingredients) so they are good candidates to re-suggest.
 
       HOW TO HANDLE EXISTING VS. NEW DISHES:
       1. If a dish already exists in DISH_CATALOG, set `lunch_dish_id` or `dinner_dish_id` to its integer `id` and leave `lunch_new_dish_name` / `dinner_new_dish_name` null.
@@ -408,11 +408,13 @@ class AiCopilotService
 
       if allow_lunch && lunch_id.present?
         plan.lunch_dish_id = lunch_id
+        plan.lunch_cooked = true
         changed = true
       end
 
       if allow_dinner && dinner_id.present?
         plan.dinner_dish_id = dinner_id
+        plan.dinner_cooked = true
         changed = true
       end
 

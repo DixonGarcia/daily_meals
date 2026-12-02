@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-13] Per-Slot "No se cocinó" (Cooked/Skipped) Status — 2026-11-30
+
+During a real week, household meals occasionally deviate from the plan (eating out, leftovers, or skipped dinners). Previously, clearing a slot lost track of which planned dish went uncooked, while leaving it assigned distorted the shopping list, tomorrow's defrost radar, and AI repetition avoidance.
+
+Database migration `AddCookedFlagsToMealPlans` added positive boolean flags `lunch_cooked` and `dinner_cooked` (`default: true, null: false`) to `meal_plans` for zero daily friction. `MealPlan#active_dishes` filters to assigned cooked slots and now drives both `MealPlan#defrost_ingredient_names` and `ShoppingListGenerator#collect_ingredient_occurrences`, while `MealPlan.recent_weeks_summary` and `AiCopilotService#build_system_instruction` distinguish cooked dishes (avoid repeating) from skipped dishes (eligible for re-suggestion with potential leftover ingredients). `MealPlansController#toggle_slot_cooked` (`PATCH /meal_plans/toggle_slot_cooked`, owner-only) provides one-tap toggling in Day View (`_readonly_meal_slot.html.erb`), Week View (`_day_card.html.erb`) integrates atomic checkboxes inside `#weekly-meal-plan-form` with zero nested forms, and `Api::V1::MealPlansController#index` exposes `lunch_cooked` and `dinner_cooked`.
+
+An independent subagent code review caught a High-severity edge case where replacing a skipped dish in Week View could keep `*_cooked = false` if the checkbox remained submitted, plus AI Copilot re-application of a skipped dish, Week View dashed-border padding, and strict `week` redirect normalization—all resolved before opening the stacked PR. The RSpec suite closed at 179 examples, 0 failures, RuboCop reported 0 offenses across 94 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-12] Week-Aware Shopping List & AI Copilot Target Week — 2026-11-30
 
 After migrating the calendar to dated weeks in FEAT-11, the interactive shopping list (`/shopping_list`) and the Gemini AI Copilot still targeted only the current week, preventing household members from planning next week's menu with AI or checking off next week's market groceries over the weekend without overwriting the active week.

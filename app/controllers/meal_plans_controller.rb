@@ -66,6 +66,8 @@ class MealPlansController < ApplicationController
     plan = MealPlan.find_or_initialize_by(date: target_date)
     plan.lunch_dish_id = params[:lunch_dish_id].presence
     plan.dinner_dish_id = params[:dinner_dish_id].presence
+    plan.lunch_cooked = true if plan.will_save_change_to_lunch_dish_id? || plan.lunch_dish_id.blank?
+    plan.dinner_cooked = true if plan.will_save_change_to_dinner_dish_id? || plan.dinner_dish_id.blank?
 
     day_translated = t("days_of_week.#{target_date.strftime('%A').downcase}", default: target_date.strftime("%A"))
     redirect_params = { view: params[:view].presence, date: target_date.iso8601 }.compact
@@ -101,16 +103,21 @@ class MealPlansController < ApplicationController
       return head :unprocessable_content
     end
 
-    days_schema = submitted_keys.each_with_object({}) { |date_key, hash| hash[date_key.to_sym] = [ :lunch_dish_id, :dinner_dish_id ] }
+    days_schema = submitted_keys.each_with_object({}) do |date_key, hash|
+      hash[date_key.to_sym] = [ :lunch_dish_id, :dinner_dish_id, :lunch_cooked, :dinner_cooked ]
+    end
     days_params = params.expect(days: [ days_schema ])
 
     entries = submitted_keys.map do |date_key|
       day_attrs = days_params[date_key]
-      {
+      entry = {
         date: date_key,
         lunch_dish_id: day_attrs[:lunch_dish_id].presence,
         dinner_dish_id: day_attrs[:dinner_dish_id].presence
       }
+      entry[:lunch_cooked] = day_attrs[:lunch_cooked] if day_attrs.key?(:lunch_cooked)
+      entry[:dinner_cooked] = day_attrs[:dinner_cooked] if day_attrs.key?(:dinner_cooked)
+      entry
     end
 
     if MealPlan.save_week!(week, entries)
@@ -118,6 +125,43 @@ class MealPlansController < ApplicationController
     else
       redirect_to root_path(view: "week", week: week.key), alert: t("meal_plans.controller.invalid_week_dates")
     end
+  end
+
+  # PATCH /meal_plans/toggle_slot_cooked
+  # Toggles whether an assigned lunch or dinner slot was cooked or skipped.
+  #
+  # @return [void]
+  def toggle_slot_cooked
+    target_date = PlanningWeek.parse_date(params.expect(:date))
+    slot = params[:slot].to_s
+    view_param = params[:view] == "week" ? "week" : "day"
+    redirect_params = {
+      view: view_param,
+      date: (target_date&.iso8601 unless view_param == "week"),
+      week: (PlanningWeek.parse_strict(params[:week])&.key if view_param == "week")
+    }.compact
+
+    unless target_date
+      return redirect_to root_path(redirect_params), alert: t("meal_plans.controller.invalid_date")
+    end
+
+    unless %w[lunch dinner].include?(slot)
+      return redirect_to root_path(redirect_params), alert: t("meal_plans.controller.invalid_slot")
+    end
+
+    plan = MealPlan.find_by(date: target_date)
+    dish_id_attr = :"#{slot}_dish_id"
+    cooked_attr = :"#{slot}_cooked"
+
+    if plan.nil? || plan.public_send(dish_id_attr).blank?
+      return redirect_to root_path(redirect_params), alert: t("meal_plans.controller.slot_empty")
+    end
+
+    new_cooked = !plan.public_send(:"#{cooked_attr}?")
+    plan.update!(cooked_attr => new_cooked)
+
+    notice_key = new_cooked ? "meal_plans.controller.slot_marked_cooked" : "meal_plans.controller.slot_marked_not_cooked"
+    redirect_to root_path(redirect_params), notice: t(notice_key)
   end
 
   # POST /meal_plans/copy_previous_week

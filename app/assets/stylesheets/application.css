@@ -2797,3 +2797,125 @@ html {
   outline: 2px solid var(--blue-high);
   outline-offset: 2px;
 }
+
+/* =========================================================
+   FEAT-13: Per-Slot "No se cocinó" (Cooked/Skipped) Status
+   ========================================================= */
+.readonly-meal-slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.readonly-meal-slot-label-group {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.meal-slot-skipped {
+  background: #f4f4f4;
+  border-style: dashed;
+  border-color: #d4d4d4;
+}
+
+.meal-slot.meal-slot-skipped {
+  border: 1px dashed #d4d4d4;
+  border-radius: 10px;
+  padding: 0.45rem 0.55rem;
+}
+
+.meal-slot-skipped .readonly-dish-link {
+  color: var(--color-subtitle);
+  text-decoration: line-through;
+}
+
+.meal-slot-skipped .day-dish-ingredients {
+  opacity: 0.55;
+}
+
+.meal-slot-skipped .week-dish-selector {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.slot-skipped-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #6b7280;
+  background: #e9e9e9;
+  border: 1px solid #d4d4d4;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  line-height: 1.3;
+}
+
+.slot-cooked-toggle-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.slot-cooked-toggle-btn {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-body);
+  color: var(--color-subtitle);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  cursor: pointer;
+  line-height: 1.25;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.slot-cooked-toggle-btn.is-skip:hover {
+  border-color: var(--color-secondary);
+  color: var(--color-secondary);
+  background: var(--color-body-alt);
+}
+
+.slot-cooked-toggle-btn.is-restore {
+  border-color: var(--color-primary);
+  background: #eef7d6;
+  color: #3a5206;
+}
+
+.slot-cooked-toggle-btn.is-restore:hover {
+  background: var(--color-primary);
+  color: var(--color-secondary);
+}
+
+.week-slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-bottom: 0.2rem;
+}
+
+.week-slot-header .meal-label {
+  margin-bottom: 0;
+}
+
+.week-slot-status-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--color-subtitle);
+  cursor: pointer;
+  user-select: none;
+}
+
+.week-slot-skipped-checkbox {
+  accent-color: var(--color-secondary);
+  cursor: pointer;
+  margin: 0;
+}

@@ -384,4 +384,37 @@ RSpec.describe AiCopilotService do
       expect(MealPlan.find_by(date: Date.new(2026, 12, 2))).to be_nil
     end
   end
+
+  describe 'FEAT-13 cooked status context in RECENT_WEEKS' do
+    let(:gemini_client) { instance_double(GeminiClient) }
+    let(:service_with_client) { described_class.new(gemini_client: gemini_client) }
+
+    it 'passes lunch_cooked and dinner_cooked flags in RECENT_WEEKS and instructs Gemini to distinguish cooked vs uncooked dishes' do
+      MealPlan.create!(
+        date: Date.new(2026, 12, 1),
+        lunch_dish: dish1,
+        lunch_cooked: false,
+        dinner_dish: dish2,
+        dinner_cooked: true
+      )
+      chat_session = AiChatSession.create!(title: 'Plan próxima semana', week_start_date: Date.new(2026, 12, 7))
+
+      captured_instruction = nil
+      allow(gemini_client).to receive(:generate_plan_response) do |args|
+        captured_instruction = args[:system_instruction]
+        { reply: 'Listo.', new_dishes: [], meal_plan: [] }
+      end
+
+      service_with_client.converse!(
+        session: chat_session,
+        user_message: 'Planifica la próxima semana',
+        parameters: { 'days_scope' => 'weekdays', 'include_lunch' => true, 'include_dinner' => true },
+        target_week: '2026-W50'
+      )
+
+      expect(captured_instruction).to include('"lunch_cooked":false')
+      expect(captured_instruction).to include('"dinner_cooked":true')
+      expect(captured_instruction).to include('cooked')
+    end
+  end
 end

@@ -100,11 +100,13 @@
               <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
             </div>
 
-            <% if @tomorrow_plan.lunch_dish.present? || @tomorrow_plan.dinner_dish.present? %>
+            <% tomorrow_lunch = @tomorrow_plan.lunch_cooked? ? @tomorrow_plan.lunch_dish : nil %>
+            <% tomorrow_dinner = @tomorrow_plan.dinner_cooked? ? @tomorrow_plan.dinner_dish : nil %>
+            <% if tomorrow_lunch.present? || tomorrow_dinner.present? %>
               <div class="tomorrow-radar-dishes">
-                <span>☀️ <strong><%= @tomorrow_plan.lunch_dish&.name || t('meal_plans.index.none') %></strong></span>
+                <span>☀️ <strong><%= tomorrow_lunch&.name || t('meal_plans.index.none') %></strong></span>
                 <span class="tomorrow-radar-sep">·</span>
-                <span>🌙 <strong><%= @tomorrow_plan.dinner_dish&.name || t('meal_plans.index.none') %></strong></span>
+                <span>🌙 <strong><%= tomorrow_dinner&.name || t('meal_plans.index.none') %></strong></span>
               </div>
             <% else %>
               <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
@@ -469,6 +471,25 @@
       weeklyForm.querySelectorAll(".week-dish-selector").forEach(function(select) {
         select.addEventListener("change", function() {
           select.classList.add("selector-dirty");
+          const slotEl = select.closest(".meal-slot");
+          if (slotEl) {
+            const cb = slotEl.querySelector(".week-slot-skipped-checkbox");
+            if (cb) {
+              cb.checked = false;
+              const toggleLabel = cb.closest(".week-slot-skipped-toggle");
+              if (toggleLabel) toggleLabel.hidden = (select.value === "");
+            }
+            slotEl.classList.remove("meal-slot-skipped");
+          }
+          weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
+          weekSaveHint.classList.add("week-save-hint-dirty");
+        });
+      });
+
+      weeklyForm.querySelectorAll(".week-slot-skipped-checkbox").forEach(function(cb) {
+        cb.addEventListener("change", function() {
+          const slotEl = cb.closest(".meal-slot");
+          if (slotEl) slotEl.classList.toggle("meal-slot-skipped", cb.checked);
           weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
           weekSaveHint.classList.add("week-save-hint-dirty");
         });

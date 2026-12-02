@@ -24,6 +24,7 @@ Rails.application.routes.draw do
     collection do
       patch :update_day
       patch :update_week
+      patch :toggle_slot_cooked
       post :copy_previous_week
     end
   end

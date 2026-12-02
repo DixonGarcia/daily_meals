@@ -3,6 +3,8 @@
 # @attr [Date] date Calendar date (unique).
 # @attr [Integer, nil] lunch_dish_id The ID of the Dish planned for lunch.
 # @attr [Integer, nil] dinner_dish_id The ID of the Dish planned for dinner.
+# @attr [Boolean] lunch_cooked Whether the planned lunch was cooked (defaults to true).
+# @attr [Boolean] dinner_cooked Whether the planned dinner was cooked (defaults to true).
 class MealPlan < ApplicationRecord
   # Canonical ordered English weekday names used for translations and API compatibility.
   DAYS_OF_WEEK = [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ].freeze
@@ -58,6 +60,8 @@ class MealPlan < ApplicationRecord
         plan = existing_by_date[target_date] ||= new(date: target_date)
         plan.lunch_dish_id = (item[:lunch_dish_id] || item["lunch_dish_id"]).presence
         plan.dinner_dish_id = (item[:dinner_dish_id] || item["dinner_dish_id"]).presence
+        apply_cooked_flag!(plan, item, :lunch)
+        apply_cooked_flag!(plan, item, :dinner)
 
         unless plan.save
           success = false
@@ -103,12 +107,14 @@ class MealPlan < ApplicationRecord
 
         if source_plan.lunch_dish_id.present? && (overwrite || target_plan.lunch_dish_id.blank?)
           target_plan.lunch_dish_id = source_plan.lunch_dish_id
+          target_plan.lunch_cooked = true
           copied_slots += 1
           changed = true
         end
 
         if source_plan.dinner_dish_id.present? && (overwrite || target_plan.dinner_dish_id.blank?)
           target_plan.dinner_dish_id = source_plan.dinner_dish_id
+          target_plan.dinner_cooked = true
           copied_slots += 1
           changed = true
         end
@@ -148,7 +154,9 @@ class MealPlan < ApplicationRecord
         {
           day: mp.day_of_week,
           lunch: mp.lunch_dish&.name,
-          dinner: mp.dinner_dish&.name
+          lunch_cooked: mp.lunch_cooked?,
+          dinner: mp.dinner_dish&.name,
+          dinner_cooked: mp.dinner_cooked?
         }
       end
       next if days.empty?
@@ -164,11 +172,23 @@ class MealPlan < ApplicationRecord
     date&.strftime("%A")
   end
 
-  # Returns sorted unique ingredient names scheduled for this day that belong to DEFROST_SECTIONS.
+  # Returns assigned dishes for slots that are still marked as cooked (active).
+  # Excludes unassigned slots and slots marked as not cooked ("No se cocinó").
+  #
+  # @return [Array<Dish>]
+  def active_dishes
+    [
+      (lunch_dish if lunch_cooked?),
+      (dinner_dish if dinner_cooked?)
+    ].compact
+  end
+
+  # Returns sorted unique ingredient names scheduled for active (cooked) dishes on this day
+  # that belong to DEFROST_SECTIONS.
   #
   # @return [Array<String>]
   def defrost_ingredient_names
-    [ lunch_dish, dinner_dish ].compact.flat_map do |dish|
+    active_dishes.flat_map do |dish|
       dish.dish_ingredients.filter_map do |di|
         ingredient = di.ingredient
         next unless ingredient && DEFROST_SECTIONS.include?(ingredient.supermarket_section)
@@ -176,6 +196,31 @@ class MealPlan < ApplicationRecord
         ingredient.name
       end
     end.uniq.sort
+  end
+
+  private_class_method def self.apply_cooked_flag!(plan, item, slot)
+    dish_attr = :"#{slot}_dish_id"
+    cooked_attr = :"#{slot}_cooked"
+    str_key = cooked_attr.to_s
+
+    if plan.public_send(dish_attr).blank?
+      plan.public_send(:"#{cooked_attr}=", true)
+      return
+    end
+
+    if plan.persisted? && plan.will_save_change_to_attribute?(dish_attr) && plan.attribute_was(dish_attr).present?
+      plan.public_send(:"#{cooked_attr}=", true)
+      return
+    end
+
+    has_explicit_flag = item.key?(cooked_attr) || item.key?(str_key)
+    if has_explicit_flag
+      raw_flag = item.key?(cooked_attr) ? item[cooked_attr] : item[str_key]
+      casted = ActiveModel::Type::Boolean.new.cast(raw_flag)
+      plan.public_send(:"#{cooked_attr}=", casted.nil? ? true : casted)
+    elsif plan.will_save_change_to_attribute?(dish_attr)
+      plan.public_send(:"#{cooked_attr}=", true)
+    end
   end
 
   private_class_method def self.resolve_entry_date(week, item)

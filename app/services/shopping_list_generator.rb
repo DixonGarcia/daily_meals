@@ -162,7 +162,7 @@ class ShoppingListGenerator
     occurrences = Hash.new { |hash, key| hash[key] = [] }
 
     plans.each do |plan|
-      [ plan.lunch_dish, plan.dinner_dish ].compact.each do |dish|
+      plan.active_dishes.each do |dish|
         dish.dish_ingredients.each do |dish_ingredient|
           occurrences[dish_ingredient.ingredient] << {
             quantity: dish_ingredient.suggested_quantity,

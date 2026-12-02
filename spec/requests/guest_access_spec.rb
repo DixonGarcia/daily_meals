@@ -106,6 +106,21 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
 
       post copy_previous_week_meal_plans_path, params: { week: "2026-W47" }
       expect(response).to redirect_to(new_session_path)
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-18", slot: "lunch" }
+      expect(response).to redirect_to(new_session_path)
+    end
+
+    it "shows skipped badge to guests without exposing toggle controls" do
+      MealPlan.find_by!(date: Date.new(2026, 11, 18)).update!(lunch_cooked: false)
+
+      travel_to Time.utc(2026, 11, 19, 2, 0, 0) do
+        get root_path
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("meal-slot-skipped")
+        expect(response.body).to include(I18n.t("meal_plans.index.not_cooked_badge"))
+        expect(response.body).not_to include("toggle_slot_cooked")
+      end
     end
   end
 end

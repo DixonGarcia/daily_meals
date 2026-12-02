@@ -35,6 +35,31 @@ RSpec.describe "MealPlans", type: :request do
       end
     end
 
+    it "omits skipped dishes from tomorrow radar strip and renders cooked toggles in day and week views without nested forms" do
+      chicken = Ingredient.create!(name: "Pechuga de pollo", supermarket_section: "Carnicería")
+      DishIngredient.create!(dish: dish, ingredient: chicken, suggested_quantity: "200g")
+      MealPlan.create!(date: Date.new(2026, 12, 6), lunch_dish: dish, lunch_cooked: false, dinner_dish: dinner_dish, dinner_cooked: true)
+      MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish, lunch_cooked: false)
+
+      travel_to Date.new(2026, 12, 6) do
+        get root_path
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("meal-slot-skipped")
+        expect(response.body).to include(toggle_slot_cooked_meal_plans_path)
+        expect(response.body).to include(I18n.t("meal_plans.index.tomorrow_empty"))
+        expect(response.body).not_to include(I18n.t("meal_plans.index.defrost_alert", items: "Pechuga de pollo"))
+
+        get root_path(view: "week", week: "2026-W49")
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include("days[2026-12-06][lunch_cooked]")
+        # Ensure no nested form inside #weekly-meal-plan-form
+        doc = Nokogiri::HTML(response.body)
+        weekly_form = doc.at_css("#weekly-meal-plan-form")
+        expect(weekly_form).to be_present
+        expect(weekly_form.css("form")).to be_empty
+      end
+    end
+
     it "clamps guest access to current and upcoming week only", :unauthenticated do
       MealPlan.create!(date: Date.new(2026, 11, 23), lunch_dish: dish)
       MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dinner_dish)
@@ -74,6 +99,77 @@ RSpec.describe "MealPlans", type: :request do
       expect(plan.lunch_dish).to eq(dish)
       expect(plan.dinner_dish).to be_nil
     end
+
+    it "resets lunch_cooked and dinner_cooked to true when their dish changes" do
+      plan = MealPlan.create!(
+        date: Date.new(2026, 12, 7),
+        lunch_dish: dish,
+        lunch_cooked: false,
+        dinner_dish: dinner_dish,
+        dinner_cooked: false
+      )
+
+      patch update_day_meal_plans_path, params: {
+        date: "2026-12-07",
+        lunch_dish_id: dinner_dish.id,
+        dinner_dish_id: dinner_dish.id,
+        view: "day"
+      }
+
+      plan.reload
+      expect(plan.lunch_dish).to eq(dinner_dish)
+      expect(plan.lunch_cooked?).to be(true)
+      expect(plan.dinner_dish).to eq(dinner_dish)
+      expect(plan.dinner_cooked?).to be(false)
+    end
+  end
+
+  describe "PATCH /meal_plans/toggle_slot_cooked" do
+    it "toggles lunch_cooked between true and false and redirects back preserving view and date" do
+      plan = MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: dish, dinner_dish: dinner_dish)
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-30", slot: "lunch", view: "day" }
+      expect(response).to redirect_to(root_path(view: "day", date: "2026-11-30"))
+      expect(plan.reload.lunch_cooked?).to be(false)
+      expect(plan.dinner_cooked?).to be(true)
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-30", slot: "lunch", view: "day" }
+      expect(response).to redirect_to(root_path(view: "day", date: "2026-11-30"))
+      expect(plan.reload.lunch_cooked?).to be(true)
+    end
+
+    it "redirects with alert when slot has no assigned dish or invalid slot/date" do
+      MealPlan.create!(date: Date.new(2026, 11, 30), lunch_dish: nil, dinner_dish: dinner_dish)
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-30", slot: "lunch", view: "day" }
+      expect(response).to redirect_to(root_path(view: "day", date: "2026-11-30"))
+      expect(flash[:alert]).to be_present
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-30", slot: "snack", view: "day" }
+      expect(response).to redirect_to(root_path(view: "day", date: "2026-11-30"))
+      expect(flash[:alert]).to be_present
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "not-a-date", slot: "lunch", view: "day" }
+      expect(flash[:alert]).to be_present
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-12-10", slot: "lunch", view: "day" }
+      expect(flash[:alert]).to be_present
+    end
+
+    it "resets lunch_cooked to true when replacing a skipped dish in update_week even if lunch_cooked=0 is sent" do
+      plan = MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish, lunch_cooked: false)
+
+      patch update_week_meal_plans_path, params: {
+        week: "2026-W50",
+        days: {
+          "2026-12-07" => { lunch_dish_id: dinner_dish.id, lunch_cooked: "0", dinner_dish_id: "" }
+        }
+      }
+
+      expect(response).to redirect_to(root_path(view: "week", week: "2026-W50"))
+      expect(plan.reload.lunch_dish).to eq(dinner_dish)
+      expect(plan.lunch_cooked?).to be(true)
+    end
   end
 
   describe "PATCH /meal_plans/update_week" do
@@ -83,14 +179,17 @@ RSpec.describe "MealPlans", type: :request do
       patch update_week_meal_plans_path, params: {
         week: "2026-W50",
         days: {
-          "2026-12-07" => { lunch_dish_id: dinner_dish.id, dinner_dish_id: dish.id },
+          "2026-12-07" => { lunch_dish_id: dinner_dish.id, dinner_dish_id: dish.id, lunch_cooked: "0", dinner_cooked: "1" },
           "2026-12-08" => { lunch_dish_id: dish.id, dinner_dish_id: "" }
         }
       }
 
       expect(response).to redirect_to(root_path(view: "week", week: "2026-W50"))
-      expect(MealPlan.find_by!(date: Date.new(2026, 12, 7)).lunch_dish).to eq(dinner_dish)
-      expect(MealPlan.find_by!(date: Date.new(2026, 12, 7)).dinner_dish).to eq(dish)
+      mon = MealPlan.find_by!(date: Date.new(2026, 12, 7))
+      expect(mon.lunch_dish).to eq(dinner_dish)
+      expect(mon.lunch_cooked?).to be(false)
+      expect(mon.dinner_dish).to eq(dish)
+      expect(mon.dinner_cooked?).to be(true)
       expect(MealPlan.find_by!(date: Date.new(2026, 12, 8)).lunch_dish).to eq(dish)
       expect(MealPlan.find_by!(date: Date.new(2026, 11, 30)).lunch_dish).to eq(dish)
     end
