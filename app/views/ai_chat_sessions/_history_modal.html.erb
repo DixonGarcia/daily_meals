@@ -1,0 +1,66 @@
+<div id="chat-history-modal"
+     class="chat-history-modal"
+     hidden
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="chat-history-modal-title">
+  <div class="chat-history-modal-backdrop" data-close-history-modal></div>
+  <div class="chat-history-modal-card">
+    <div class="chat-history-modal-header">
+      <h3 id="chat-history-modal-title" class="chat-history-modal-title">
+        <%= t('ai_chat_sessions.history.title') %>
+      </h3>
+      <button type="button"
+              id="chat-history-close-btn"
+              class="chat-history-close-btn"
+              data-close-history-modal
+              aria-label="<%= t('ai_chat_sessions.history.close_aria') %>">
+        ×
+      </button>
+    </div>
+
+    <div class="chat-history-list">
+      <% if @chat_sessions.blank? %>
+        <p class="chat-history-empty"><%= t('ai_chat_sessions.history.empty') %></p>
+      <% else %>
+        <% @chat_sessions.each do |chat_session| %>
+          <% is_active = chat_session.id == @active_chat_session.id %>
+          <% session_week = chat_session.target_week %>
+          <% msg_count = chat_session.read_attribute(:messages_count).to_i %>
+          <div class="chat-history-item <%= 'is-active' if is_active %>">
+            <div class="chat-history-item-info">
+              <div class="chat-history-item-top">
+                <strong class="chat-history-item-title"><%= chat_session.title %></strong>
+                <% if is_active %>
+                  <span class="chat-history-active-badge"><%= t('ai_chat_sessions.history.active_badge') %></span>
+                <% end %>
+              </div>
+              <div class="chat-history-item-meta">
+                <span><%= t('ai_chat_sessions.target_week_meta', number: session_week.week_number, range: session_week.formatted_range) %></span>
+                <span aria-hidden="true">·</span>
+                <span><%= t('ai_chat_sessions.history.messages_count', count: msg_count) %></span>
+              </div>
+            </div>
+
+            <div class="chat-history-item-actions">
+              <% unless is_active %>
+                <%= button_to t('ai_chat_sessions.history.load_button'),
+                              switch_ai_chat_session_path(chat_session),
+                              method: :patch,
+                              class: "btn-history-load",
+                              form_class: "history-action-form" %>
+              <% end %>
+              <%= button_to t('ai_chat_sessions.delete_session'),
+                            ai_chat_session_path(chat_session),
+                            method: :delete,
+                            class: "btn-session-delete btn-history-delete",
+                            form_class: "history-action-form",
+                            data: { confirm: t('ai_chat_sessions.delete_confirm') },
+                            aria: { label: t('ai_chat_sessions.history.delete_aria', title: chat_session.title) } %>
+            </div>
+          </div>
+        <% end %>
+      <% end %>
+    </div>
+  </div>
+</div>

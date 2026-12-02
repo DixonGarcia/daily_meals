@@ -20,6 +20,12 @@ class AiChatSessionsController < ApplicationController
     @current_week = PlanningWeek.current
     @upcoming_week = PlanningWeek.upcoming
     @copilot_target_week = @active_chat_session.target_week
+    @chat_sessions = AiChatSession.left_joins(:ai_chat_messages)
+                                  .select("ai_chat_sessions.*, COUNT(ai_chat_messages.id) AS messages_count")
+                                  .group("ai_chat_sessions.id")
+                                  .order(updated_at: :desc)
+                                  .limit(30)
+                                  .load
     if @active_chat_session.proposed_plan.present?
       @dishes = Dish.order(:name)
       @dishes_by_id = @dishes.index_by(&:id)
@@ -52,7 +58,7 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def switch
     session[:active_ai_chat_session_id] = @chat_session.id
-    redirect_to ai_chat_path
+    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.switched")
   end
 
   # POST /ai_chat_sessions/:id/generate_menu
@@ -119,7 +125,7 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def destroy
     @chat_session.destroy!
-    session.delete(:active_ai_chat_session_id) if session[:active_ai_chat_session_id] == @chat_session.id
+    session.delete(:active_ai_chat_session_id) if session[:active_ai_chat_session_id].to_i == @chat_session.id
     redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.deleted")
   end
 

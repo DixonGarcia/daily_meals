@@ -53,7 +53,7 @@
     </nav>
 
     <!-- Main Container -->
-    <main class="main-content">
+    <main class="main-content <%= content_for(:main_class) %>">
       <!-- Flash Notifications -->
       <% if flash[:notice].present? %>
         <div class="flash flash-notice"><%= flash[:notice] %></div>

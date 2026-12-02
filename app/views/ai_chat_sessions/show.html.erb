@@ -1,6 +1,10 @@
+<% content_for :main_class, "main-content-chat" %>
+
 <div class="ai-chat-page">
   <%= render "ai_chat_sessions/workspace" %>
 </div>
+
+<%= render "ai_chat_sessions/history_modal" %>
 
 <script>
   (function() {
@@ -13,6 +17,13 @@
     const chatForm = document.getElementById("copilot-chat-form");
     const sendBtn = document.getElementById("copilot-send-btn");
     const generateBtn = document.getElementById("copilot-generate-btn");
+    const suggestionsStrip = document.getElementById("copilot-suggestions-strip");
+
+    function hideSuggestions() {
+      if (suggestionsStrip) {
+        suggestionsStrip.hidden = true;
+      }
+    }
 
     if (generateBtn && generateBtn.form) {
       generateBtn.form.addEventListener("submit", function() {
@@ -23,6 +34,7 @@
 
     document.querySelectorAll(".quick-prompt-btn").forEach(function(btn) {
       btn.addEventListener("click", function() {
+        hideSuggestions();
         if (messageInput && chatForm) {
           messageInput.value = btn.getAttribute("data-prompt");
           chatForm.requestSubmit();
@@ -32,12 +44,14 @@
 
     if (chatForm && sendBtn) {
       chatForm.addEventListener("submit", function() {
+        hideSuggestions();
         sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
       });
     }
 
     const paramsSummaryEl = document.getElementById("copilot-params-summary-text");
-    if (chatForm && paramsSummaryEl) {
+    const copilotPanel = document.getElementById("ai-copilot-panel");
+    if (copilotPanel && paramsSummaryEl) {
       const SUMMARY_I18N = {
         weekdays: "<%= j t('ai_chat_sessions.params_summary_weekdays') %>",
         fullWeek: "<%= j t('ai_chat_sessions.params_summary_full_week') %>",
@@ -48,10 +62,10 @@
       };
 
       function updateParamsSummary() {
-        const weekRadio = chatForm.querySelector('input[name="ai_chat_message[target_week]"]:checked');
-        const scopeRadio = chatForm.querySelector('input[name="ai_chat_message[days_scope]"]:checked');
-        const lunchBox = chatForm.querySelector('input[type="checkbox"][name="ai_chat_message[include_lunch]"]');
-        const dinnerBox = chatForm.querySelector('input[type="checkbox"][name="ai_chat_message[include_dinner]"]');
+        const weekRadio = copilotPanel.querySelector('input[name="ai_chat_message[target_week]"]:checked');
+        const scopeRadio = copilotPanel.querySelector('input[name="ai_chat_message[days_scope]"]:checked');
+        const lunchBox = copilotPanel.querySelector('input[type="checkbox"][name="ai_chat_message[include_lunch]"]');
+        const dinnerBox = copilotPanel.querySelector('input[type="checkbox"][name="ai_chat_message[include_dinner]"]');
 
         const weekLabel = weekRadio ? weekRadio.dataset.summaryWeek : "";
         const scopeLabel = scopeRadio && scopeRadio.value === "full_week" ? SUMMARY_I18N.fullWeek : SUMMARY_I18N.weekdays;
@@ -69,8 +83,41 @@
         paramsSummaryEl.textContent = "⚙️ " + weekLabel + " · " + scopeLabel + " · " + slotsLabel;
       }
 
-      chatForm.querySelectorAll(".copilot-params-disclosure input").forEach(function(input) {
+      copilotPanel.querySelectorAll(".copilot-params-disclosure input").forEach(function(input) {
         input.addEventListener("change", updateParamsSummary);
+      });
+    }
+
+    // Conversation History Modal
+    const historyModal = document.getElementById("chat-history-modal");
+    const openHistoryBtn = document.getElementById("copilot-history-open-btn");
+    const closeHistoryBtn = document.getElementById("chat-history-close-btn");
+
+    function openHistoryModal() {
+      if (!historyModal) return;
+      historyModal.hidden = false;
+      if (closeHistoryBtn) closeHistoryBtn.focus();
+    }
+
+    function closeHistoryModal() {
+      if (!historyModal || historyModal.hidden) return;
+      historyModal.hidden = true;
+      if (openHistoryBtn) openHistoryBtn.focus();
+    }
+
+    if (openHistoryBtn) {
+      openHistoryBtn.addEventListener("click", openHistoryModal);
+    }
+
+    if (historyModal) {
+      historyModal.querySelectorAll("[data-close-history-modal]").forEach(function(el) {
+        el.addEventListener("click", closeHistoryModal);
+      });
+
+      document.addEventListener("keydown", function(event) {
+        if (event.key === "Escape" && !historyModal.hidden) {
+          closeHistoryModal();
+        }
       });
     }
   })();
