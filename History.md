@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-14] 3-Phase Conversational AI Copilot, Shortlist & Editable Review Grid — 2026-11-30
+
+The Gemini AI Copilot previously forced a full weekly `meal_plan` JSON payload on every chat turn (`GeminiClient::RESPONSE_SCHEMA`), preventing a natural back-and-forth discussion about cravings, available proteins, or missing catalog dishes before generating a schedule, and offering no way to tweak individual slots before accepting.
+
+Database migration `AddConversationalPhaseToAiChatSessions` added `phase` (`"discussing"` | `"proposed"`), `shortlist` (JSONB), and `ready_to_generate` (boolean) to `ai_chat_sessions`. `GeminiClient` introduced `DISCUSSION_SCHEMA` (omitting `meal_plan`) and `#generate_discussion_response`, while `AiCopilotService` split planning into three explicit phases: Phase 1 (`#converse!` in `discussing`) acts as a planning partner that proposes missing `new_dishes` and maintains a deduplicated `"Platos en la mira"` shortlist without writing `proposed_plan`; Phase 2 (`#generate_menu!`, rate-limited `15/5m` via `POST /ai_chat_sessions/:id/generate_menu`) builds the weekly schedule from the full conversation, shortlist, and recent cooked/skipped weeks; and Phase 3 (`proposed`) renders an editable per-day `<select>` review grid (`plan_overrides` supporting catalog IDs and `"new:<dish_name>"` references) alongside active chat refinement and a standalone `"↩️ Seguir conversando"` action (`PATCH /ai_chat_sessions/:id/back_to_discussion`). The Copilot panel was extracted to `app/views/meal_plans/_ai_copilot.html.erb`, obsolete `days_scope: "none"` UI was removed, and `DELETE /ai_chat_sessions/:id/remove_shortlist_item` allows removing shortlist chips with one tap.
+
+An independent subagent code review caught unpermitted/malformed `plan_overrides` & `dish_overrides` handling in `AiChatSessionsController#apply`, an empty-proposal Phase 3 dead-end in `_ai_copilot.html.erb`, per-slot dish lookups in `resolve_plan_overrides`, hardcoded Spanish `aria-label` strings, double-submit protection on `#copilot-generate-btn`, and stale shortlist `dish_id` after Phase 1 dish saves—all resolved before opening the stacked PR. The RSpec suite closed at 192 examples, 0 failures, RuboCop reported 0 offenses across 95 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-13] Per-Slot "No se cocinó" (Cooked/Skipped) Status — 2026-11-30
 
 During a real week, household meals occasionally deviate from the plan (eating out, leftovers, or skipped dinners). Previously, clearing a slot lost track of which planned dish went uncooked, while leaving it assigned distorted the shopping list, tomorrow's defrost radar, and AI repetition avoidance.

@@ -2919,3 +2919,223 @@ html {
   cursor: pointer;
   margin: 0;
 }
+
+
+/* =========================================================
+   FEAT-14: 3-Phase Conversational AI Copilot & Review Grid
+   ========================================================= */
+.copilot-phase-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.4rem 0.65rem;
+  margin-bottom: 0.65rem;
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--color-subtitle);
+}
+
+.copilot-phase-step {
+  padding: 0.18rem 0.45rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.copilot-phase-step.is-active {
+  background: var(--color-secondary);
+  color: #ffffff;
+}
+
+.copilot-phase-step.is-done {
+  background: #eef7d6;
+  color: #3a5206;
+}
+
+.copilot-phase-step.is-ready {
+  background: #e6f5fd;
+  color: #006ba6;
+}
+
+.copilot-phase-sep {
+  color: #c4c4c4;
+}
+
+.copilot-shortlist-box {
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 0.65rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.copilot-shortlist-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--color-secondary);
+  margin-bottom: 0.45rem;
+}
+
+.copilot-shortlist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.shortlist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.55rem;
+  background: #ffffff;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.shortlist-chip-new {
+  border-color: var(--color-primary);
+  background: #f5fbe4;
+}
+
+.shortlist-chip-remove-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.shortlist-chip-remove {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--color-subtitle);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 0.1rem;
+  cursor: pointer;
+}
+
+.shortlist-chip-remove:hover {
+  color: var(--color-secondary);
+}
+
+.copilot-generate-bar {
+  margin-bottom: 0.85rem;
+}
+
+.copilot-generate-form {
+  margin: 0;
+}
+
+.btn-generate-menu {
+  width: 100%;
+  appearance: none;
+  border: 1px solid var(--color-secondary);
+  background: #ffffff;
+  color: var(--color-secondary);
+  font-size: 0.88rem;
+  font-weight: 700;
+  padding: 0.65rem 1rem;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-generate-menu:hover {
+  background: var(--color-secondary);
+  color: #ffffff;
+}
+
+.btn-generate-menu.btn-generate-ready {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-secondary);
+  box-shadow: 0 4px 14px rgba(155, 192, 36, 0.28);
+}
+
+.btn-generate-menu.btn-generate-ready:hover {
+  background: #8ab01c;
+  border-color: #8ab01c;
+  color: var(--color-secondary);
+}
+
+.review-grid-hint {
+  margin: 0 0 0.55rem 0;
+  font-size: 0.78rem;
+  color: var(--color-subtitle);
+}
+
+.proposed-review-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.proposed-review-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.proposed-review-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.proposed-slot-icon {
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.proposed-slot-select {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--color-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.proposed-slot-select:focus {
+  outline: none;
+  border-color: var(--color-action);
+  box-shadow: 0 0 0 2px rgba(0, 148, 228, 0.15);
+}
+
+.copilot-back-discussion-bar {
+  margin-top: 0.55rem;
+  margin-bottom: 0.85rem;
+}
+
+.copilot-back-discussion-form {
+  margin: 0;
+}
+
+.btn-back-discussion {
+  width: 100%;
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-secondary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-back-discussion:hover {
+  border-color: var(--color-secondary);
+  background: #ffffff;
+}
