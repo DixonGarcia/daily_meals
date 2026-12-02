@@ -31,8 +31,8 @@ class MealPlansController < ApplicationController
 
     @household_setting = HouseholdSetting.current_or_default
     @servings = current_household_servings(@household_setting)
-    current_week_plans = @week == @current_week ? @meal_plans_by_date.values.select(&:persisted?) : MealPlan.with_dishes_and_ingredients.in_week(@current_week).to_a
-    @shopping_summary = ShoppingListGenerator.new(servings: @servings, meal_plans: current_week_plans).generate_grouped
+    week_plans = @meal_plans_by_date.values.select(&:persisted?)
+    @shopping_summary = ShoppingListGenerator.new(servings: @servings, meal_plans: week_plans).generate_grouped
 
     return unless authenticated?
 
@@ -43,6 +43,14 @@ class MealPlansController < ApplicationController
     @dishes = Dish.order(:name)
     @dishes_by_id = @dishes.index_by(&:id)
     @active_chat_session = resolve_active_chat_session
+    @copilot_target_week = @active_chat_session.target_week
+    @copilot_target_plans_by_date = if @active_chat_session.proposed_plan.blank?
+      {}
+    elsif @copilot_target_week == @week
+      @meal_plans_by_date
+    else
+      MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
+    end
   end
 
   # PATCH /meal_plans/update_day
@@ -175,7 +183,8 @@ class MealPlansController < ApplicationController
 
     created = AiChatSession.create!(
       title: "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m')})",
-      parameters: AiChatSession::DEFAULT_PARAMETERS
+      parameters: AiChatSession::DEFAULT_PARAMETERS,
+      week_start_date: PlanningWeek.default_for_planning.start_date
     )
     session[:active_ai_chat_session_id] = created.id
     created

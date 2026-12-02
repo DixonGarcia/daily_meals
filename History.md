@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FEAT-12] Week-Aware Shopping List & AI Copilot Target Week — 2026-11-30
+
+After migrating the calendar to dated weeks in FEAT-11, the interactive shopping list (`/shopping_list`) and the Gemini AI Copilot still targeted only the current week, preventing household members from planning next week's menu with AI or checking off next week's market groceries over the weekend without overwriting the active week.
+
+Database migration `AddWeekStartDateToAiChatSessions` added a nullable `week_start_date` column to `ai_chat_sessions`, paired with `PlanningWeek.default_for_planning` (defaulting to the upcoming ISO week Friday through Sunday and the current week Monday through Thursday) and `AiChatSession#target_week`. `ShoppingListsController#show` and `app/views/shopping_lists/show.html.erb` gained week-scoped query support (`?week=`), Biteclub `Esta semana` / `Próxima semana` tabs preserving `week` across servings changes, per-week `@week_key` `localStorage` isolation, and server-side guest clamping to `guest_accessible?` weeks. `MealPlan.recent_weeks_summary` loads the preceding two weeks in a single eager-loaded query for `AiCopilotService#build_system_instruction`, while `AiChatMessagesController#create`, `AiChatSessionsController#apply`, and `app/views/meal_plans/index.html.erb` let the owner choose the Copilot's target week, display the target week on proposal previews, and redirect directly to the applied week upon saving.
+
+An independent subagent code review caught legacy-session `week_start_date` persistence across Thursday-to-Friday rollovers, proposal target-week visibility, strict `?week=` parsing on `/shopping_list`, and eager-loading optimization in `MealPlansController#index`, all resolved before opening the stacked PR. The RSpec suite closed at 164 examples, 0 failures, RuboCop reported 0 offenses across 93 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-11] Dated Weekly Calendar, Week Navigation & History Removal — 2026-11-30
 
 DailyMeals previously stored the weekly meal calendar as seven undated rows in `meal_plans` keyed by `day_of_week`, paired with a duplicate `meal_plan_histories` table that copied JSONB snapshots on every save. That structure prevented planning upcoming weeks without overwriting the current week, corrupted the closing week's snapshot whenever changes were applied on Sundays, and caused Sunday's tomorrow-defrost radar to inspect the same week's Monday instead of next Monday.
