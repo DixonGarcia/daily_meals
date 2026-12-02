@@ -363,12 +363,6 @@ es:
       guidelines_placeholder: "Ej. Pareja joven con bebé en Venezuela. Plan 2172 kcal por persona en almuerzos y cenas. Priorizar ingredientes locales de feria, estilo meal prep en 2 tandas (Lun-Mié y Jue-Sáb) y cenas rápidas adaptables sin sal para el bebé."
       submit: "💾 Guardar perfil del hogar"
       saved_notice: "¡Perfil de dieta y hogar actualizado con éxito!"
-  meal_plan_histories:
-    controller:
-      snapshot_saved: "Semana %{week} (%{year}) guardada en tu historial."
-      restored: "¡Semana %{week} (%{year}) restaurada en tu calendario!"
-      restored_with_skips: "Semana %{week} (%{year}) restaurada. Algunos platos ya no existen en tu catálogo: %{skipped}."
-      deleted: "Semana eliminada del historial."
   sessions:
     new:
       badge: "🔒 Uso Personal Protegido"
