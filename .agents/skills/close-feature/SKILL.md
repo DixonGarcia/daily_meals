@@ -95,14 +95,22 @@ rm _product/current.yml
 git add History.md _product/<domain>/
 git commit -m "chore: close FEAT-XX — History.md entry and spec artifacts removed"
 
-# Push the feature branch and open a Pull Request against protected main
+# Push the feature branch and open a Pull Request against protected main (or <parent-branch> in stacked PR mode)
 git push -u origin feat/<FEAT-XX>-<slug>
 gh pr create --base main --title "feat: FEAT-XX <short title>" --fill
+# Stacked PR mode:
+# gh pr create --base <parent-feat-branch> --title "feat: FEAT-XX <short title>" --fill
 
 # Wait for required GitHub Actions status checks (scan_ruby, lint, test) to pass
 gh pr checks --watch --fail-fast
 ```
 > **Mandatory pause & server boundary**: Present the Pull Request link to the user and **wait for explicit user review/approval** before merging (merging into `main` triggers GitHub Actions to deploy automatically). The AI agent must **never** SSH into or interact directly with the remote VPS server unless explicitly requested by the user.
+
+> **Merging Stacked PRs (after explicit user approval)**: GitHub rejects standard `gh pr merge` / synchronous `PUT /pulls/{n}/merge` calls on stacked PRs. Merge sequentially from bottom to top using the asynchronous REST endpoint:
+> ```bash
+> gh api -X PUT repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge-async -f merge_method=merge
+> ```
+> Poll `GET /repos/<owner>/<repo>/pulls/<PR_NUMBER>/merge-async/<uuid>` until `status == "merged"`. Wait for GitHub to auto-retarget the next PR to `main` and finish its CI run (`mergeStateStatus == "CLEAN"`) before merging the next PR. If the top PR becomes `DIRTY` due to GitHub auto-rebasing intermediate branches, rebase only its own commits onto `origin/main` (`git rebase --onto origin/main <old-parent-sha>`), push with `--force-with-lease`, wait for green CI, and merge.
 
 ### Step 6: Confirm Closure & PR Status
 Reply to the user confirming:

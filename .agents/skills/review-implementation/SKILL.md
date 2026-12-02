@@ -55,17 +55,18 @@ If the prerequisite is not met, stop and tell the user which step needs to be co
 
 - **Fail Loudly** — Database mutations (creates, updates, deletes) must use bang methods (`save!`, `update!`, `destroy!`) so exceptions are raised, unless graceful handling is explicitly required.
 - **Transactions** — Multi-record mutations (imports, consolidations) must be wrapped in `ActiveRecord::Base.transaction` to guarantee consistency.
+- **Migration Drift Safety (Critical for Production & Stacked PRs)** — Data migrations must use parameterized raw SQL (`ActiveRecord::Base.sanitize_sql_array`) or inline anonymous model classes — **never** invoke live `app/models/` classes whose validations, scopes, or columns may change in later PRs. Verify `NOT NULL` columns have safe defaults or backfills, time-zone logic explicitly uses `Time.find_zone("Caracas")`, and `db/seeds.rb` stays strictly idempotent.
 - **Nil Guards** — Check for potential `nil` reference errors; ensure safe navigation (`&.`) or guard clauses are in place.
 - **Error Handling** — Verify that rescue blocks do not silently swallow critical errors.
 
-### 3. Code Style, Localization & Theme (High Priority)
+### 3. Code Style, Localization, Cleanup & Theme (High Priority)
 
 - **Language Separation**:
   - **Code & Database (strictly English)** — Schema names, model classes, variables, tables/columns, service objects, and JSON API payloads must be in **English**.
   - **UI & stored content (Spanish)** — ERB views, button labels, flash alerts, and select options must be in **Spanish** via `config/locales/es.yml`. Stored database records must also be in **Spanish**.
-- **I18n** — No Spanish text hardcoded in controllers or views. All alerts, labels, and UI messages must use Rails locale helpers.
+- **I18n & Orphan Cleanup** — No Spanish text hardcoded in controllers or views. Whenever a model, route, view, or UI element is removed or replaced, verify that obsolete keys in `config/locales/es.yml`, dead CSS selectors in `application.css`, and unused helpers/partials are pruned in the same PR.
 - **YARD Documentation** — Classes, modules, and public methods must have structured YARD comments (`@param`, `@return`, `@raise`).
-- **Biteclub Styling** — HTML views must conform to the minimalist Biteclub guidelines: white `#ffffff`/`#f8f9fa`, Charcoal `#141414`, Lime Green `#9bc024`, Action Blue `#0094e4`, thin borders `#e9e9e9`, shadow `0 4px 20px rgba(0,0,0,0.05)`.
+- **Biteclub Styling & Typography** — HTML views must conform to the minimalist Biteclub guidelines: white `#ffffff`/`#f8f9fa`, Charcoal `#141414`, Lime Green `#9bc024`, Action Blue `#0094e4`, thin borders `#e9e9e9`, shadow `0 4px 20px rgba(0,0,0,0.05)`, 4-tier typography (`400/500/600/700`, zero `800`/`850`), unified neutral button styles, and zero Unicode emojis as UI controls.
 - **Positive Method Naming** — Use `active?` not `inactive?`, `visible?` not `hidden?`.
 - **Controller-Model Alignment** — Keep controllers aligned with their models (`DishesController` for `Dish`, etc.).
 
