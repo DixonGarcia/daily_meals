@@ -7,27 +7,43 @@ RSpec.describe "MealPlans", type: :request do
   let!(:dinner_dish) { Dish.create!(name: "Pescado con arroz y aguacate", category: "Dinner") }
 
   describe "GET /" do
-    it "renders day view on today by default and supports week view navigation via ?week=" do
+    it "renders day view on today by default with unified calendar bar and supports week view navigation via ?week=" do
       travel_to Date.new(2026, 11, 30) do
         get root_path
         expect(response).to have_http_status(:success)
+        expect(response.body).to include("calendar-unified-bar")
         expect(response.body).to include(I18n.t("meal_plans.index.view_day"))
-        expect(response.body).to include("Semana 49")
+        expect(response.body).to include(I18n.t("meal_plans.index.view_week"))
+        expect(response.body).to include("Sem. 49")
+        expect(response.body).to include(I18n.t("meal_plans.index.jump_next_week"))
+        expect(response.body).not_to include(I18n.t("meal_plans.index.jump_today"))
         expect(response.body).not_to include("ai-copilot-panel")
         expect(response.body).not_to include("mobile-quick-jumps")
         expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).to include(ai_chat_path)
 
+        # Viewing another day in the current week shows "← Hoy"
+        get root_path(view: "day", date: "2026-12-02")
+        expect(response).to have_http_status(:success)
+        expect(response.body).to include(I18n.t("meal_plans.index.jump_today"))
+        expect(response.body).not_to include(I18n.t("meal_plans.index.jump_next_week"))
+
         get root_path(view: "week", week: "2026-W50")
         expect(response).to have_http_status(:success)
-        expect(response.body).to include("Semana 50")
+        expect(response.body).to include("Sem. 50")
         expect(response.body).to include(I18n.t("meal_plans.index.badge_upcoming"))
+        expect(response.body).to include(I18n.t("meal_plans.index.jump_today"))
         expect(response.body).to include(shopping_list_path)
         expect(response.body).to include(ai_chat_path(week: "2026-W50"))
         expect(response.body).not_to include("ai-copilot-panel")
         expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).not_to include("day-header-icon")
       end
+    end
+
+    it "uses the 4-tier Biteclub typography scale without font-weight 800 or 850" do
+      css = Rails.root.join("app/assets/stylesheets/application.css").read
+      expect(css).not_to match(/font-weight:\s*8(?:00|50)\b/)
     end
 
     it "shows next Monday's dishes and defrost alert in Sunday's tomorrow radar" do
@@ -75,12 +91,14 @@ RSpec.describe "MealPlans", type: :request do
       travel_to Date.new(2026, 11, 30) do
         get root_path(view: "week", week: "2026-W48")
         expect(response).to have_http_status(:success)
-        expect(response.body).to include("Semana 49")
+        expect(response.body).to include("Sem. 49")
+        expect(response.body).to include(I18n.t("meal_plans.index.jump_next_week"))
         expect(response.body).not_to include("Carne molida con papas")
 
         get root_path(view: "week", week: "2026-W50")
         expect(response).to have_http_status(:success)
-        expect(response.body).to include("Semana 50")
+        expect(response.body).to include("Sem. 50")
+        expect(response.body).to include(I18n.t("meal_plans.index.jump_today"))
         expect(response.body).to include("Pescado con arroz y aguacate")
         expect(response.body).not_to include(I18n.t("meal_plans.index.copy_previous_week"))
 

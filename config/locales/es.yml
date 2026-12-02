@@ -4,9 +4,13 @@ es:
   meal_plans:
     index:
       title: "📆 Calendario Semanal de Comidas"
-      view_day: "📅 Por Día"
-      view_week: "🗓️ Semana"
+      view_day: "Día"
+      view_week: "Semana"
+      view_mode_aria: "Vista del calendario"
       week_label: "Semana %{number} · %{range}"
+      week_short_meta: "Sem. %{number} · %{status}"
+      jump_today: "← Hoy"
+      jump_next_week: "Próxima semana →"
       this_week: "Esta semana"
       next_week: "Próxima semana"
       previous_week_aria: "Semana anterior"
@@ -217,9 +221,9 @@ es:
     suggestions_aria: "Sugerencias rápidas para comenzar"
     phase_bar_aria: "Fase de planificación"
     ingredient_quantity_aria: "Cantidad de %{name}"
-    phase_step_discuss: "① Conversar"
-    phase_step_propose: "② Propuesta"
-    phase_step_accept: "③ Aceptar"
+    phase_step_discuss: "Conversar"
+    phase_step_propose: "Propuesta"
+    phase_step_accept: "Aceptar"
     shortlist_title: "🎯 Platos en la mira"
     shortlist_remove_aria: "Quitar %{name} de la lista"
     generate_menu_button: "✨ Generar menú"
@@ -359,12 +363,6 @@ es:
       guidelines_placeholder: "Ej. Pareja joven con bebé en Venezuela. Plan 2172 kcal por persona en almuerzos y cenas. Priorizar ingredientes locales de feria, estilo meal prep en 2 tandas (Lun-Mié y Jue-Sáb) y cenas rápidas adaptables sin sal para el bebé."
       submit: "💾 Guardar perfil del hogar"
       saved_notice: "¡Perfil de dieta y hogar actualizado con éxito!"
-  meal_plan_histories:
-    controller:
-      snapshot_saved: "Semana %{week} (%{year}) guardada en tu historial."
-      restored: "¡Semana %{week} (%{year}) restaurada en tu calendario!"
-      restored_with_skips: "Semana %{week} (%{year}) restaurada. Algunos platos ya no existen en tu catálogo: %{skipped}."
-      deleted: "Semana eliminada del historial."
   sessions:
     new:
       badge: "🔒 Uso Personal Protegido"

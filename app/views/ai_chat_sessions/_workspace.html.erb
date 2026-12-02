@@ -49,19 +49,27 @@
       </div>
     </div>
 
-    <!-- 3-Step Conversational Phase Bar -->
+    <!-- 3-Step Conversational Phase Stepper -->
+    <% step1_state = discussing ? "is-active" : "is-done" %>
+    <% step2_state = proposed ? "is-done" : (@active_chat_session.ready_to_generate? ? "is-ready" : "") %>
+    <% step3_state = proposed ? "is-active" : "" %>
+    <% connector1_done = !discussing || @active_chat_session.ready_to_generate? %>
+    <% connector2_done = proposed %>
     <div class="copilot-phase-bar" role="status" aria-label="<%= t('ai_chat_sessions.phase_bar_aria') %>">
-      <span class="copilot-phase-step <%= discussing ? 'is-active' : 'is-done' %>">
-        <%= t('ai_chat_sessions.phase_step_discuss') %>
-      </span>
-      <span class="copilot-phase-sep" aria-hidden="true">·</span>
-      <span class="copilot-phase-step <%= proposed ? 'is-done' : (@active_chat_session.ready_to_generate? ? 'is-ready' : '') %>">
-        <%= t('ai_chat_sessions.phase_step_propose') %>
-      </span>
-      <span class="copilot-phase-sep" aria-hidden="true">·</span>
-      <span class="copilot-phase-step <%= proposed ? 'is-active' : '' %>">
-        <%= t('ai_chat_sessions.phase_step_accept') %>
-      </span>
+      <div class="copilot-phase-step <%= step1_state %>">
+        <span class="copilot-step-badge" aria-hidden="true"><%= step1_state == "is-done" ? "✓" : "1" %></span>
+        <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_discuss') %></span>
+      </div>
+      <span class="copilot-phase-connector <%= 'is-completed' if connector1_done %>" aria-hidden="true"></span>
+      <div class="copilot-phase-step <%= step2_state %>">
+        <span class="copilot-step-badge" aria-hidden="true"><%= step2_state == "is-done" ? "✓" : "2" %></span>
+        <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_propose') %></span>
+      </div>
+      <span class="copilot-phase-connector <%= 'is-completed' if connector2_done %>" aria-hidden="true"></span>
+      <div class="copilot-phase-step <%= step3_state %>">
+        <span class="copilot-step-badge" aria-hidden="true"><%= step3_state == "is-done" ? "✓" : "3" %></span>
+        <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_accept') %></span>
+      </div>
     </div>
   </div>
 
@@ -370,7 +378,7 @@
                        data-summary-week="<%= t('ai_chat_sessions.params_summary_week', number: @current_week.week_number) %>"
                        <%= "checked" if selected_target_key == @current_week.key %>>
                 <span class="copilot-week-pill-body">
-                  <strong><%= t('ai_chat_sessions.target_this_week') %></strong>
+                  <span class="copilot-week-pill-title"><%= t('ai_chat_sessions.target_this_week') %></span>
                   <small><%= t('ai_chat_sessions.target_week_meta', number: @current_week.week_number, range: @current_week.formatted_range) %></small>
                 </span>
               </label>
@@ -382,7 +390,7 @@
                        data-summary-week="<%= t('ai_chat_sessions.params_summary_week', number: @upcoming_week.week_number) %>"
                        <%= "checked" if selected_target_key == @upcoming_week.key %>>
                 <span class="copilot-week-pill-body">
-                  <strong><%= t('ai_chat_sessions.target_next_week') %></strong>
+                  <span class="copilot-week-pill-title"><%= t('ai_chat_sessions.target_next_week') %></span>
                   <small><%= t('ai_chat_sessions.target_week_meta', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></small>
                 </span>
               </label>
