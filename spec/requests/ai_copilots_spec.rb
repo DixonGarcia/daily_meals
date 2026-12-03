@@ -26,7 +26,7 @@ RSpec.describe "AiCopilots", type: :request do
       post import_ai_copilot_path, params: { payload: payload }
       expect(response).to redirect_to(root_path)
 
-      plan = MealPlan.find_by(day_of_week: 'Monday')
+      plan = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday('Monday'))
       expect(plan.lunch_dish).to eq(dish)
     end
 

@@ -1,48 +1,247 @@
 require 'rails_helper'
 
-RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
+RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let!(:dish1) { Dish.create!(name: "Milanesa de pollo", category: "Lunch") }
   let!(:dish2) { Dish.create!(name: "Ensalada César", category: "Dinner") }
 
-  describe "POST /ai_chat_sessions" do
-    it "creates a new chat session and redirects to root" do
-      expect {
-        post ai_chat_sessions_path
-      }.to change(AiChatSession, :count).by(1)
+  describe "GET /ai_chat" do
+    it "renders the dedicated 3-phase AI chat workspace and pre-targets ?week= during discussing phase" do
+      travel_to Date.new(2026, 11, 30) do
+        get ai_chat_path(week: "2026-W50")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("ai-chat-page")
+        expect(response.body).to include("ai-copilot-panel")
+        expect(response.body).to include("copilot-params-disclosure")
+        expect(response.body).to include("copilot-params-summary")
+        expect(response.body).to include(I18n.t("ai_chat_sessions.phase_step_discuss"))
+        expect(response.body).to include("copilot-step-badge")
+        expect(response.body).to include("copilot-phase-connector")
+        expect(AiChatSession.last.week_start_date).to eq(Date.new(2026, 12, 7))
+      end
+    end
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+    it "does not overwrite week_start_date from ?week= when a proposed plan is active" do
+      proposed_session = AiChatSession.create!(
+        title: "Con propuesta",
+        phase: "proposed",
+        week_start_date: Date.new(2026, 11, 30),
+        proposed_plan: [ { "day" => "Monday", "lunch_dish_id" => dish1.id } ]
+      )
+      patch switch_ai_chat_session_path(proposed_session)
+
+      get ai_chat_path(week: "2026-W50")
+      expect(response).to have_http_status(:ok)
+      expect(proposed_session.reload.week_start_date).to eq(Date.new(2026, 11, 30))
+    end
+
+    it "renders the conversation history modal with past sessions, message counts, and zero nested forms" do
+      older_session = AiChatSession.create!(
+        title: "Plan Pasado",
+        week_start_date: Date.new(2026, 11, 23),
+        updated_at: 2.days.ago
+      )
+      older_session.ai_chat_messages.create!(role: "user", content: "Hola")
+      older_session.ai_chat_messages.create!(role: "assistant", content: "¡Hola! ¿Qué cocinamos?")
+
+      active_session = AiChatSession.create!(
+        title: "Plan Actual",
+        week_start_date: Date.new(2026, 11, 30),
+        updated_at: 1.minute.ago
+      )
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css("form form")).to be_empty
+
+      modal = doc.at_css("#chat-history-modal")
+      expect(modal).to be_present
+      expect(modal.text).to include("Plan Actual")
+      expect(modal.text).to include("Plan Pasado")
+      expect(modal.text).to include(I18n.t("ai_chat_sessions.history.messages_count", count: 2))
+      expect(modal.text).to include(I18n.t("ai_chat_sessions.history.active_badge"))
+      expect(modal.at_css("form[action='#{switch_ai_chat_session_path(older_session)}']")).to be_present
+      expect(modal.at_css("form[action='#{switch_ai_chat_session_path(active_session)}']")).to be_nil
+    end
+
+    it "renders ephemeral suggestion chips when the active session has 0 messages and omits them once a message exists" do
+      empty_session = AiChatSession.create!(title: "Chat Nuevo", week_start_date: Date.new(2026, 11, 30))
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css(".copilot-suggestions-strip")).to be_present
+
+      empty_session.ai_chat_messages.create!(role: "user", content: "Quiero pollo esta semana")
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+      doc_after = Nokogiri::HTML(response.body)
+      expect(doc_after.at_css(".copilot-suggestions-strip")).to be_nil
     end
   end
 
-  describe "POST /ai_chat_sessions/:ai_chat_session_id/ai_chat_messages" do
-    let!(:chat_session) { AiChatSession.create!(title: "Sesión Activa") }
+  describe "PATCH /ai_chat_sessions/:id/switch" do
+    it "switches the active conversation and redirects to ai_chat_path with notice" do
+      older_session = AiChatSession.create!(title: "Conversación Anterior", updated_at: 1.day.ago)
+      older_session.ai_chat_messages.create!(role: "user", content: "Mensaje histórico")
+      AiChatSession.create!(title: "Conversación Reciente", updated_at: 1.minute.ago)
 
-    it "sends the user message and parameters to Gemini, stores the reply and proposed menu, and redirects" do
+      patch switch_ai_chat_session_path(older_session)
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:notice]).to eq(I18n.t("ai_chat_sessions.controller.switched"))
+
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Mensaje histórico")
+    end
+  end
+
+  describe "POST /ai_chat_sessions" do
+    it "creates a new chat session initialized in discussing phase with default_for_planning week" do
+      travel_to Date.new(2026, 12, 5) do # Saturday -> upcoming week 2026-W50 (starts 2026-12-07)
+        expect {
+          post ai_chat_sessions_path
+        }.to change(AiChatSession, :count).by(1)
+
+        expect(response).to redirect_to(ai_chat_path)
+        created = AiChatSession.last
+        expect(created.week_start_date).to eq(Date.new(2026, 12, 7))
+        expect(created.discussing?).to be true
+      end
+    end
+  end
+
+  describe "POST /ai_chat_sessions/:ai_chat_session_id/ai_chat_messages (Phase 1 discussing)" do
+    let!(:chat_session) { AiChatSession.create!(title: "Sesión Activa", week_start_date: Date.new(2026, 11, 30)) }
+
+    it "conducts a Phase 1 turn, renders shortlist chips and ready generate CTA, and never writes proposed_plan" do
       fake_client = instance_double(GeminiClient)
       allow(GeminiClient).to receive(:new).and_return(fake_client)
-      allow(fake_client).to receive(:generate_plan_response).and_return({
-        reply: "He preparado el menú con Milanesa de pollo y Ensalada César.",
-        meal_plan: [
-          { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => dish2.id }
-        ]
+      allow(fake_client).to receive(:generate_discussion_response).and_return({
+        reply: "¡Buenísimo! Anoté Milanesa de pollo. ¿Algún antojo para las cenas?",
+        new_dishes: [],
+        shortlisted_dish_ids: [ dish1.id ],
+        shortlisted_new_dish_names: [],
+        ready_to_generate: true
       })
 
       expect {
         post ai_chat_session_ai_chat_messages_path(chat_session), params: {
           ai_chat_message: {
-            content: "Planifica el lunes con pollo y ensalada",
+            content: "Quiero milanesa de pollo esta semana",
             days_scope: "weekdays",
             include_lunch: "1",
             include_dinner: "1",
-            avoid_repetition: "1"
+            avoid_repetition: "1",
+            target_week: "2026-W50"
           }
         }
       }.to change(AiChatMessage, :count).by(2)
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      chat_session.reload
+      expect(chat_session.week_start_date).to eq(Date.new(2026, 12, 7))
+      expect(chat_session.discussing?).to be true
+      expect(chat_session.proposed_plan).to eq([])
+      expect(chat_session.ready_to_generate?).to be true
+
+      expect(response).to redirect_to(ai_chat_path)
       follow_redirect!
-      expect(response.body).to include("He preparado el menú con Milanesa de pollo y Ensalada César.")
+      expect(response.body).to include("¡Buenísimo! Anoté Milanesa de pollo.")
+      expect(response.body).to include(I18n.t("ai_chat_sessions.shortlist_title"))
       expect(response.body).to include("Milanesa de pollo")
+      expect(response.body).to include("btn-generate-ready")
+      expect(response.body).not_to include("🚫 Sin calendario")
+    end
+  end
+
+  describe "DELETE /ai_chat_sessions/:id/remove_shortlist_item" do
+    let!(:chat_session) do
+      AiChatSession.create!(
+        title: "Con shortlist",
+        shortlist: [
+          { "dish_id" => dish1.id, "name" => "Milanesa de pollo" },
+          { "dish_id" => nil, "name" => "Tacos de pescado" }
+        ]
+      )
+    end
+
+    it "removes the matching shortlist item and redirects to the copilot panel" do
+      delete remove_shortlist_item_ai_chat_session_path(chat_session), params: { name: "Tacos de pescado" }
+      expect(response).to redirect_to(ai_chat_path)
+      expect(chat_session.reload.shortlist).to eq([
+        { "dish_id" => dish1.id, "name" => "Milanesa de pollo" }
+      ])
+    end
+  end
+
+  describe "POST /ai_chat_sessions/:id/generate_menu (Phase 2)" do
+    let!(:chat_session) do
+      AiChatSession.create!(
+        title: "Listo para generar",
+        week_start_date: Date.new(2026, 12, 7),
+        shortlist: [ { "dish_id" => dish1.id, "name" => dish1.name } ],
+        ready_to_generate: true
+      )
+    end
+
+    it "transitions to proposed phase and renders the editable review grid with back-to-discussion outside the apply form" do
+      fake_client = instance_double(GeminiClient)
+      allow(GeminiClient).to receive(:new).and_return(fake_client)
+      allow(fake_client).to receive(:generate_plan_response).and_return({
+        reply: "Aquí tienes tu menú de la semana.",
+        new_dishes: [
+          {
+            "name" => "Tacos de pollo",
+            "categories" => [ "Dinner" ],
+            "ingredients" => [
+              { "name" => "Tortillas", "supermarket_section" => "Panadería", "suggested_quantity" => "4 unidades" }
+            ]
+          }
+        ],
+        meal_plan: [
+          { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_new_dish_name" => "Tacos de pollo" }
+        ]
+      })
+
+      post generate_menu_ai_chat_session_path(chat_session)
+
+      expect(response).to redirect_to(ai_chat_path)
+      expect(chat_session.reload.proposed?).to be true
+      expect(chat_session.ready_to_generate?).to be false
+
+      follow_redirect!
+      expect(response.body).to include('name="plan_overrides[Monday][lunch_dish_id]"')
+      expect(response.body).to include('name="plan_overrides[Monday][dinner_dish_id]"')
+      expect(response.body).to include('value="new:Tacos de pollo"')
+      expect(response.body).to include(I18n.t("ai_chat_sessions.back_to_discussion_button"))
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css("form form")).to be_empty
+    end
+  end
+
+  describe "PATCH /ai_chat_sessions/:id/back_to_discussion" do
+    let!(:chat_session) do
+      AiChatSession.create!(
+        title: "Propuesta activa",
+        phase: "proposed",
+        shortlist: [ { "dish_id" => dish1.id, "name" => dish1.name } ],
+        proposed_plan: [ { "day" => "Monday", "lunch_dish_id" => dish1.id } ]
+      )
+    end
+
+    it "returns the session to discussing phase while keeping shortlist" do
+      patch back_to_discussion_ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(ai_chat_path)
+
+      chat_session.reload
+      expect(chat_session.discussing?).to be true
+      expect(chat_session.proposed_plan).to eq([])
+      expect(chat_session.shortlist.size).to eq(1)
     end
   end
 
@@ -50,26 +249,31 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
     let!(:chat_session) do
       AiChatSession.create!(
         title: "Sesión con Propuesta",
+        phase: "proposed",
+        week_start_date: Date.new(2026, 12, 7),
         proposed_plan: [
           { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => dish2.id }
         ]
       )
     end
 
-    it "loads the proposed plan into the weekly calendar and updates status to applied" do
+    it "loads the proposed plan into the session target week and redirects to that week in week view" do
       post apply_ai_chat_session_path(chat_session)
-      expect(response).to redirect_to(root_path)
+      expect(response).to redirect_to(root_path(view: "week", week: "2026-W50"))
       expect(flash[:notice]).to eq(I18n.t("ai_chat_sessions.controller.applied"))
 
-      plan = MealPlan.find_by(day_of_week: "Monday")
+      plan = MealPlan.find_by!(date: Date.new(2026, 12, 7))
       expect(plan.lunch_dish).to eq(dish1)
       expect(plan.dinner_dish).to eq(dish2)
       expect(chat_session.reload.applied?).to be true
+      expect(chat_session.discussing?).to be true
     end
 
-    it "creates proposed new dishes with user-checked ingredients and edited quantities when applying" do
+    it "applies editable plan_overrides including new:<name> and blank slots alongside dish_overrides" do
       session_with_new_dish = AiChatSession.create!(
         title: "Sesión con Plato Nuevo",
+        phase: "proposed",
+        week_start_date: PlanningWeek.current.start_date,
         proposed_dishes: [
           {
             "name" => "Arepas con perico",
@@ -81,7 +285,7 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
           }
         ],
         proposed_plan: [
-          { "day" => "Friday", "lunch_dish_id" => dish1.id, "dinner_new_dish_name" => "Arepas con perico" }
+          { "day" => "Friday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => dish2.id }
         ]
       )
 
@@ -97,19 +301,27 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
                 "1" => { included: "0", name: "Huevos", supermarket_section: "Lácteos", suggested_quantity: "4 unidades" }
               }
             }
+          },
+          plan_overrides: {
+            "Friday" => {
+              lunch_dish_id: dish2.id.to_s,
+              dinner_dish_id: "new:Arepas con perico"
+            }
           }
         }
       }.to change(Dish, :count).by(1).and change(Ingredient, :count).by(1)
 
       new_dish = Dish.find_by!(name: "Arepas con perico")
       expect(new_dish.dish_ingredients.first.suggested_quantity).to eq("500g")
-      expect(MealPlan.find_by(day_of_week: "Friday").dinner_dish).to eq(new_dish)
+      friday = MealPlan.find_by!(date: session_with_new_dish.target_week.date_for_weekday("Friday"))
+      expect(friday.lunch_dish).to eq(dish2)
+      expect(friday.dinner_dish).to eq(new_dish)
     end
 
-    it "clears proposed_plan and proposed_dishes after applying and redirects to chat when only dishes were saved" do
+    it "saves proposed_dishes during discussing phase without touching MealPlan and redirects to chat" do
       dish_only_session = AiChatSession.create!(
         title: "Solo platos nuevos",
-        parameters: { "days_scope" => "none", "include_lunch" => false, "include_dinner" => false },
+        phase: "discussing",
         proposed_dishes: [
           {
             "name" => "Sopa de lentejas",
@@ -135,9 +347,10 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
         }
       }
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
       expect(Dish.find_by!(name: "Sopa de lentejas").categories).to eq([ "Lunch", "Dinner" ])
       dish_only_session.reload
+      expect(dish_only_session.discussing?).to be true
       expect(dish_only_session.proposed_dishes).to eq([])
       expect(dish_only_session.proposed_plan).to eq([])
     end
@@ -146,12 +359,55 @@ RSpec.describe "AiChatSessions & Gemini Pseudo-Chat", type: :request do
   describe "DELETE /ai_chat_sessions/:id" do
     let!(:chat_session) { AiChatSession.create!(title: "Sesión Temporal") }
 
-    it "deletes the chat session and redirects to root" do
+    it "deletes the active chat session and redirects to ai_chat_path" do
+      patch switch_ai_chat_session_path(chat_session)
+
       expect {
         delete ai_chat_session_path(chat_session)
       }.to change(AiChatSession, :count).by(-1)
 
-      expect(response).to redirect_to(root_path(anchor: "ai-copilot-panel"))
+      expect(response).to redirect_to(ai_chat_path)
+    end
+
+    it "deletes a past session from history without disturbing the active session" do
+      active_session = AiChatSession.create!(title: "Sesión Activa Actual")
+      active_session.ai_chat_messages.create!(role: "user", content: "Seguimos aquí")
+      patch switch_ai_chat_session_path(active_session)
+
+      expect {
+        delete ai_chat_session_path(chat_session)
+      }.to change(AiChatSession, :count).by(-1)
+
+      expect(response).to redirect_to(ai_chat_path)
+      follow_redirect!
+      expect(response.body).to include("Seguimos aquí")
+    end
+  end
+
+  describe "Guest access protection", unauthenticated: true do
+    let!(:chat_session) { AiChatSession.create!(title: "Sesión Privada", phase: "proposed") }
+
+    it "redirects unauthenticated guests to login for GET /ai_chat and all phase transition and shortlist endpoints" do
+      get ai_chat_path
+      expect(response).to redirect_to(new_session_path)
+
+      post generate_menu_ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
+
+      patch back_to_discussion_ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
+
+      delete remove_shortlist_item_ai_chat_session_path(chat_session), params: { name: "Milanesa de pollo" }
+      expect(response).to redirect_to(new_session_path)
+
+      post apply_ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
+
+      patch switch_ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
+
+      delete ai_chat_session_path(chat_session)
+      expect(response).to redirect_to(new_session_path)
     end
   end
 end

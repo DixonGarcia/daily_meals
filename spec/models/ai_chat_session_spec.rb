@@ -10,8 +10,8 @@ RSpec.describe AiChatSession, type: :model do
   end
 
   describe "validations" do
-    it "is valid with a title and valid status" do
-      session = described_class.new(title: "Plan Semanal - Nov", status: "active")
+    it "is valid with a title, valid status, and valid phase" do
+      session = described_class.new(title: "Plan Semanal - Nov", status: "active", phase: "discussing")
       expect(session).to be_valid
     end
 
@@ -24,9 +24,14 @@ RSpec.describe AiChatSession, type: :model do
       session = described_class.new(title: "Plan Semanal", status: "archived")
       expect(session).not_to be_valid
     end
+
+    it "is invalid with an unknown phase" do
+      session = described_class.new(title: "Plan Semanal", status: "active", phase: "invalid_phase")
+      expect(session).not_to be_valid
+    end
   end
 
-  describe "status predicates" do
+  describe "status and phase predicates" do
     it "returns true for active? when status is active" do
       session = described_class.new(title: "Plan", status: "active")
       expect(session.active?).to be true
@@ -37,6 +42,27 @@ RSpec.describe AiChatSession, type: :model do
       session = described_class.new(title: "Plan", status: "applied")
       expect(session.applied?).to be true
       expect(session.active?).to be false
+    end
+
+    it "defaults to discussing phase and reports discussing? / proposed?" do
+      session = described_class.new(title: "Plan")
+      expect(session.discussing?).to be true
+      expect(session.proposed?).to be false
+
+      session.phase = "proposed"
+      expect(session.discussing?).to be false
+      expect(session.proposed?).to be true
+    end
+  end
+
+  describe "#effective_parameters" do
+    it "normalizes legacy days_scope 'none' to 'weekdays'" do
+      session = described_class.new(
+        title: "Legacy",
+        parameters: { "days_scope" => "none", "include_lunch" => true }
+      )
+      expect(session.effective_parameters["days_scope"]).to eq("weekdays")
+      expect(session.effective_parameters["include_lunch"]).to be true
     end
   end
 end
