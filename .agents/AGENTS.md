@@ -57,7 +57,7 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
 ## UI, Biteclub Theme, Mobile & PWA
 
 - **Biteclub palette (`app/assets/stylesheets/application.css`)**: `#ffffff` / `#f8f9fa` backgrounds, Charcoal `#141414`, Lime Green `#9bc024`, Action Blue `#0094e4`, `#e9e9e9` borders, `box-shadow: 0 4px 20px rgba(0,0,0,0.05)`. No heavy gradients, no inline styles, no `.html_safe`.
-- **Mobile navbar budget (`390x844` / `412x915`)**: Keep max 4 top-level links — owner sees `Calendario`, `Compras`, `Chat IA`, `Configuración` (+ `Salir`), with `Platos` inside `/settings?tab=dishes` and `Ingredientes` inside the dishes catalog; guest sees `Calendario`, `Compras`, `Platos` (+ `Entrar`).
+- **Mobile navbar budget (`390x844` / `412x915`)**: Keep max 4 top-level links — owner sees `Calendario`, `Compras`, `Chat IA`, `Configuración` (+ `Salir`), with `Platos` inside `/settings?tab=dishes` and `Ingredientes` inside the dishes catalog; guest sees `Calendario`, `Compras` (+ `Entrar`).
 - **Daily UX**: Authenticated Day View is read-first with an on-demand edit toggle and clickable tomorrow defrost radar strip.
 - **PWA & cache busting**: `app/views/pwa/manifest.json.erb` + `service-worker.js` (network-first cache `CACHE_NAME = "dailymeals-v4"` for `/`, `/shopping_list`, `/dishes`; skips `/api/`, `/session`, `/settings`, `/ai_chat`). When changing `public/icon.{svg,png}` or `public/favicon.ico`, bump both `?v=N` query strings and `CACHE_NAME`.
 - **Privacy**: `<meta name="robots" content="noindex, nofollow">` and `public/robots.txt` disallow all crawlers.
