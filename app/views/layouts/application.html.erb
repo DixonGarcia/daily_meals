@@ -4,6 +4,7 @@
     <title><%= content_for(:title) || t('layout.title') %></title>
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#ffffff">
     <meta name="robots" content="noindex, nofollow">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
@@ -17,9 +18,10 @@
 
     <% base_prefix = root_path == "/" ? "" : root_path.chomp("/") %>
     <link rel="manifest" href="<%= pwa_manifest_path(format: :json) %>">
-    <link rel="icon" href="<%= base_prefix %>/icon.png" type="image/png">
-    <link rel="icon" href="<%= base_prefix %>/icon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="<%= base_prefix %>/icon.png">
+    <link rel="icon" href="<%= base_prefix %>/icon.svg?v=2" type="image/svg+xml">
+    <link rel="icon" href="<%= base_prefix %>/icon.png?v=2" type="image/png">
+    <link rel="shortcut icon" href="<%= base_prefix %>/favicon.ico?v=2">
+    <link rel="apple-touch-icon" href="<%= base_prefix %>/icon.png?v=2">
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
   </head>
 
@@ -33,9 +35,10 @@
         </a>
         <div class="nav-links">
           <a href="<%= root_path %>" class="nav-link <%= 'active' if controller_name == 'meal_plans' %>"><%= t('layout.calendar') %></a>
-          <a href="<%= dishes_path %>" class="nav-link <%= 'active' if %w[dishes ingredients].include?(controller_name) %>"><%= t('layout.dishes') %></a>
+          <a href="<%= shopping_list_path %>" class="nav-link <%= 'active' if controller_name == 'shopping_lists' %>"><%= t('layout.shopping_list') %></a>
           <% if authenticated? %>
-            <a href="<%= settings_path %>" class="nav-link <%= 'active' if %w[settings api_keys meal_plan_histories].include?(controller_name) %>"><%= t('layout.settings') %></a>
+            <a href="<%= ai_chat_path %>" class="nav-link <%= 'active' if %w[ai_chat_sessions ai_chat_messages].include?(controller_name) %>"><%= t('layout.ai_chat') %></a>
+            <a href="<%= settings_path %>" class="nav-link <%= 'active' if %w[settings api_keys dishes ingredients].include?(controller_name) %>"><%= t('layout.settings') %></a>
             <div class="nav-logout-wrapper">
               <%= button_to t('layout.logout'), session_path, method: :delete, class: "nav-logout-btn" %>
             </div>
@@ -49,7 +52,7 @@
     </nav>
 
     <!-- Main Container -->
-    <main class="main-content">
+    <main class="main-content <%= content_for(:main_class) %>">
       <!-- Flash Notifications -->
       <% if flash[:notice].present? %>
         <div class="flash flash-notice"><%= flash[:notice] %></div>
@@ -60,5 +63,35 @@
 
       <%= yield %>
     </main>
+
+    <script>
+      (function() {
+        // Reliable native confirmations for data-confirm / data-turbo-confirm without Turbo/UJS
+        document.addEventListener("click", function(event) {
+          const el = event.target.closest("[data-confirm], [data-turbo-confirm]");
+          if (!el || el.tagName === "FORM") return;
+          const message = el.getAttribute("data-confirm") || el.getAttribute("data-turbo-confirm");
+          if (message && !window.confirm(message)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }, true);
+
+        document.addEventListener("submit", function(event) {
+          const form = event.target;
+          if (!form || !form.getAttribute) return;
+          const message = form.getAttribute("data-confirm") || form.getAttribute("data-turbo-confirm");
+          if (message && !window.confirm(message)) {
+            event.preventDefault();
+          }
+        }, true);
+
+        if ("serviceWorker" in navigator) {
+          window.addEventListener("load", function() {
+            navigator.serviceWorker.register("<%= pwa_service_worker_path(format: :js) %>").catch(function() {});
+          });
+        }
+      })();
+    </script>
   </body>
 </html>

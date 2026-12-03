@@ -37,7 +37,7 @@ RSpec.describe "Sessions & Single-Owner Access Control", type: :request, unauthe
     end
 
     it "blocks unauthenticated mutations on PATCH /meal_plans/update_day" do
-      patch update_day_meal_plans_path, params: { day_of_week: "Monday", lunch_dish_id: nil, dinner_dish_id: nil }
+      patch update_day_meal_plans_path, params: { date: PlanningWeek.current.start_date.iso8601, lunch_dish_id: nil, dinner_dish_id: nil }
       expect(response).to redirect_to(new_session_path)
     end
   end

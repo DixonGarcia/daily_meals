@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_16_104500) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_30_214214) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -33,6 +33,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_104500) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "proposed_dishes", default: [], null: false
+    t.date "week_start_date"
+    t.string "phase", default: "discussing", null: false
+    t.jsonb "shortlist", default: [], null: false
+    t.boolean "ready_to_generate", default: false, null: false
   end
 
   create_table "api_keys", force: :cascade do |t|
@@ -66,34 +70,31 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_104500) do
     t.index ["name"], name: "index_dishes_on_name", unique: true
   end
 
+  create_table "household_settings", force: :cascade do |t|
+    t.integer "servings_multiplier", default: 2, null: false
+    t.text "diet_guidelines", default: "", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
   create_table "ingredients", force: :cascade do |t|
     t.string "name", null: false
     t.string "supermarket_section", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "pantry_staple", default: false, null: false
     t.index ["name"], name: "index_ingredients_on_name", unique: true
   end
 
-  create_table "meal_plan_histories", force: :cascade do |t|
-    t.integer "year", null: false
-    t.integer "week_number", null: false
-    t.date "week_start_date", null: false
-    t.date "week_end_date", null: false
-    t.jsonb "plan_snapshot", default: [], null: false
-    t.string "source", default: "manual", null: false
-    t.string "notes"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["year", "week_number"], name: "index_meal_plan_histories_on_year_and_week_number", unique: true
-  end
-
   create_table "meal_plans", force: :cascade do |t|
-    t.string "day_of_week", null: false
     t.bigint "lunch_dish_id"
     t.bigint "dinner_dish_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["day_of_week"], name: "index_meal_plans_on_day_of_week", unique: true
+    t.date "date", null: false
+    t.boolean "lunch_cooked", default: true, null: false
+    t.boolean "dinner_cooked", default: true, null: false
+    t.index ["date"], name: "index_meal_plans_on_date", unique: true
     t.index ["dinner_dish_id"], name: "index_meal_plans_on_dinner_dish_id"
     t.index ["lunch_dish_id"], name: "index_meal_plans_on_lunch_dish_id"
   end
@@ -101,6 +102,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_104500) do
   add_foreign_key "ai_chat_messages", "ai_chat_sessions", on_delete: :cascade
   add_foreign_key "dish_ingredients", "dishes"
   add_foreign_key "dish_ingredients", "ingredients"
-  add_foreign_key "meal_plans", "dishes", column: "dinner_dish_id"
-  add_foreign_key "meal_plans", "dishes", column: "lunch_dish_id"
+  add_foreign_key "meal_plans", "dishes", column: "dinner_dish_id", on_delete: :nullify
+  add_foreign_key "meal_plans", "dishes", column: "lunch_dish_id", on_delete: :nullify
 end

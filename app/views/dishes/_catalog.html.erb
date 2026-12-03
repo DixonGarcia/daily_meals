@@ -1,0 +1,69 @@
+<% embedded = local_assigns.fetch(:embedded, false) %>
+
+<div class="header-actions <%= 'settings-dishes-header' if embedded %>">
+  <% if embedded %>
+    <h3 class="section-subtitle settings-panel-title"><%= t('dishes.index.title') %></h3>
+  <% else %>
+    <h2 class="section-title"><%= t('dishes.index.title') %></h2>
+  <% end %>
+  <% if authenticated? %>
+    <div class="header-actions-group dish-catalog-top-actions">
+      <a href="<%= ingredients_path %>" class="btn-secondary"><%= t('dishes.index.ingredients_button') %></a>
+      <a href="<%= new_dish_path %>" class="btn-action"><%= t('dishes.index.add_new') %></a>
+    </div>
+  <% end %>
+</div>
+
+<% if dishes.empty? %>
+  <p class="dish-catalog-empty"><%= t('dishes.index.empty') %></p>
+<% else %>
+  <div class="table-responsive">
+    <table class="table-card">
+      <thead>
+        <tr>
+          <th><%= t('dishes.index.table.name') %></th>
+          <th><%= t('dishes.index.table.category') %></th>
+          <th><%= t('dishes.index.table.ingredients') %></th>
+          <% if authenticated? %>
+            <th class="dish-catalog-actions-col"><%= t('dishes.index.table.actions') %></th>
+          <% end %>
+        </tr>
+      </thead>
+      <tbody>
+        <% dishes.each do |dish| %>
+          <tr>
+            <td>
+              <a href="<%= dish_path(dish) %>" class="dish-catalog-link">
+                <%= dish.name %>
+              </a>
+            </td>
+            <td>
+              <div class="category-tags-group">
+                <% dish.effective_categories.each do |cat| %>
+                  <span class="category-tag <%= dish_category_badge_class(cat) %>">
+                    <%= t("dish_categories.#{cat.downcase}", default: cat) %>
+                  </span>
+                <% end %>
+              </div>
+            </td>
+            <td>
+              <%= dish.ingredients.map(&:name).join(', ').presence || t('meal_plans.index.none') %>
+            </td>
+            <% if authenticated? %>
+              <td class="dish-catalog-actions-col">
+                <div class="dish-catalog-actions-group">
+                  <a href="<%= edit_dish_path(dish) %>" class="btn-secondary dish-catalog-action-btn"><%= t('dishes.index.actions.edit') %></a>
+                  <%= button_to t('dishes.index.actions.delete'),
+                                dish_path(dish),
+                                method: :delete,
+                                data: { confirm: t('dishes.index.actions.confirm_delete') },
+                                class: "btn-danger dish-catalog-action-btn" %>
+                </div>
+              </td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+<% end %>

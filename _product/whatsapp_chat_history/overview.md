@@ -1,0 +1,21 @@
+# Feature Overview: WhatsApp-Style Mobile AI Chat, Ephemeral Suggestion Chips & Conversation History (`FEAT-17`)
+
+## 1. Business Logic & Domain Context
+DailyMeals' dedicated `/ai_chat` workspace (introduced in FEAT-15 and tightened in FEAT-16) still behaved like a scrolling document page on mobile (`390x844` / `412x915`): the message thread was capped at `max-height: 38vh`, starter prompts appeared as large stacked cards inside the thread, and users had no way to revisit or switch between past planning conversations once they started a new chat.
+
+**FEAT-17** transforms `/ai_chat` into a **chat-first, full-viewport WhatsApp-style mobile experience** while preserving the 3-phase conversational Gemini workflow (**Discuss → Generate Menu → Editable Review Grid & Accept**):
+- **Full-Viewport Chat Layout**: On mobile (`<= 640px`), `/ai_chat` removes outer page padding and fills the remaining viewport height (`100dvh - navbar`) with a sticky compact header, a flex-growing scrollable chat viewport (`overflow-y: auto`), and a sticky bottom composer dock — eliminating double scrollbars. Desktop (`> 640px`) presents the same chat-first hierarchy inside a centered Biteclub container (`max-width: 780px`).
+- **WhatsApp-Style Message Bubbles**: User messages align right with a light Biteclub Lime tint (`#eef7d6`) and Charcoal text (`#141414`); assistant replies align left in crisp white (`#ffffff`) with subtle `#e9e9e9` borders. Shortlist chips, proposed new dishes, and the Phase 3 editable review grid render inside the scrollable viewport so the composer remains pinned at the bottom.
+- **Ephemeral Suggestion Chips**: When a conversation has zero messages, the 3 starter prompts appear as lightweight horizontal scrollable chips directly above the bottom composer. They are omitted server-side as soon as at least one message exists and also hide immediately via vanilla JS when the user clicks a chip or submits a message.
+- **Conversation History Modal**: A compact **`🕘 Historial`** button in the header opens an accessible modal (`#chat-history-modal`, rendered strictly outside any `<form>`) listing up to 30 recent `AiChatSession` records loaded in a single SQL query with message counts (`COUNT(ai_chat_messages.id)` — zero N+1). Users can identify the active conversation (`Actual` badge in Biteclub Lime Green `#9bc024`), switch to any past conversation (`PATCH /ai_chat_sessions/:id/switch`), or delete any session (`DELETE /ai_chat_sessions/:id`).
+
+## 2. Core Business Rules
+- **Single-Query History Loading**: `AiChatSessionsController#show` fetches `@chat_sessions` via `left_joins(:ai_chat_messages)` + `COUNT(ai_chat_messages.id) AS messages_count` grouped by `ai_chat_sessions.id`, ordered by `updated_at DESC`, limited to 30.
+- **Safe Session Switching & Deletion**: `PATCH /ai_chat_sessions/:id/switch` stores `session[:active_ai_chat_session_id]` and redirects to `ai_chat_path` with a localized flash notice. Deleting a past session preserves the currently active session; deleting the active session clears `session[:active_ai_chat_session_id]` so the next most recent session (or a fresh one) becomes active.
+- **Zero Nested Forms**: The collapsible planning parameters disclosure (`<details class="copilot-params-disclosure">`), the `✨ Generar menú` CTA button, the chat composer form, Phase 3 apply/back actions, and the history modal are structured with zero nested `<form>` tags.
+- **Owner-Only Access**: All `/ai_chat` and `/ai_chat_sessions/*` endpoints remain strictly authenticated for the household owner.
+
+## 3. User Stories
+- **User Story 1 (WhatsApp-Style Mobile Chat)**: As the household owner on mobile, I want `/ai_chat` to fill the screen with a scrollable conversation thread and a pinned bottom input bar so chatting with Gemini feels like a native messaging app with no double scrollbars.
+- **User Story 2 (Ephemeral Starter Chips)**: As the household owner starting a fresh chat, I want lightweight horizontal suggestion chips above the input that disappear immediately once I send a message so they never clutter an active conversation.
+- **User Story 3 (Conversation History Drawer)**: As the household owner, I want to open a `🕘 Historial` modal from the chat header to see my recent planning conversations with target week and message counts, switch back to any previous chat, or delete old chats.

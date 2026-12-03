@@ -11,6 +11,22 @@ RSpec.describe "Dishes", type: :request do
     end
   end
 
+  describe "GET /dishes/:id" do
+    it "renders the dish detail page with semantic flex actions and no inline styles" do
+      ingredient = Ingredient.create!(name: "Carne molida", supermarket_section: "Carnicería")
+      DishIngredient.create!(dish: dish, ingredient: ingredient, suggested_quantity: "250g")
+
+      get dish_path(dish, from: "calendar")
+
+      expect(response).to have_http_status(:success)
+      expect(response.body).to include("dish-show-actions")
+      expect(response.body).to include("dish-ingredients-table")
+      expect(response.body).to include("Carne molida")
+      expect(response.body).to include("250g")
+      expect(response.body).not_to include('style="')
+    end
+  end
+
   describe "POST /dishes" do
     it "creates a new dish with valid parameters" do
       expect {
@@ -25,7 +41,7 @@ RSpec.describe "Dishes", type: :request do
         post dishes_path, params: { dish: { name: '', category: 'Lunch' } }
       }.not_to change(Dish, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
 
     it "creates a dish with multiple categories via checkboxes" do

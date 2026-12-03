@@ -1,11 +1,11 @@
 ---
 name: merge-spec
-description: Merges the spec branch into main after the mockup has been approved via choose-mockup. Runs between choose-mockup and build-feature.
+description: Seals the approved specification and winning mockup on the active feat/ branch after choose-mockup. Runs between choose-mockup and build-feature.
 ---
 
-# Merge Spec Branch (`merge-spec`)
+# Seal Approved Spec (`merge-spec`)
 
-Use this skill **after `choose-mockup`** completes and the user has confirmed the winning mockup variant. This skill merges the `spec/<FEAT-XX>-<slug>` branch into `main` so that the approved specification lives on the main branch before implementation begins.
+Use this skill **after `choose-mockup`** completes and the user has explicitly approved the specification and winning mockup variant. Because `main` is protected by GitHub Branch Protection and every feature merges via a single Pull Request at `close-feature`, this skill seals the approved specification on the active `feat/<FEAT-XX>-<slug>` branch so implementation can begin cleanly.
 
 ---
 
@@ -26,15 +26,14 @@ If the prerequisite is not met, stop and tell the user which step needs to be co
 **After completing**, update `_product/current.yml`:
 - Set `lifecycle.merge-spec.status` to `done` and add `completed_at: "YYYY-MM-DD"`.
 - Set `current_step` to `build-feature`.
-- Set `branches.spec` to `~` (the branch no longer exists).
 
 ---
 
 ## 🚫 Hard Constraints
 
-- **Do not run before `choose-mockup`** — A mockup must be selected and the discarded variant deleted before merging.
-- **Do not start implementation** — This skill only merges the spec branch. Coding begins in `build-feature`.
-- **Never force-push** — Use a standard `--no-ff` merge commit to preserve history.
+- **Do not run before `choose-mockup`** — A mockup must be selected and the discarded variant deleted before sealing the spec.
+- **Do not start implementation** — This skill only seals the approved spec on the feature branch. Coding begins in `build-feature`.
+- **Never merge directly into `main`** — `main` is protected; all changes reach `main` via Pull Request in `close-feature`.
 
 ---
 
@@ -43,8 +42,8 @@ If the prerequisite is not met, stop and tell the user which step needs to be co
 ### Step 1: Verify Lifecycle State
 Read and validate `_product/current.yml` as described above.
 
-### Step 2: Verify the Spec Branch is Clean
-Confirm there are no uncommitted changes on the current `spec/<FEAT-XX>-<slug>` branch:
+### Step 2: Verify the Feature Branch is Clean
+Confirm there are no uncommitted changes on the current `feat/<FEAT-XX>-<slug>` branch:
 ```bash
 git status
 ```
@@ -55,7 +54,7 @@ git commit -m "spec(<domain>): record winning mockup variant selection"
 ```
 
 ### Step 3: Update Lifecycle State
-Update `_product/current.yml` on disk: set `merge-spec: done`, `branches.spec: ~`, and `current_step: build-feature`.
+Update `_product/current.yml` on disk: set `merge-spec: done` and `current_step: build-feature`.
 > This is a local disk write only — `current.yml` is gitignored and never committed.
 
 ### Step 4: Seal Approved Spec on the Feature Branch

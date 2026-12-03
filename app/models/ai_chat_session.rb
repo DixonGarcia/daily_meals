@@ -1,6 +1,7 @@
 # Represents a persisted conversational planning session with the Gemini AI Copilot.
 class AiChatSession < ApplicationRecord
   STATUSES = %w[active applied].freeze
+  PHASES = %w[discussing proposed].freeze
 
   DEFAULT_PARAMETERS = {
     "days_scope" => "weekdays",
@@ -13,6 +14,7 @@ class AiChatSession < ApplicationRecord
 
   validates :title, presence: true
   validates :status, presence: true, inclusion: { in: STATUSES }
+  validates :phase, presence: true, inclusion: { in: PHASES }
 
   # Checks whether the session is currently active (not yet applied to the calendar).
   #
@@ -28,10 +30,35 @@ class AiChatSession < ApplicationRecord
     status == "applied"
   end
 
+  # Checks whether the session is currently in Phase 1 (conversational discussion).
+  #
+  # @return [Boolean]
+  def discussing?
+    phase == "discussing"
+  end
+
+  # Checks whether the session is currently in Phase 3 (reviewing/refining a generated weekly proposal).
+  #
+  # @return [Boolean]
+  def proposed?
+    phase == "proposed"
+  end
+
   # Returns the merged planning parameters with defaults guaranteed.
+  # Normalizes legacy days_scope "none" to "weekdays".
   #
   # @return [Hash]
   def effective_parameters
-    DEFAULT_PARAMETERS.merge((parameters || {}).stringify_keys)
+    merged = DEFAULT_PARAMETERS.merge((parameters || {}).stringify_keys)
+    merged["days_scope"] = "weekdays" if merged["days_scope"] == "none"
+    merged
+  end
+
+  # Returns the PlanningWeek targeted by this chat session.
+  # Falls back to PlanningWeek.default_for_planning when week_start_date is not set.
+  #
+  # @return [PlanningWeek]
+  def target_week
+    week_start_date ? PlanningWeek.new(week_start_date) : PlanningWeek.default_for_planning
   end
 end

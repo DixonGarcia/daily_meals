@@ -1,469 +1,259 @@
-<div class="mobile-quick-jumps">
-  <% if authenticated? %>
-    <a href="#ai-copilot-panel" class="quick-jump-pill jump-ai"><%= t('ai_chat_sessions.jump_to_chat') %></a>
-  <% end %>
-  <a href="#shopping-list-panel" class="quick-jump-pill jump-cart"><%= t('ai_chat_sessions.jump_to_shopping') %></a>
-</div>
+<div class="dashboard-grid <%= 'dashboard-day-view' if @view_mode == 'day' %>">
+    <% can_go_prev = authenticated? || @week.previous.guest_accessible? %>
+    <% can_go_next = authenticated? || @week.next.guest_accessible? %>
+    <% week_status = @week.current? ? "current" : (@week.upcoming? ? "upcoming" : "past") %>
+    <% week_badge_key = "badge_#{week_status}" %>
+    <% show_return_today = (@week != @current_week) || (@view_mode == "day" && @selected_date != @today) %>
+    <% jump_path = show_return_today ? root_path(view: @view_mode) : root_path(view: @view_mode, week: @upcoming_week.key) %>
+    <% jump_label = show_return_today ? t('meal_plans.index.jump_today') : t('meal_plans.index.jump_next_week') %>
+    <% jump_classes = "calendar-jump-chip #{'is-today-return' if show_return_today}" %>
 
-<div class="dashboard-grid">
-  <!-- Left Side: Daily / Weekly Calendar -->
-  <div>
-    <div class="calendar-header-row">
-      <h2 class="section-title" style="margin-bottom: 0;"><%= t('meal_plans.index.title') %></h2>
-      <div class="view-toggle" role="tablist">
-        <a href="<%= root_path(view: 'day', day: @selected_day) %>"
-           class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>">
-          <%= t('meal_plans.index.view_day') %>
-        </a>
-        <a href="<%= root_path(view: 'week') %>"
-           class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>">
-          <%= t('meal_plans.index.view_week') %>
+    <!-- Proposal 1: Unified Native Calendar Header Bar -->
+    <h1 class="sr-only"><%= t('meal_plans.index.title') %></h1>
+    <div class="calendar-unified-bar">
+      <div class="calendar-unified-top">
+        <div class="calendar-week-nav">
+          <% if can_go_prev %>
+            <a href="<%= root_path(view: @view_mode, week: @week.previous.key) %>"
+               class="week-arrow-btn"
+               aria-label="<%= t('meal_plans.index.previous_week_aria') %>">‹</a>
+          <% else %>
+            <span class="week-arrow-btn is-disabled" aria-hidden="true">‹</span>
+          <% end %>
+
+          <div class="calendar-date-stack">
+            <span class="calendar-date-range"><%= @week.formatted_range %></span>
+            <span class="calendar-date-sub">
+              <span class="calendar-status-dot is-<%= week_status %>" aria-hidden="true"></span>
+              <span><%= t('meal_plans.index.week_short_meta', number: @week.week_number, status: t("meal_plans.index.#{week_badge_key}")) %></span>
+            </span>
+          </div>
+
+          <% if can_go_next %>
+            <a href="<%= root_path(view: @view_mode, week: @week.next.key) %>"
+               class="week-arrow-btn"
+               aria-label="<%= t('meal_plans.index.next_week_aria') %>">›</a>
+          <% else %>
+            <span class="week-arrow-btn is-disabled" aria-hidden="true">›</span>
+          <% end %>
+        </div>
+
+        <div class="calendar-right-controls">
+          <a href="<%= jump_path %>" class="<%= jump_classes %> calendar-jump-desktop">
+            <%= jump_label %>
+          </a>
+
+          <div class="view-toggle" role="group" aria-label="<%= t('meal_plans.index.view_mode_aria') %>">
+            <a href="<%= root_path(view: 'day', date: @selected_date.iso8601) %>"
+               class="view-toggle-btn <%= 'active' if @view_mode == 'day' %>"
+               <%= tag.attributes(aria: { current: (@view_mode == 'day' ? 'page' : nil) }) %>>
+              <%= t('meal_plans.index.view_day') %>
+            </a>
+            <a href="<%= root_path(view: 'week', week: @week.key) %>"
+               class="view-toggle-btn <%= 'active' if @view_mode == 'week' %>"
+               <%= tag.attributes(aria: { current: (@view_mode == 'week' ? 'page' : nil) }) %>>
+              <%= t('meal_plans.index.view_week') %>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <% if @view_mode == "day" %>
+        <div class="calendar-day-strip">
+          <div class="day-chips-bar">
+            <% @week.dates.each do |date| %>
+              <% day_name = date.strftime("%A") %>
+              <% is_selected = (date == @selected_date) %>
+              <% is_today = (date == @today) %>
+              <a href="<%= root_path(view: 'day', date: date.iso8601) %>"
+                 class="day-chip <%= 'active' if is_selected %> <%= 'is-today' if is_today %>">
+                <span><%= t("days_of_week_short.#{day_name.downcase}") %></span>
+                <span class="day-chip-num"><%= date.day %></span>
+                <% if is_today %>
+                  <span class="today-dot" title="<%= t('meal_plans.index.today_badge') %>"></span>
+                <% end %>
+              </a>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
+
+      <div class="calendar-quick-row">
+        <a href="<%= jump_path %>" class="<%= jump_classes %> calendar-jump-mobile">
+          <%= jump_label %>
         </a>
       </div>
     </div>
 
     <% if @view_mode == "day" %>
-      <div class="day-chips-bar">
-        <% MealPlan::DAYS_OF_WEEK.each do |day_name| %>
-          <% is_selected = (day_name == @selected_day) %>
-          <% is_today = (day_name == @today_key) %>
-          <a href="<%= root_path(view: 'day', day: day_name) %>"
-             class="day-chip <%= 'active' if is_selected %> <%= 'is-today' if is_today %>">
-            <span><%= t("days_of_week_short.#{day_name.downcase}") %></span>
-            <% if is_today %>
-              <span class="today-dot" title="<%= t('meal_plans.index.today_badge') %>"></span>
+      <div class="calendar-single-day">
+        <%= render "meal_plans/day_card",
+                   date: @selected_date,
+                   plan: @meal_plans_by_date[@selected_date],
+                   today: @today,
+                   view_mode: @view_mode,
+                   detailed: true %>
+
+        <% if @tomorrow_visible %>
+          <% tomorrow_weekday = @tomorrow_date.strftime("%A") %>
+          <% tomorrow_name = "#{t("days_of_week.#{tomorrow_weekday.downcase}", default: tomorrow_weekday)} #{@tomorrow_date.day}" %>
+          <% tomorrow_prefix = @selected_date == @today ? t('meal_plans.index.tomorrow_prefix', day: tomorrow_name) : t('meal_plans.index.next_day_prefix', day: tomorrow_name) %>
+          <a href="<%= root_path(view: 'day', date: @tomorrow_date.iso8601) %>" class="tomorrow-radar-strip">
+            <div class="tomorrow-radar-top">
+              <span class="tomorrow-radar-label"><%= tomorrow_prefix %></span>
+              <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
+            </div>
+
+            <% tomorrow_lunch = @tomorrow_plan.lunch_cooked? ? @tomorrow_plan.lunch_dish : nil %>
+            <% tomorrow_dinner = @tomorrow_plan.dinner_cooked? ? @tomorrow_plan.dinner_dish : nil %>
+            <% if tomorrow_lunch.present? || tomorrow_dinner.present? %>
+              <div class="tomorrow-radar-dishes">
+                <span>☀️ <span class="tomorrow-radar-dish"><%= tomorrow_lunch&.name || t('meal_plans.index.none') %></span></span>
+                <span class="tomorrow-radar-sep">·</span>
+                <span>🌙 <span class="tomorrow-radar-dish"><%= tomorrow_dinner&.name || t('meal_plans.index.none') %></span></span>
+              </div>
+            <% else %>
+              <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
+            <% end %>
+
+            <% if @tomorrow_defrost_items.any? %>
+              <div class="defrost-pill">
+                <%= t('meal_plans.index.defrost_alert', items: @tomorrow_defrost_items.join(", ")) %>
+              </div>
             <% end %>
           </a>
         <% end %>
       </div>
-
-      <div class="calendar-single-day">
-        <%= render "meal_plans/day_card",
-                   day: @selected_day,
-                   plan: @meal_plans[@selected_day],
-                   today_key: @today_key,
-                   view_mode: @view_mode,
-                   detailed: true %>
-      </div>
     <% else %>
-      <div class="calendar-grid">
-        <% MealPlan::DAYS_OF_WEEK.each do |day| %>
-          <%= render "meal_plans/day_card",
-                     day: day,
-                     plan: @meal_plans[day],
-                     today_key: @today_key,
-                     view_mode: @view_mode,
-                     detailed: false %>
-        <% end %>
-      </div>
-    <% end %>
-  </div>
-
-  <!-- Right Side: Sidebar (Gemini Pseudo-Chat & Shopping List) -->
-  <div class="sidebar-panel">
-    <% if authenticated? %>
-    <!-- Persistent Gemini AI Copilot Chat Panel -->
-    <div id="ai-copilot-panel" class="card ai-copilot-card">
-      <div class="copilot-header-row">
-        <h3 class="section-title copilot-main-title"><%= t('meal_plans.index.ai_copilot') %></h3>
-        <div class="copilot-session-actions">
-          <%= button_to t('ai_chat_sessions.new_session'),
-                        ai_chat_sessions_path,
-                        method: :post,
-                        class: "btn-session-new" %>
-          <% if @chat_sessions.size > 1 %>
-            <%= button_to t('ai_chat_sessions.delete_session'),
-                          ai_chat_session_path(@active_chat_session),
-                          method: :delete,
-                          class: "btn-session-delete",
-                          form: { data: { turbo_confirm: t('ai_chat_sessions.delete_confirm') } } %>
-          <% end %>
-        </div>
-      </div>
-
-      <% if @chat_sessions.size > 1 %>
-        <div class="session-switcher-box">
-          <label class="form-label" for="session-switcher-select" style="margin-bottom: 0.3rem;"><%= t('ai_chat_sessions.history_label') %></label>
-          <%= form_with url: switch_ai_chat_session_path(@active_chat_session), method: :patch, local: true, id: "session-switch-form" do %>
-            <select id="session-switcher-select" class="meal-dish-selector session-select" onchange="this.form.action = '/ai_chat_sessions/' + this.value + '/switch'; this.form.submit();">
-              <% @chat_sessions.each do |cs| %>
-                <option value="<%= cs.id %>" <%= 'selected' if cs.id == @active_chat_session.id %>>
-                  <%= cs.title %> (<%= cs.ai_chat_messages.size %> msj)
-                </option>
-              <% end %>
-            </select>
-          <% end %>
-        </div>
-      <% end %>
-
-      <% active_params = @active_chat_session.effective_parameters %>
-
-      <!-- Message Thread -->
-      <div id="copilot-chat-thread" class="copilot-chat-thread">
-        <% if @active_chat_session.ai_chat_messages.empty? %>
-          <div class="copilot-empty-state">
-            <p><%= t('ai_chat_sessions.empty_chat') %></p>
-            <div class="quick-prompts-list">
-              <button type="button" class="quick-prompt-btn" data-prompt="<%= t('ai_chat_sessions.quick_prompt_1') %>">
-                ✨ <%= t('ai_chat_sessions.quick_prompt_1') %>
-              </button>
-              <button type="button" class="quick-prompt-btn" data-prompt="<%= t('ai_chat_sessions.quick_prompt_2') %>">
-                🥗 <%= t('ai_chat_sessions.quick_prompt_2') %>
-              </button>
-              <button type="button" class="quick-prompt-btn" data-prompt="<%= t('ai_chat_sessions.quick_prompt_3') %>">
-                📆 <%= t('ai_chat_sessions.quick_prompt_3') %>
-              </button>
-            </div>
+      <% if authenticated? && @week_empty %>
+        <div class="empty-week-banner">
+          <div class="empty-week-copy">
+            <strong><%= t('meal_plans.index.empty_week_title') %></strong>
+            <span><%= t('meal_plans.index.empty_week_hint') %></span>
           </div>
-        <% else %>
-          <% @active_chat_session.ai_chat_messages.each do |msg| %>
-            <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %>">
-              <div class="chat-bubble-text"><%= msg.content %></div>
-            </div>
-          <% end %>
-        <% end %>
-      </div>
-
-      <!-- Proposed Weekly Menu & New Dishes Preview with Checkboxes & Editable Quantities -->
-      <% active_scope = active_params["days_scope"].to_s %>
-      <% has_plan = active_scope != "none" && @active_chat_session.proposed_plan.present? %>
-      <% has_new_dishes = @active_chat_session.proposed_dishes.present? %>
-      <% if has_plan || has_new_dishes %>
-        <%= form_with url: apply_ai_chat_session_path(@active_chat_session), method: :post, local: true, class: "proposed-menu-preview" do %>
-          <div class="proposed-menu-header">
-            <span class="proposed-menu-title"><%= t('ai_chat_sessions.preview_title') %></span>
-            <span class="proposed-status-badge <%= @active_chat_session.applied? ? 'badge-applied' : 'badge-ready' %>">
-              <%= @active_chat_session.applied? ? t('ai_chat_sessions.status_applied') : t('ai_chat_sessions.status_ready') %>
-            </span>
-          </div>
-
-          <% if has_new_dishes %>
-            <div class="proposed-new-dishes-box">
-              <div class="proposed-new-dishes-title"><%= t('ai_chat_sessions.proposed_dishes_title') %></div>
-              <p class="proposed-new-dishes-hint"><%= t('ai_chat_sessions.proposed_dishes_hint') %></p>
-
-              <% @active_chat_session.proposed_dishes.each_with_index do |dish_entry, d_idx| %>
-                <% d_name = (dish_entry["name"] || dish_entry[:name]).to_s %>
-                <% raw_cats = Array(dish_entry["categories"] || dish_entry[:categories]).reject(&:blank?) %>
-                <% d_cats = raw_cats.presence || [ (dish_entry["category"] || dish_entry[:category]).to_s.presence || "Lunch" ] %>
-                <% d_ings = Array(dish_entry["ingredients"] || dish_entry[:ingredients]) %>
-                <div class="proposed-dish-card">
-                  <div class="proposed-dish-header">
-                    <label class="proposed-dish-check-label">
-                      <input type="hidden" name="dish_overrides[<%= d_idx %>][included]" value="0">
-                      <input type="checkbox" name="dish_overrides[<%= d_idx %>][included]" value="1" checked>
-                      <strong><%= d_name %></strong>
-                    </label>
-                    <div class="category-tags-group">
-                      <% d_cats.each do |cat_name| %>
-                        <span class="proposed-dish-cat-badge">
-                          <%= t("dish_categories.#{cat_name.downcase}", default: cat_name) %>
-                        </span>
-                      <% end %>
-                    </div>
-                  </div>
-                  <input type="hidden" name="dish_overrides[<%= d_idx %>][name]" value="<%= d_name %>">
-                  <input type="hidden" name="dish_overrides[<%= d_idx %>][category]" value="<%= d_cats.first %>">
-                  <% d_cats.each do |cat_name| %>
-                    <input type="hidden" name="dish_overrides[<%= d_idx %>][categories][]" value="<%= cat_name %>">
-                  <% end %>
-
-                  <div class="proposed-ing-list">
-                    <% d_ings.each_with_index do |ing_entry, i_idx| %>
-                      <% i_name = (ing_entry["name"] || ing_entry[:name]).to_s %>
-                      <% i_sec = (ing_entry["supermarket_section"] || ing_entry[:supermarket_section]).to_s.presence || "Otros" %>
-                      <% i_qty = (ing_entry["suggested_quantity"] || ing_entry[:suggested_quantity]).to_s.presence || "1 unidad" %>
-                      <div class="proposed-ing-row">
-                        <label class="proposed-ing-check-label">
-                          <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][included]" value="0">
-                          <input type="checkbox" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][included]" value="1" checked>
-                          <span class="proposed-ing-name"><%= i_name %></span>
-                          <small class="proposed-ing-sec">(<%= i_sec %>)</small>
-                        </label>
-                        <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][name]" value="<%= i_name %>">
-                        <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][supermarket_section]" value="<%= i_sec %>">
-                        <input type="text"
-                               name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][suggested_quantity]"
-                               value="<%= i_qty %>"
-                               class="proposed-qty-input"
-                               aria-label="Cantidad de <%= i_name %>">
-                      </div>
-                    <% end %>
-                  </div>
-                </div>
-              <% end %>
-            </div>
-          <% end %>
-
-          <% if has_plan %>
-            <% include_lunch_flag = ActiveModel::Type::Boolean.new.cast(active_params["include_lunch"]) %>
-            <% include_dinner_flag = ActiveModel::Type::Boolean.new.cast(active_params["include_dinner"]) %>
-            <div class="proposed-days-list">
-              <% @active_chat_session.proposed_plan.each do |entry| %>
-                <% day_key = (entry["day"] || entry[:day]).to_s %>
-                <% existing_day = @meal_plans[day_key] %>
-                <% lunch_dish = @dishes_by_id[(entry["lunch_dish_id"] || entry[:lunch_dish_id]).to_i] %>
-                <% dinner_dish = @dishes_by_id[(entry["dinner_dish_id"] || entry[:dinner_dish_id]).to_i] %>
-                <% lunch_new = (entry["lunch_new_dish_name"] || entry[:lunch_new_dish_name]).to_s.presence %>
-                <% dinner_new = (entry["dinner_new_dish_name"] || entry[:dinner_new_dish_name]).to_s.presence %>
-                <% lunch_targeted = include_lunch_flag && (lunch_dish.present? || lunch_new.present?) %>
-                <% dinner_targeted = include_dinner_flag && (dinner_dish.present? || dinner_new.present?) %>
-                <div class="proposed-day-row">
-                  <strong class="proposed-day-name"><%= t("days_of_week.#{day_key.downcase}", default: day_key) %></strong>
-                  <div class="proposed-day-dishes">
-                    <span>
-                      ☀️ <% if lunch_targeted %>
-                        <%= lunch_dish&.name || "🆕 #{lunch_new}" %>
-                      <% else %>
-                        <span class="slot-kept-muted"><%= existing_day&.lunch_dish&.name || t('ai_chat_sessions.slot_kept') %></span>
-                      <% end %>
-                    </span>
-                    <span>
-                      🌙 <% if dinner_targeted %>
-                        <%= dinner_dish&.name || "🆕 #{dinner_new}" %>
-                      <% else %>
-                        <span class="slot-kept-muted"><%= existing_day&.dinner_dish&.name || t('ai_chat_sessions.slot_kept') %></span>
-                      <% end %>
-                    </span>
-                  </div>
-                </div>
-              <% end %>
-            </div>
-          <% end %>
-
-          <button type="submit" class="update-day-btn btn-apply-menu">
-            <% if has_new_dishes && !has_plan %>
-              <%= t('ai_chat_sessions.apply_dishes_only_button') %>
-            <% elsif has_new_dishes %>
-              <%= t('ai_chat_sessions.apply_with_dishes_button') %>
-            <% else %>
-              <%= t('ai_chat_sessions.apply_button') %>
+          <div class="empty-week-actions">
+            <% if @has_previous_week_meals %>
+              <%= button_to t('meal_plans.index.copy_previous_week'),
+                            copy_previous_week_meal_plans_path(week: @week.key),
+                            method: :post,
+                            form_class: "empty-week-copy-form",
+                            class: "btn-primary empty-week-copy-btn" %>
             <% end %>
-          </button>
+            <a href="<%= ai_chat_path(week: @week.key) %>" class="btn-secondary empty-week-ai-btn">
+              <%= t('meal_plans.index.plan_with_ai') %>
+            </a>
+          </div>
+        </div>
+      <% end %>
+
+      <% if authenticated? %>
+        <%= form_with url: update_week_meal_plans_path, method: :patch, local: true, id: "weekly-meal-plan-form" do %>
+          <%= hidden_field_tag :week, @week.key %>
+          <div class="week-save-bar">
+            <span class="week-save-hint" id="week-save-hint"><%= t('meal_plans.index.week_save_hint') %></span>
+            <button type="submit" class="btn-action week-save-btn" id="week-save-btn-top">
+              <%= t('meal_plans.index.save_week') %>
+            </button>
+          </div>
+
+          <div class="calendar-grid">
+            <% @week.dates.each do |date| %>
+              <%= render "meal_plans/day_card",
+                         date: date,
+                         plan: @meal_plans_by_date[date],
+                         today: @today,
+                         view_mode: @view_mode,
+                         detailed: false %>
+            <% end %>
+          </div>
+
+          <div class="week-save-footer">
+            <button type="submit" class="btn-action week-save-btn-full">
+              <%= t('meal_plans.index.save_week') %>
+            </button>
+          </div>
         <% end %>
-      <% end %>
-
-      <!-- Chat Form with Structured Parameters -->
-      <%= form_with scope: :ai_chat_message,
-                    url: ai_chat_session_ai_chat_messages_path(@active_chat_session),
-                    method: :post,
-                    local: true,
-                    id: "copilot-chat-form",
-                    class: "copilot-chat-form" do |f| %>
-        <div class="copilot-params-panel">
-          <span class="copilot-params-title"><%= t('ai_chat_sessions.params_title') %></span>
-          <div class="param-chips-grid">
-            <label class="param-chip">
-              <%= f.radio_button :days_scope, "weekdays", checked: !%w[full_week none].include?(active_scope) %>
-              <span><%= t('ai_chat_sessions.days_weekdays') %></span>
-            </label>
-            <label class="param-chip">
-              <%= f.radio_button :days_scope, "full_week", checked: active_scope == "full_week" %>
-              <span><%= t('ai_chat_sessions.days_full_week') %></span>
-            </label>
-            <label class="param-chip">
-              <%= f.radio_button :days_scope, "none", checked: active_scope == "none" %>
-              <span><%= t('ai_chat_sessions.days_none') %></span>
-            </label>
-            <label class="param-chip" id="chip-include-lunch">
-              <%= f.check_box :include_lunch, checked: active_scope != "none" && ActiveModel::Type::Boolean.new.cast(active_params["include_lunch"]) %>
-              <span><%= t('ai_chat_sessions.slot_lunch') %></span>
-            </label>
-            <label class="param-chip" id="chip-include-dinner">
-              <%= f.check_box :include_dinner, checked: active_scope != "none" && ActiveModel::Type::Boolean.new.cast(active_params["include_dinner"]) %>
-              <span><%= t('ai_chat_sessions.slot_dinner') %></span>
-            </label>
-            <label class="param-chip" id="chip-avoid-repetition">
-              <%= f.check_box :avoid_repetition, checked: ActiveModel::Type::Boolean.new.cast(active_params["avoid_repetition"]) %>
-              <span><%= t('ai_chat_sessions.avoid_repetition') %></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="copilot-input-row">
-          <%= f.text_field :content,
-                           id: "copilot-message-input",
-                           class: "ai-text-input copilot-message-input",
-                           placeholder: t('ai_chat_sessions.message_placeholder'),
-                           required: true,
-                           autocomplete: "off" %>
-          <%= f.submit t('ai_chat_sessions.send_button'),
-                       id: "copilot-send-btn",
-                       class: "btn-ai-violet copilot-send-btn" %>
-        </div>
-      <% end %>
-
-      <!-- Secondary Manual JSON Fallback Accordion -->
-      <details class="legacy-json-details">
-        <summary><%= t('ai_chat_sessions.manual_json_summary') %></summary>
-        <div class="legacy-json-body">
-          <div style="margin-bottom: 1rem;">
-            <label class="form-label" style="font-size: 0.75rem;"><%= t('meal_plans.index.planning_restrictions') %></label>
-            <input type="text" id="ai-restrictions" class="ai-text-input" placeholder="<%= t('meal_plans.index.ai_placeholder') %>" value="<%= t('meal_plans.index.ai_default_value') %>">
-            <button type="button" id="btn-export" class="btn-secondary" style="width: 100%; font-size: 0.8rem; margin-bottom: 0.5rem;">
-              <%= t('meal_plans.index.generate_json') %>
-            </button>
-            <textarea id="ai-export-payload" class="ai-textarea" readonly placeholder="<%= t('meal_plans.index.catalog_placeholder') %>"></textarea>
-            <button type="button" id="btn-copy" class="btn-secondary" style="width: 100%; font-size: 0.8rem; padding: 0.45rem; display: none;">
-              <%= t('meal_plans.index.copy_clipboard') %>
-            </button>
-          </div>
-
-          <%= form_with url: import_ai_copilot_path, method: :post, local: true do |f| %>
-            <label class="form-label" style="font-size: 0.75rem;"><%= t('meal_plans.index.paste_json') %></label>
-            <%= f.text_area :payload, class: "ai-textarea", required: true, placeholder: t('meal_plans.index.paste_placeholder') %>
-            <%= f.submit t('meal_plans.index.import_plan'), class: "btn-secondary", style: "width: 100%; font-size: 0.8rem;" %>
-          <% end %>
-        </div>
-      </details>
-    </div>
-    <% end %>
-
-    <!-- Shopping List Card -->
-    <div id="shopping-list-panel" class="card shopping-list-card">
-      <h3 class="section-title" style="font-size: 1.3rem; margin-bottom: 1rem; color: var(--color-primary);"><%= t('meal_plans.index.shopping_list') %></h3>
-      
-      <% if @shopping_list.empty? %>
-        <p class="empty-shopping-list"><%= t('meal_plans.index.no_ingredients') %></p>
       <% else %>
-        <% @shopping_list.each do |section, items| %>
-          <div class="shopping-list-aisle">
-            <div class="shopping-list-aisle-name">
-              <% section_key = section.to_s.downcase %>
-              <%= t("ingredients.sections.#{section_key}", default: section.to_s) %>
-            </div>
-            <% items.each do |item| %>
-              <div class="shopping-item">
-                <span class="shopping-item-name"><%= item[:ingredient].name %></span>
-                <span class="shopping-item-qty"><%= item[:quantity] %></span>
-              </div>
-            <% end %>
-          </div>
-        <% end %>
+        <div class="calendar-grid">
+          <% @week.dates.each do |date| %>
+            <%= render "meal_plans/day_card",
+                       date: date,
+                       plan: @meal_plans_by_date[date],
+                       today: @today,
+                       view_mode: @view_mode,
+                       detailed: false %>
+          <% end %>
+        </div>
       <% end %>
-    </div>
-  </div>
+    <% end %>
 </div>
 
 <% if authenticated? %>
 <script>
   (function() {
-    const chatThread = document.getElementById("copilot-chat-thread");
-    if (chatThread) {
-      chatThread.scrollTop = chatThread.scrollHeight;
-    }
-
-    const messageInput = document.getElementById("copilot-message-input");
-    const chatForm = document.getElementById("copilot-chat-form");
-    const sendBtn = document.getElementById("copilot-send-btn");
-
-    const scopeRadios = document.querySelectorAll('input[name="ai_chat_message[days_scope]"]');
-    const lunchCheckbox = document.querySelector('input[type="checkbox"][name="ai_chat_message[include_lunch]"]');
-    const dinnerCheckbox = document.querySelector('input[type="checkbox"][name="ai_chat_message[include_dinner]"]');
-    const avoidCheckbox = document.querySelector('input[type="checkbox"][name="ai_chat_message[avoid_repetition]"]');
-
-    function syncCopilotScopeControls() {
-      const checkedScope = document.querySelector('input[name="ai_chat_message[days_scope]"]:checked');
-      const isNone = checkedScope && checkedScope.value === "none";
-      [lunchCheckbox, dinnerCheckbox, avoidCheckbox].forEach(function(cb) {
-        if (!cb) return;
-        const chip = cb.closest(".param-chip");
-        if (isNone) {
-          if (cb !== avoidCheckbox) cb.checked = false;
-          if (chip) chip.classList.add("chip-disabled");
-        } else {
-          if (chip) chip.classList.remove("chip-disabled");
-        }
-      });
-    }
-
-    scopeRadios.forEach(function(radio) {
-      radio.addEventListener("change", function() {
-        if (radio.value !== "none" && lunchCheckbox && dinnerCheckbox && !lunchCheckbox.checked && !dinnerCheckbox.checked) {
-          lunchCheckbox.checked = true;
-          dinnerCheckbox.checked = true;
-        }
-        syncCopilotScopeControls();
-      });
-    });
-
-    [lunchCheckbox, dinnerCheckbox].forEach(function(cb) {
-      if (!cb) return;
-      cb.addEventListener("change", function() {
-        if (!lunchCheckbox.checked && !dinnerCheckbox.checked) {
-          const noneRadio = document.querySelector('input[name="ai_chat_message[days_scope]"][value="none"]');
-          if (noneRadio) noneRadio.checked = true;
-        } else {
-          const checkedScope = document.querySelector('input[name="ai_chat_message[days_scope]"]:checked');
-          if (checkedScope && checkedScope.value === "none") {
-            const weekdaysRadio = document.querySelector('input[name="ai_chat_message[days_scope]"][value="weekdays"]');
-            if (weekdaysRadio) weekdaysRadio.checked = true;
+    const weeklyForm = document.getElementById("weekly-meal-plan-form");
+    const weekSaveHint = document.getElementById("week-save-hint");
+    if (weeklyForm && weekSaveHint) {
+      weeklyForm.querySelectorAll(".week-dish-selector").forEach(function(select) {
+        select.addEventListener("change", function() {
+          select.classList.add("selector-dirty");
+          const slotEl = select.closest(".meal-slot");
+          if (slotEl) {
+            const cb = slotEl.querySelector(".week-slot-skipped-checkbox");
+            if (cb) {
+              cb.checked = false;
+              const toggleLabel = cb.closest(".week-slot-skipped-toggle");
+              if (toggleLabel) toggleLabel.hidden = (select.value === "");
+            }
+            slotEl.classList.remove("meal-slot-skipped");
           }
-        }
-        syncCopilotScopeControls();
+          weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
+          weekSaveHint.classList.add("week-save-hint-dirty");
+        });
       });
-    });
 
-    syncCopilotScopeControls();
-
-    document.querySelectorAll(".quick-prompt-btn").forEach(function(btn) {
-      btn.addEventListener("click", function() {
-        if (messageInput && chatForm) {
-          messageInput.value = btn.getAttribute("data-prompt");
-          chatForm.requestSubmit();
-        }
-      });
-    });
-
-    if (chatForm && sendBtn) {
-      chatForm.addEventListener("submit", function() {
-        sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
-      });
-    }
-
-    const btnExport = document.getElementById("btn-export");
-    const restrictionsInput = document.getElementById("ai-restrictions");
-    const exportTextarea = document.getElementById("ai-export-payload");
-    const btnCopy = document.getElementById("btn-copy");
-
-    if (btnExport) {
-      btnExport.addEventListener("click", function() {
-        const restrictions = encodeURIComponent(restrictionsInput.value);
-        btnExport.innerText = "<%= j t('meal_plans.index.generating') %>";
-        btnExport.disabled = true;
-
-        fetch("<%= j export_ai_copilot_path %>?restrictions=" + restrictions, {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json"
-          }
-        })
-        .then(response => response.json())
-        .then(data => {
-          exportTextarea.value = JSON.stringify(data, null, 2);
-          btnExport.innerText = "<%= j t('meal_plans.index.generate_json') %>";
-          btnExport.disabled = false;
-          btnCopy.style.display = "block";
-        })
-        .catch(err => {
-          console.error(err);
-          alert("<%= j t('meal_plans.index.error_exporting') %>");
-          btnExport.innerText = "<%= j t('meal_plans.index.generate_json') %>";
-          btnExport.disabled = false;
+      weeklyForm.querySelectorAll(".week-slot-skipped-checkbox").forEach(function(cb) {
+        cb.addEventListener("change", function() {
+          const slotEl = cb.closest(".meal-slot");
+          if (slotEl) slotEl.classList.toggle("meal-slot-skipped", cb.checked);
+          weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
+          weekSaveHint.classList.add("week-save-hint-dirty");
         });
       });
     }
 
-    if (btnCopy) {
-      btnCopy.addEventListener("click", function() {
-        exportTextarea.select();
-        document.execCommand("copy");
-        btnCopy.innerText = "<%= j t('meal_plans.index.copied') %>";
-        setTimeout(() => {
-          btnCopy.innerText = "<%= j t('meal_plans.index.copy_clipboard') %>";
-        }, 2000);
+    document.querySelectorAll("[data-day-edit-open]").forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        const card = btn.closest(".day-card");
+        if (!card) return;
+        const readView = card.querySelector("[data-day-read-view]");
+        const editView = card.querySelector("[data-day-edit-view]");
+        if (readView && editView) {
+          readView.hidden = true;
+          editView.hidden = false;
+          btn.hidden = true;
+          btn.setAttribute("aria-expanded", "true");
+        }
       });
-    }
+    });
+
+    document.querySelectorAll("[data-day-edit-cancel]").forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        const card = btn.closest(".day-card");
+        if (!card) return;
+        const readView = card.querySelector("[data-day-read-view]");
+        const editView = card.querySelector("[data-day-edit-view]");
+        const openBtn = card.querySelector("[data-day-edit-open]");
+        if (readView && editView) {
+          readView.hidden = false;
+          editView.hidden = true;
+          if (openBtn) {
+            openBtn.hidden = false;
+            openBtn.setAttribute("aria-expanded", "false");
+          }
+        }
+      });
+    });
   })();
 </script>
 <% end %>

@@ -6,7 +6,7 @@
 </div>
 
 <div class="card" style="padding: 1.5rem;">
-  <h3 style="margin-top: 0; margin-bottom: 1.25rem; font-family: var(--font-family-title); font-size: 1.1rem; font-weight: 800;">
+  <h3 style="margin-top: 0; margin-bottom: 1.25rem; font-family: var(--font-family-title); font-size: 1.1rem; font-weight: 700;">
     <%= t('api_keys.index.keys_title') %>
   </h3>
 
@@ -29,7 +29,7 @@
         <tbody>
           <% api_keys.each do |key| %>
             <tr id="key-row-<%= key.id %>">
-              <td><strong style="color: var(--color-secondary);"><%= key.name %></strong></td>
+              <td><span class="api-key-name"><%= key.name %></span></td>
               <td><code style="background: var(--color-body); padding: 0.25rem 0.5rem; border-radius: 6px; font-size: 0.85rem; color: var(--color-subtitle); border: 1px solid var(--color-border);">dmeal_live_...<%= key.token_digest[-4..-1] || "" %></code></td>
               <td>
                 <% if key.active %>
@@ -73,7 +73,7 @@
   <div id="token-display-modal" class="modal-overlay" style="display: flex;">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 style="margin: 0; font-family: var(--font-family-title); font-weight: 800; color: #166534; display: flex; align-items: center; gap: 0.5rem;">
+        <h3 style="margin: 0; font-family: var(--font-family-title); font-weight: 700; color: #166534; display: flex; align-items: center; gap: 0.5rem;">
           <span>✅</span> <%= t('api_keys.controller.created') %>
         </h3>
       </div>
@@ -100,7 +100,7 @@
 <div id="generate-key-modal" class="modal-overlay" style="<%= api_key.errors.any? ? 'display: flex;' : 'display: none;' %>">
   <div class="modal-card">
     <div class="modal-header">
-      <h3 style="margin: 0; font-family: var(--font-family-title); font-weight: 800;">
+      <h3 style="margin: 0; font-family: var(--font-family-title); font-weight: 700;">
         <%= t('api_keys.index.generate_title') %>
       </h3>
       <button type="button" class="modal-close-btn" id="close-generate-modal">&times;</button>

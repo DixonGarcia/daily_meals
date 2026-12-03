@@ -23,13 +23,23 @@ Rails.application.routes.draw do
   resources :meal_plans, only: [ :index ] do
     collection do
       patch :update_day
+      patch :update_week
+      patch :toggle_slot_cooked
+      post :copy_previous_week
     end
   end
+
+  resource :shopping_list, only: [ :show ]
+
+  get "ai_chat", to: "ai_chat_sessions#show", as: :ai_chat
 
   resources :ai_chat_sessions, only: [ :create, :destroy ] do
     member do
       patch :switch
       post :apply
+      post :generate_menu
+      patch :back_to_discussion
+      delete :remove_shortlist_item
     end
     resources :ai_chat_messages, only: [ :create ]
   end
@@ -41,14 +51,7 @@ Rails.application.routes.draw do
 
   resources :api_keys, only: [ :index, :create, :destroy, :update ]
   get "settings", to: "settings#show"
-  resources :meal_plan_histories, only: [ :destroy ] do
-    collection do
-      post :snapshot
-    end
-    member do
-      post :restore
-    end
-  end
+  patch "settings/household", to: "settings#update_household", as: :update_household_settings
 
   namespace :api, defaults: { format: :json } do
     namespace :v1 do

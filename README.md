@@ -107,6 +107,7 @@ bundle exec brakeman -q --no-pager
 DailyMeals includes a production-ready Docker Compose + Caddy + PostgreSQL 16 stack ([`compose.production.yml`](compose.production.yml)) designed for Ubuntu 24.04 on Hetzner Cloud (serving `https://meals.yourdomain.com` with automatic Let's Encrypt HTTPS).
 
 - **Automated Continuous Deployment (GitHub Actions)**: Every Pull Request merged into `main` that passes `scan_ruby`, `lint`, and `test` automatically triggers the `deploy` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml), updating `/opt/daily_meals`, rebuilding containers, and running idempotent `db:seed`.
+- **Multi-Site Caddy Drop-Ins**: Other sites hosted on the same VPS belong in gitignored `deploy/caddy.d/*.caddy` files (imported automatically by [`deploy/Caddyfile`](deploy/Caddyfile)) so automated deploys never overwrite them. See [`deploy/caddy.d/README.md`](deploy/caddy.d/README.md).
 - **Initial Provisioning**: See [`deploy/HETZNER_GUIDE.md`](deploy/HETZNER_GUIDE.md) and [`deploy/hetzner-bootstrap.sh`](deploy/hetzner-bootstrap.sh).
 
 ### Useful SSH Commands for Server Inspection & Practice

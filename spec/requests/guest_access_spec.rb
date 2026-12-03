@@ -13,8 +13,7 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
   end
 
   before do
-    MealPlan::DAYS_OF_WEEK.each { |d| MealPlan.find_or_create_by!(day_of_week: d) }
-    MealPlan.find_by!(day_of_week: "Wednesday").update!(lunch_dish: lunch_dish)
+    MealPlan.create!(date: Date.new(2026, 11, 18), lunch_dish: lunch_dish)
   end
 
   describe "GET / (Guest Day View & Caracas Time Zone)" do
@@ -30,9 +29,20 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
         expect(response.body).to include("Pollo con arroz integral")
         expect(response.body).to include("Pechuga de pollo")
         expect(response.body).to include("90g")
-        expect(response.body).to include(I18n.t("meal_plans.index.shopping_list"))
         expect(response.body).to include(I18n.t("layout.login"))
 
+        doc = Nokogiri::HTML(response.body)
+        nav_links = doc.css("nav.app-nav a.nav-link").map { |el| el.text.strip }
+        expect(nav_links).to eq([
+          I18n.t("layout.calendar"),
+          I18n.t("layout.shopping_list")
+        ])
+        expect(doc.at_css("nav.app-nav a.nav-link[href='#{shopping_list_path}']")).to be_present
+        expect(doc.at_css("nav.app-nav a[href='#{dishes_path}']")).to be_nil
+        expect(doc.at_css("nav.app-nav a.nav-login-btn[href='#{new_session_path}']")).to be_present
+        expect(doc.at_css("nav.app-nav").text).not_to include(I18n.t("layout.dishes"))
+
+        expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).not_to include("ai-copilot-panel")
         expect(response.body).not_to include("copilot-chat-form")
         expect(response.body).not_to include("meal-dish-selector")
@@ -99,8 +109,32 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
       get settings_path
       expect(response).to redirect_to(new_session_path)
 
-      patch update_day_meal_plans_path, params: { day_of_week: "Wednesday", lunch_dish_id: nil }
+      get ai_chat_path
       expect(response).to redirect_to(new_session_path)
+
+      patch update_day_meal_plans_path, params: { date: "2026-11-18", lunch_dish_id: nil }
+      expect(response).to redirect_to(new_session_path)
+
+      patch update_week_meal_plans_path, params: { week: "2026-W47", days: { "2026-11-16" => { lunch_dish_id: nil, dinner_dish_id: nil } } }
+      expect(response).to redirect_to(new_session_path)
+
+      post copy_previous_week_meal_plans_path, params: { week: "2026-W47" }
+      expect(response).to redirect_to(new_session_path)
+
+      patch toggle_slot_cooked_meal_plans_path, params: { date: "2026-11-18", slot: "lunch" }
+      expect(response).to redirect_to(new_session_path)
+    end
+
+    it "shows skipped badge to guests without exposing toggle controls" do
+      MealPlan.find_by!(date: Date.new(2026, 11, 18)).update!(lunch_cooked: false)
+
+      travel_to Time.utc(2026, 11, 19, 2, 0, 0) do
+        get root_path
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("meal-slot-skipped")
+        expect(response.body).to include(I18n.t("meal_plans.index.not_cooked_badge"))
+        expect(response.body).not_to include("toggle_slot_cooked")
+      end
     end
   end
 end

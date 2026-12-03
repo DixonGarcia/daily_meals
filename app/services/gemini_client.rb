@@ -33,6 +33,54 @@ class GeminiClient
     required: %w[name supermarket_section suggested_quantity]
   }.freeze
 
+  NEW_DISH_ITEM_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      name: { type: "STRING" },
+      categories: {
+        type: "ARRAY",
+        description: "One or more applicable meal categories from: Breakfast, Lunch, Dinner, Snack, Other.",
+        items: { type: "STRING" }
+      },
+      category: { type: "STRING" },
+      ingredients: {
+        type: "ARRAY",
+        items: INGREDIENT_ITEM_SCHEMA
+      }
+    },
+    required: %w[name categories ingredients]
+  }.freeze
+
+  DISCUSSION_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      reply: {
+        type: "STRING",
+        description: "Short, friendly conversational reply in Spanish asking 1-2 clarifying questions or confirming shortlisted dishes."
+      },
+      new_dishes: {
+        type: "ARRAY",
+        description: "New dishes with their ingredients to be created in the catalog if they do not exist yet.",
+        items: NEW_DISH_ITEM_SCHEMA
+      },
+      shortlisted_dish_ids: {
+        type: "ARRAY",
+        description: "IDs of existing catalog dishes agreed upon or shortlisted during the conversation.",
+        items: { type: "INTEGER" }
+      },
+      shortlisted_new_dish_names: {
+        type: "ARRAY",
+        description: "Names of newly proposed dishes shortlisted during the conversation.",
+        items: { type: "STRING" }
+      },
+      ready_to_generate: {
+        type: "BOOLEAN",
+        description: "True when enough household preferences or dishes have been discussed to generate a solid weekly menu."
+      }
+    },
+    required: %w[reply new_dishes shortlisted_dish_ids ready_to_generate]
+  }.freeze
+
   RESPONSE_SCHEMA = {
     type: "OBJECT",
     properties: {
@@ -43,23 +91,7 @@ class GeminiClient
       new_dishes: {
         type: "ARRAY",
         description: "New dishes with their ingredients to be created in the catalog if they do not exist yet.",
-        items: {
-          type: "OBJECT",
-          properties: {
-            name: { type: "STRING" },
-            categories: {
-              type: "ARRAY",
-              description: "One or more applicable meal categories from: Breakfast, Lunch, Dinner, Snack, Other.",
-              items: { type: "STRING" }
-            },
-            category: { type: "STRING" },
-            ingredients: {
-              type: "ARRAY",
-              items: INGREDIENT_ITEM_SCHEMA
-            }
-          },
-          required: %w[name categories ingredients]
-        }
+        items: NEW_DISH_ITEM_SCHEMA
       },
       meal_plan: {
         type: "ARRAY",
@@ -102,10 +134,31 @@ class GeminiClient
   # @param api_key [String, nil] Optional override for GEMINI_API_KEY.
   # @param model [String, nil] Optional override for GEMINI_MODEL.
   def initialize(api_key: nil, model: nil)
-    @api_key = api_key.nil? ? resolve_env("GEMINI_API_KEY") : api_key.to_s
-    raw_model = (model.presence || resolve_env("GEMINI_MODEL").presence || DEFAULT_MODEL).to_s
+    @api_key = api_key.nil? ? ENV["GEMINI_API_KEY"].to_s : api_key.to_s
+    raw_model = (model.presence || ENV["GEMINI_MODEL"].presence || DEFAULT_MODEL).to_s
     cleaned = raw_model.sub(/\Amodels\//, "").strip
     @model = MODEL_ALIASES.fetch(cleaned, cleaned)
+  end
+
+  # Sends the conversation history and system instruction to Gemini in Phase 1 (Discussion)
+  # using DISCUSSION_SCHEMA (no meal_plan) and parses the structured JSON response.
+  #
+  # @param system_instruction [String] System prompt containing dish catalog, shortlist, and planning context.
+  # @param messages [Array<Hash>] Array of message hashes with :role ("user" or "assistant") and :content.
+  # @return [Hash] Parsed hash with :reply, :new_dishes, :shortlisted_dish_ids, :shortlisted_new_dish_names, and :ready_to_generate.
+  # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
+  # @raise [ApiError] if the HTTP request fails or returns malformed output.
+  def generate_discussion_response(system_instruction:, messages:)
+    payload_json = build_request_body(system_instruction, messages, DISCUSSION_SCHEMA).to_json
+    parsed = execute_structured_request(payload_json)
+
+    {
+      reply: parsed["reply"].to_s,
+      new_dishes: Array(parsed["new_dishes"]),
+      shortlisted_dish_ids: Array(parsed["shortlisted_dish_ids"]).map(&:to_i),
+      shortlisted_new_dish_names: Array(parsed["shortlisted_new_dish_names"]).map(&:to_s),
+      ready_to_generate: ActiveModel::Type::Boolean.new.cast(parsed["ready_to_generate"]) || false
+    }
   end
 
   # Sends the conversation history and system instruction to Gemini and parses the structured JSON response.
@@ -131,15 +184,18 @@ class GeminiClient
   #
   # @param dish_name [String] The Spanish name of the dish.
   # @param existing_ingredients [Array<Hash>] Existing ingredients with :name and :supermarket_section.
-  # @return [Hash] Hash with :category (String) and :ingredients (Array<Hash>).
-  def suggest_dish_ingredients(dish_name:, existing_ingredients:)
+  # @param diet_guidelines [String, nil] Optional household diet guidelines to honor when choosing ingredients.
+  # @return [Hash] Hash with :category (String), :categories (Array<String>), and :ingredients (Array<Hash>).
+  def suggest_dish_ingredients(dish_name:, existing_ingredients:, diet_guidelines: nil)
+    guidelines_block = diet_guidelines.present? ? "\n      HOUSEHOLD_DIET_GUIDELINES:\n      #{diet_guidelines}\n" : ""
+
     system_instruction = <<~PROMPT
-      You are the DailyMeals Culinary Assistant. Given a dish name in Spanish, suggest its applicable meal categories (one or more from: #{Dish::CATEGORIES.join(', ')}) and a practical list of supermarket ingredients with quantities for 2 to 4 servings.
+      You are the DailyMeals Culinary Assistant. Given a dish name in Spanish, suggest its applicable meal categories (one or more from: #{Dish::CATEGORIES.join(', ')}) and a practical list of supermarket ingredients with realistic quantities for 1 single serving (individual diet portion; the shopping list automatically multiplies by household size).
       - Include all applicable `categories` (e.g., if a dish works for both Lunch and Dinner, return ["Lunch", "Dinner"]).
       - Allowed `supermarket_section` values: #{Ingredient::SECTIONS.join(', ')}.
       - Whenever an ingredient matches one in EXISTING_INGREDIENTS below, reuse its exact `name` and `supermarket_section`.
-      - All ingredient names and quantities must be in Spanish (e.g., "500g", "1 lata", "2 unidades").
-
+      - All ingredient names and quantities must be in Spanish (e.g., "120g", "1 lata", "2 unidades").
+      #{guidelines_block}
       EXISTING_INGREDIENTS:
       #{existing_ingredients.to_json}
     PROMPT
@@ -241,26 +297,5 @@ class GeminiClient
     raise ApiError, "Empty response candidate from Gemini" if text_payload.blank?
 
     JSON.parse(text_payload.to_s.dup.force_encoding(Encoding::UTF_8))
-  end
-
-  # Reads an environment variable with a development hot-read priority from .env.
-  #
-  # @param key [String]
-  # @return [String]
-  def resolve_env(key)
-    if Rails.env.development?
-      env_path = Rails.root.join(".env")
-      if File.exist?(env_path)
-        File.readlines(env_path, chomp: true).each do |line|
-          stripped = line.strip
-          next if stripped.empty? || stripped.start_with?("#")
-
-          k, v = stripped.split("=", 2)
-          return v.to_s.strip if k&.strip == key && v.to_s.strip.present?
-        end
-      end
-    end
-
-    ENV[key].to_s
   end
 end

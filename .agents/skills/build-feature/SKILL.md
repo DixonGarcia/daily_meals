@@ -1,11 +1,11 @@
 ---
 name: build-feature
-description: Guide for implementing a DailyMeals feature from an existing specification using TDD, Rails 8, English/Spanish separation, and the Biteclub theme. Creates a feat/ branch from a fresh main.
+description: Guide for implementing a DailyMeals feature from an approved specification using TDD, Rails 8, English/Spanish separation, and the Biteclub theme on the active feat/ branch.
 ---
 
 # Implement a Feature (`build-feature`)
 
-Use this skill to build and implement a feature after its specification files have been merged into `main` via `merge-spec`.
+Use this skill to build and implement a feature after its specification files have been approved and sealed on the feature branch via `merge-spec`.
 
 ---
 
@@ -54,7 +54,7 @@ git branch --show-current
 
 ## Step 2: Read & Analyze Specification Files
 
-1. Read the specification files already present on `main`:
+1. Read the approved specification files on the active branch:
    - `_product/<domain>/overview.md`
    - `_product/<domain>/implementation.md`
 2. Also inspect the existing codebase in parallel:
@@ -120,10 +120,17 @@ Write the minimal code needed to pass all specs.
 - **Service Objects** — Extract complex calculations (e.g., ingredient consolidation, list generation) into `app/services/`.
 - **Transactions** — Wrap multi-record mutations in `ActiveRecord::Base.transaction`.
 
-### 5.3. Biteclub Theme & UI Rules
-- Use CSS tokens defined in `app/assets/stylesheets/application.css`. Do not introduce ad-hoc inline styles.
-- Palette: white `#ffffff`/`#f8f9fa`, Charcoal `#141414`, Lime Green `#9bc024`, Action Blue `#0094e4`.
-- Minimalist style: thin borders (`#e9e9e9`), soft shadows (`box-shadow: 0 4px 20px rgba(0,0,0,0.05)`).
+### 5.3. Biteclub Theme, Typography & Mobile UI Guardrails
+- Use CSS tokens defined in `app/assets/stylesheets/application.css`. Do not introduce ad-hoc inline styles or `.html_safe`.
+- **Palette & Button Semantics**:
+  - Surfaces: `#ffffff` / `#f8f9fa`, thin borders `#e9e9e9`, soft shadow `box-shadow: 0 4px 20px rgba(0,0,0,0.05)`.
+  - Neutral / utility buttons (arrows, jump pills like `← Hoy`, secondary actions): white `#ffffff` background, `#e0e2e5` border, Charcoal `#141414` text (`font-weight: 500`), `#9bc024` lime hover/focus border. **Never** add ad-hoc blue-tinted buttons when no sibling button uses blue.
+  - Active / selected pills & primary positive actions: Biteclub Lime Green `#9bc024` with `#141414` text (or solid Charcoal `#141414` with `#ffffff` text for selected day chips). Reserve Action Blue `#0094e4` strictly for primary submit CTAs (e.g., `Enviar`) and subtle text links.
+- **4-Tier Typography Scale**: Stick strictly to `400` (body/muted), `500` (interactive controls/tabs/pills), `600` (section titles/active states/primary dish names), and `700` (brand/page display titles only). **Never** use `font-weight: 800` or `850`.
+- **No Emoji UI Controls**: Never use Unicode emojis (`↩️`, `①`, `②`, `③`) for navigation arrows, buttons, or step indicators — use crisp typographic arrows (`←`, `→`, `‹`, `›`) or CSS circular badges + connector tracks.
+- **Mobile Minimalism (`390x844`)**:
+  - Never duplicate top-level navbar destinations (`Calendario`, `Compras`, `Chat IA`, `Configuración`) as redundant cards or quick-jump buttons inside pages.
+  - Full-height interactive views (such as `/ai_chat`) must use `100dvh` flex layouts with a single inner scroll region — zero double scrollbars and zero horizontal overflow.
 - Use vanilla JS clone/append methods for dynamic form rows — no JS framework dependencies.
 
 ### 5.4. Navigation
@@ -133,10 +140,12 @@ If the feature introduces new views, verify that the application layout (`app/vi
 
 ## Step 6: Verification & Refactoring
 
-### 6.1. Full Test Suite
-Run the complete suite to guarantee no regressions:
+### 6.1. Full Test Suite & Static Checks
+Run the complete suite and CI linters/scanners to guarantee zero regressions, offenses, or deprecation warnings:
 ```bash
 bundle exec rspec
+bin/rubocop
+bundle exec brakeman --no-pager --except EOLRails
 ```
 
 ### 6.2. Refactor & Document
