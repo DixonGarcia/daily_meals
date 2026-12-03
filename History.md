@@ -4,6 +4,16 @@ Development log for **DailyMeals**. Entries are newest-first. Each entry covers 
 
 ---
 
+## [FIX-06] Hide Platos Link from Unauthenticated Guest Navbar — 2026-12-02
+
+Unauthenticated household guests viewing the public calendar and shopping list do not need a top-level `Platos` catalog tab in the navigation bar, and removing it keeps the guest mobile navbar focused exclusively on `Calendario`, `Compras`, and `Entrar` while preserving direct read-only access to `/dishes` and `/dishes/:id` when clicking a dish card from the calendar.
+
+`app/views/layouts/application.html.erb` removed the `dishes_path` `<a class="nav-link">` entry from the unauthenticated `else` branch of `nav.app-nav` without modifying the authenticated owner navbar (`Calendario`, `Compras`, `Chat IA`, `Configuración`, `Salir`) or `DishesController` guest read-only routes. `.agents/AGENTS.md` was updated to document the revised guest navbar links, and `spec/requests/guest_access_spec.rb` was updated to assert that unauthenticated guests see only `Calendario`, `Compras`, and `Entrar` in `nav.app-nav` with no `dishes_path` link while `/dishes` and `/dishes/:id` remain accessible.
+
+The RSpec suite closed at 201 examples, 0 failures, RuboCop reported 0 offenses across 95 files, and Brakeman (`--except EOLRails`) reported 0 security warnings.
+
+---
+
 ## [FEAT-18] Unified Native Calendar Header Bar & 4-Tier Biteclub Typography Hierarchy — 2026-12-01
 
 Stacking a floating Lime Green `Por Día | Semana` pill above a separate week card with a second Lime Green `Esta semana | Próxima semana` toggle created visual competition at the top of `/`, while 27 `font-weight: 800`/`850` CSS rules and `<strong>` tags on secondary metadata diluted primary visual focus across the app.

@@ -43,7 +43,6 @@
               <%= button_to t('layout.logout'), session_path, method: :delete, class: "nav-logout-btn" %>
             </div>
           <% else %>
-            <a href="<%= dishes_path %>" class="nav-link <%= 'active' if controller_name == 'dishes' %>"><%= t('layout.dishes') %></a>
             <div class="nav-logout-wrapper">
               <a href="<%= new_session_path %>" class="nav-login-btn"><%= t('layout.login') %></a>
             </div>

@@ -35,10 +35,12 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
         nav_links = doc.css("nav.app-nav a.nav-link").map { |el| el.text.strip }
         expect(nav_links).to eq([
           I18n.t("layout.calendar"),
-          I18n.t("layout.shopping_list"),
-          I18n.t("layout.dishes")
+          I18n.t("layout.shopping_list")
         ])
         expect(doc.at_css("nav.app-nav a.nav-link[href='#{shopping_list_path}']")).to be_present
+        expect(doc.at_css("nav.app-nav a[href='#{dishes_path}']")).to be_nil
+        expect(doc.at_css("nav.app-nav a.nav-login-btn[href='#{new_session_path}']")).to be_present
+        expect(doc.at_css("nav.app-nav").text).not_to include(I18n.t("layout.dishes"))
 
         expect(response.body).not_to include("shopping-summary-card")
         expect(response.body).not_to include("ai-copilot-panel")
