@@ -65,7 +65,57 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 
 ---
 
-## Deferred / Phase 2 Backlog (FEAT-20+)
+### [FEAT-20A] Autonomous Weekly Planner Agent — Core Runtime, Tool Calling & Inspector (Post-Pantry)
+
+**Goal**: Evolve DailyMeals from single-turn structured-output prompting into a true production **agentic system** with a bounded Ruby tool-calling loop, deterministic self-correction, Human-in-the-Loop (HITL) approval, and full database observability—leveraging **FEAT-19** pantry stock to minimize food waste and grocery spend.
+
+#### Agreed Product & Architecture Decisions
+- **Phased Delivery**: Split into **FEAT-20A** (core agentic runtime + manual on-demand execution + Inspector + HITL approval) and **FEAT-20B** (scheduled background autonomy via `solid_queue` + automated Eval Harness).
+- **Agent Runtime Inside Rails (`AgentRunner`)**:
+  - Extend `GeminiClient` to support Gemini `v1beta` Function Calling (`tools` / `functionDeclarations` → `functionCall` → `functionResponse`), keeping the client interface clean enough to evaluate/swap LLM providers later (e.g., OpenAI or other free-tier providers if quotas change).
+  - Default to **Full Flash (`GEMINI_MODEL`)** with its existing Flash-first fallback chain, keeping Flash-Lite reserved for `🥫 Despensa` and ingredient autocomplete.
+  - Run a bounded ReAct / tool-calling loop (`MAX_STEPS = 8`, per-run timeout, graceful failure handling).
+- **Domain Tools Exposed to the Agent (Read-Only + Draft-Only Write)**:
+  1. `get_pantry_inventory` — Reads FEAT-19 `ingredients` stock (`in_stock`, `low`, and flags aging perishables to prioritize early in the week).
+  2. `get_recent_meal_history(weeks: 2)` — Reads recent cooked and `"No se cocinó"` slots to prevent repetition.
+  3. `get_diet_guidelines` — Reads `HouseholdSetting#diet_guidelines`.
+  4. `search_dishes(category:, ingredient:, query:)` — Queries real `Dish` + `DishIngredient` records so the agent never hallucinates IDs.
+  5. `preview_shopping_list(proposed_plan)` — Calls `ShoppingListGenerator` to compute net new items to buy vs. items already `in_stock`, allowing the agent to optimize cost and reduce waste.
+  6. `validate_plan(proposed_plan)` — Deterministic Ruby validator checking Mon–Sun coverage, zero recent repeats, defrost alerts, and dietary constraints; returns structured errors so the agent **self-corrects** on the next iteration.
+  7. `save_weekly_draft(week:, plan:, rationale:)` — Final tool that persists a draft proposal in `awaiting_approval` status along with a concise Spanish rationale of its decisions.
+- **Strict Production Guardrails & HITL**:
+  - **Zero silent writes to `meal_plans`**: No tool can mutate the live calendar directly. Changes apply only when the owner explicitly clicks **"Aprobar y aplicar semana"** (with optional pre-apply edits).
+- **Observability & Auditability (`agent_runs` + `agent_steps`)**:
+  - Persist every run in PostgreSQL: trigger (`manual` / `scheduled`), status (`running` / `awaiting_approval` / `approved` / `rejected` / `failed`), `target_week`, goal prompt, model used, total duration, token usage, draft JSON, and rationale.
+  - Persist every loop step in `agent_steps`: `step_number`, `tool_name`, `arguments_json`, `result_summary`, `duration_ms`, and error/self-correction markers.
+- **Mobile-First UI Integration (Navbar Budget Preserved)**:
+  - Keep the 4-link mobile navbar intact (`Calendario`, `Compras`, `Chat IA`, `Configuración`).
+  - Surface pending drafts via a lightweight notification banner/indicator on `/` (Calendar) and/or navbar badge—no external push/Telegram integrations required in MVP.
+  - Include a collapsible **"Agent Run Inspector"** timeline alongside the draft review screen so every tool call, latency, and self-correction step is inspectable live.
+
+#### Pre-Spec Questions to Sort Before `build-spec`
+1. **Manual trigger entry point**: Trigger from a button inside `🤖 Chat IA` (e.g., *"✨ Planificar automáticamente"*), directly from an empty next-week Calendar view, or both?
+2. **Draft editing before approval**: Reuse the existing FEAT-14 editable review grid for approving/tweaking an agent draft, or provide a dedicated lightweight draft review card?
+3. **Provider abstraction**: Keep `GeminiClient` as the sole provider for FEAT-20A with an adapter interface ready for future providers, or benchmark alternative providers (OpenAI / Groq / OpenRouter) during pre-spec?
+
+---
+
+### [FEAT-20B] Scheduled Background Autonomy (`Solid Queue`) & Agent Eval Harness
+
+**Goal**: Make the Weekly Planner Agent truly autonomous in production on the Hetzner VPS using PostgreSQL-backed background jobs (zero Redis), and add an automated evaluation suite to measure plan quality and catch prompt/model regressions.
+
+#### Agreed Product & Architecture Decisions
+- **Zero-Redis Background Execution (`solid_queue`)**:
+  - Add Rails 8 `solid_queue` running on the existing PostgreSQL 16 database inside `compose.production.yml`.
+  - Configure a recurring Friday afternoon job (`config/recurring.yml`, Caracas time zone) that automatically prepares a draft for the upcoming week (`PlanningWeek.upcoming`).
+- **Idempotency & Quota Protection**:
+  - Skip the scheduled run automatically if the upcoming week already has planned meals or an existing `awaiting_approval` / `approved` `AgentRun` (never waste LLM quota).
+- **Automated Eval Harness**:
+  - Build a deterministic evaluation suite (Rake task / tagged RSpec evals) with fixed scenarios (e.g., aging fridge proteins + dietary restrictions + recent meal history) that scores tool usage accuracy, constraint pass rate on `validate_plan`, self-correction rate, and latency/token budget.
+
+---
+
+## Deferred / Phase 2 Backlog (FEAT-21+)
 
 - **Server-Backed Shopping List Check-Offs**: Persist shopping list check-offs in PostgreSQL for real-time sync across household phones (requires solving offline supermarket queue/sync and guest write permissions).
 - **Hands-Free Voice Webhooks (`POST /api/v1/pantry`)**: Accept natural-language text or audio from Android automation apps (Tasker / MacroDroid) or Home Assistant using existing Bearer `ApiKey` authentication.
