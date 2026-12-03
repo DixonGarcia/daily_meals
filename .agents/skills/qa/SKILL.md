@@ -30,12 +30,15 @@ cat _product/current.yml
 
 ---
 
-## 🎯 What QA Validates
+## 🎯 What QA Validates (Mandatory Visual Gate for UI PRs)
 
-1. **Visual Fidelity & Biteclub Theme**
-   - Matches the winning mockup in `_product/<domain>/mockups/`.
-   - Uses the Biteclub palette: backgrounds (`#ffffff` / `#f8f9fa`), Charcoal (`#141414`), Lime Green (`#9bc024`), Action Blue (`#0094e4`), thin borders (`#e9e9e9`), soft shadows.
-   - No broken layouts, overlapping elements, unintended horizontal scrollbars, or unstyled elements.
+Every PR that modifies views, CSS, or user-facing flows **must** pass this visual & functional gate in Playwright Chrome **before** `close-feature` opens the PR:
+
+1. **Visual Fidelity, Biteclub Tokens & Typography**
+   - Matches the winning mockup in `_product/<domain>/mockups/` (when applicable).
+   - Palette & button consistency: neutral controls use `#ffffff` / `#141414` / `#e0e2e5`, active states use Lime `#9bc024` or Charcoal `#141414` — flag any ad-hoc blue buttons, mismatched active states, or Unicode emojis (`↩️`, `① ② ③`) used as UI controls/steppers.
+   - Typography hierarchy: verify `font-weight` stays within `400/500/600/700` (no `800`/`850` visual noise) and WCAG AA contrast on muted labels/links.
+   - No broken layouts, overlapping buttons, redundant navbar links, double scrollbars (`100dvh` views), or horizontal overflow (`scrollWidth > innerWidth`).
 2. **Responsive Layout**
    - **Desktop viewport**: `1280x800`
    - **Mobile viewport**: `390x844`
@@ -59,10 +62,7 @@ cat _product/current.yml
 3. List the target routes, user personas (Guest vs. Owner), interactive actions, and viewports to inspect.
 
 ### Step 2: Prepare the Local Server & Evidence Directory
-1. Create a temporary directory for screenshots and the runner script:
-   ```bash
-   mkdir -p tmp/qa_evidence
-   ```
+1. Prefer saving screenshots in the conversation scratch directory (`<artifactDir>/scratch/qa_evidence/`) so the git repository stays clean (or use `tmp/qa_evidence/` if standalone and clean up before committing).
 2. Check if the Rails server is already listening, or start a dedicated background QA server on port `3001` with `APP_ACCESS_PASSWORD` configured:
    ```bash
    bin/rails server -p 3001 -d -P tmp/pids/qa_server.pid
@@ -70,7 +70,7 @@ cat _product/current.yml
 3. Verify the server responds `200 OK` on `http://localhost:3001/up`.
 
 ### Step 3: Run Playwright Chrome Inspection
-Write and execute a self-contained Playwright script (e.g., `tmp/qa_runner.mjs` or `tmp/qa_runner.py`) that launches Chromium/Chrome and performs the visual and functional checks:
+Write and execute a self-contained Playwright script (e.g., `tmp/qa_runner.mjs` or `tmp/qa_runner.py` using the local Playwright Python/Node environment) that launches Chromium/Chrome and performs the visual and functional checks:
 
 - **Browser Setup**:
   - Launch Chromium/Chrome (`headless: true` by default, or `headless: false` if live visual window playback is requested).
@@ -78,20 +78,20 @@ Write and execute a self-contained Playwright script (e.g., `tmp/qa_runner.mjs` 
 - **Execution & Evidence Capture**:
   - For each target view/flow:
     1. Navigate to the route and wait for network/DOM stability.
-    2. Capture a full-page or viewport screenshot (`tmp/qa_evidence/01_<step_name>_desktop.png`).
+    2. Capture a full-page or viewport screenshot (`01_<step_name>_desktop.png`).
     3. Trigger interactive states (open modals, fill forms, toggle tabs, test error/empty states) and capture screenshot evidence of each state.
-    4. Switch to mobile viewport (`390x844`) and capture mobile evidence (`tmp/qa_evidence/02_<step_name>_mobile.png`).
+    4. Switch to mobile viewport (`390x844`) and capture mobile evidence (`02_<step_name>_mobile.png`).
     5. Run DOM assertions: check for `.translation_missing`, horizontal overflow (`document.documentElement.scrollWidth > window.innerWidth`), and expected visible elements.
-- **Inspect Captured Screenshots**:
-  - Use `read_file` on every generated `.png` screenshot to visually inspect the rendered UI and compare it against the approved mockup and Biteclub guidelines.
+- **Inspect Captured Screenshots (Mandatory)**:
+  - Use `read_file` on **every** generated `.png` screenshot to visually inspect the rendered UI and compare it against the approved mockup and Biteclub guardrails. Never declare QA `PASS` based solely on DOM assertions.
 
-### Step 4: Teardown Temporary Processes
-Always stop the dedicated QA Rails server and remove the temporary runner script:
+### Step 4: Teardown Temporary Processes & Restore Dev DB
+Always stop the dedicated QA Rails server, remove the temporary runner script, and clean up any synthetic test records created in the development database during interactive E2E runs:
 ```bash
 kill $(cat tmp/pids/qa_server.pid) 2>/dev/null || true
 rm -f tmp/qa_runner.mjs tmp/qa_runner.py
 ```
-*(Keep the screenshots in `tmp/qa_evidence/` or copy them to the conversation artifact directory so the user can view them in the report.)*
+Verify `git status` is clean and the dev database is back to its baseline before closing QA.
 
 ### Step 5: Deliver the QA Report with Evidence & Findings
 Present the final report to the user using the structure below.
