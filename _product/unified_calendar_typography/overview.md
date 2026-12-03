@@ -21,7 +21,8 @@ FEAT-18 refines DailyMeals' primary calendar navigation and establishes a discip
     - Segmented view toggle (`Día | Semana`) on a neutral `#f1f3f5` track with an elevated `#ffffff` active segment (`#141414`, `font-weight: 600`), inactive segment at `font-weight: 500`, and no calendar emojis.
     - Contextual single quick-jump chip (inline on desktop, slim sub-row on mobile):
       - When viewing the current week (and today in Day View, or in Week View): **`Próxima semana →`** (`root_path(view: @view_mode, week: @upcoming_week.key)`).
-      - When viewing any other week or a non-today date in Day View: **`↩ Hoy`** (`root_path(view: @view_mode)`) in subtle Action Blue (`#edf7fd` / `#0094e4`, `font-weight: 500`).
+      - When viewing any other week or a non-today date in Day View: **`← Hoy`** (`root_path(view: @view_mode)`) styled in the unified neutral Biteclub pill palette (`font-weight: 500`).
+  - **Connected AI Chat Stepper (`/ai_chat`)**: Upgraded the 3-step phase bar to a connected horizontal progress stepper (`1 — 2 — 3` with numbered circular badges, `✓` completion badges, and animated Lime connector lines).
   - **Integrated Day Strip (Day View)**: The 7-day Monday–Sunday chip bar sits cleanly inside the unified shell beneath a hairline divider, reducing vertical chrome on mobile (`390px`) while keeping zero horizontal overflow.
 
 ### Guest Access Boundaries

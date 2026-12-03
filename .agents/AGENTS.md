@@ -72,9 +72,10 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
   - `choose-mockup` — Present variants to the user, record winner, delete discarded HTML file.
   - `merge-spec` — Seal approved spec & mockup on the active `feat/` branch (no local merge to protected `main`).
   - `build-feature` — Run migrations and implement via TDD on the active `feat/` branch.
-  - `review-implementation` — Staff-level security, stability, i18n, and performance audit.
-  - `qa` — Playwright Chrome visual/functional verification on desktop (`1280x800`) and mobile (`390x844`).
-  - `close-feature` — **Mandatory final step**: append prose entry to `History.md`, delete `implementation.md` + `mockups/` + `_product/current.yml`, push branch, open PR, verify CI, and **pause for user review before merge**.
+  - `review-implementation` — Staff-level security, stability, migration-drift, orphan-cleanup, i18n, and performance review via independent subagent.
+  - `qa` — Playwright Chrome visual/functional gate on desktop (`1280x800`) and mobile (`390x844`) with mandatory screenshot inspection and dev DB cleanup.
+  - `close-feature` — **Mandatory final step**: append prose entry to `History.md`, delete `implementation.md` + `mockups/` + `_product/current.yml`, push branch, open PR (to `main` or parent branch in stack mode), verify CI, and **pause for user review before merge**.
+  - `orchestrate-stack` — Multi-feature stacked PR orchestration playbook (`Builder → Reviewer → Visual QA → Stacked PR → Holistic Prod Audit → 5-Layer QA → Async Merge`).
 - **`_product/<domain>/`** — `overview.md` is permanent; `implementation.md` and `mockups/` are deleted by `close-feature`. `_product/current.yml` is gitignored local lifecycle state.
 - **`History.md`** — Newest-first prose development log (`FEAT-XX` / `FIX-XX`). Read only the top entries during pre-flight to determine the next sequential ID. Written exclusively by `close-feature`.
 - **`spec/`** — `models/`, `requests/`, `services/`, `db/seeds_spec.rb`, `deploy/caddy_config_spec.rb`.
