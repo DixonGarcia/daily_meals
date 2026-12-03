@@ -1,0 +1,477 @@
+<% active_params = @active_chat_session.effective_parameters %>
+<% active_scope = active_params["days_scope"].to_s %>
+<% include_lunch_flag = ActiveModel::Type::Boolean.new.cast(active_params["include_lunch"]) %>
+<% include_dinner_flag = ActiveModel::Type::Boolean.new.cast(active_params["include_dinner"]) %>
+<% avoid_repetition_flag = ActiveModel::Type::Boolean.new.cast(active_params["avoid_repetition"]) %>
+<% discussing = @active_chat_session.discussing? %>
+<% proposed = @active_chat_session.proposed? %>
+<% shortlist_items = Array(@active_chat_session.shortlist) %>
+<% has_new_dishes = @active_chat_session.proposed_dishes.present? %>
+<% has_plan = proposed && @active_chat_session.proposed_plan.present? %>
+<% proposed_dish_names = Array(@active_chat_session.proposed_dishes).filter_map { |d| (d["name"] || d[:name]).to_s.strip.presence }.uniq %>
+<% selected_target_key = [ @current_week.key, @upcoming_week.key ].include?(@copilot_target_week.key) ? @copilot_target_week.key : PlanningWeek.default_for_planning.key %>
+<% selected_week_obj = selected_target_key == @upcoming_week.key ? @upcoming_week : @current_week %>
+<% summary_scope_label = active_scope == "full_week" ? t('ai_chat_sessions.params_summary_full_week') : t('ai_chat_sessions.params_summary_weekdays') %>
+<% summary_slots_label = if include_lunch_flag && include_dinner_flag
+                           t('ai_chat_sessions.params_summary_both')
+                         elsif include_lunch_flag
+                           t('ai_chat_sessions.params_summary_lunch')
+                         elsif include_dinner_flag
+                           t('ai_chat_sessions.params_summary_dinner')
+                         else
+                           t('ai_chat_sessions.params_summary_none')
+                         end %>
+
+<div id="ai-copilot-panel" class="card ai-copilot-card">
+  <!-- Compact Sticky Header -->
+  <div class="copilot-top-bar">
+    <div class="copilot-header-row">
+      <h3 class="section-title copilot-main-title"><%= t('meal_plans.index.ai_copilot') %></h3>
+      <div class="copilot-session-actions">
+        <a href="<%= settings_path(tab: 'diet') %>"
+           class="btn-session-diet <%= 'btn-session-diet-empty' unless @household_setting.guidelines_present? %>"
+           title="<%= @household_setting.guidelines_present? ? t('ai_chat_sessions.diet_profile_active', servings: @household_setting.servings_multiplier) : t('ai_chat_sessions.diet_profile_setup', servings: @household_setting.servings_multiplier) %>"
+           aria-label="<%= t('ai_chat_sessions.diet_profile_compact_aria', servings: @household_setting.servings_multiplier) %>">
+          <%= t('ai_chat_sessions.diet_profile_compact', servings: @household_setting.servings_multiplier) %>
+        </a>
+        <button type="button"
+                id="copilot-history-open-btn"
+                class="btn-session-history"
+                aria-haspopup="dialog"
+                aria-controls="chat-history-modal">
+          <%= t('ai_chat_sessions.history_button') %>
+        </button>
+        <%= button_to t('ai_chat_sessions.new_chat_short'),
+                      ai_chat_sessions_path,
+                      method: :post,
+                      class: "btn-session-new",
+                      form_class: "copilot-header-action-form" %>
+      </div>
+    </div>
+
+    <!-- 3-Step Conversational Phase Stepper -->
+    <% step1_state = discussing ? "is-active" : "is-done" %>
+    <% step2_state = proposed ? "is-done" : (@active_chat_session.ready_to_generate? ? "is-ready" : "") %>
+    <% step3_state = proposed ? "is-active" : "" %>
+    <% connector1_done = !discussing || @active_chat_session.ready_to_generate? %>
+    <% connector2_done = proposed %>
+    <div class="copilot-phase-bar" role="status" aria-label="<%= t('ai_chat_sessions.phase_bar_aria') %>">
+      <div class="copilot-phase-step <%= step1_state %>">
+        <span class="copilot-step-badge" aria-hidden="true"><%= step1_state == "is-done" ? "✓" : "1" %></span>
+        <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_discuss') %></span>
+      </div>
+      <span class="copilot-phase-connector <%= 'is-completed' if connector1_done %>" aria-hidden="true"></span>
+      <div class="copilot-phase-step <%= step2_state %>">
+        <span class="copilot-step-badge" aria-hidden="true"><%= step2_state == "is-done" ? "✓" : "2" %></span>
+        <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_propose') %></span>
+      </div>
+      <span class="copilot-phase-connector <%= 'is-completed' if connector2_done %>" aria-hidden="true"></span>
+      <div class="copilot-phase-step <%= step3_state %>">
+        <span class="copilot-step-badge" aria-hidden="true"><%= step3_state == "is-done" ? "✓" : "3" %></span>
+        <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_accept') %></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scrollable Chat Viewport -->
+  <div id="copilot-chat-thread" class="copilot-scroll-viewport copilot-chat-thread">
+    <% if @active_chat_session.ai_chat_messages.empty? %>
+      <div class="chat-bubble chat-bubble-assistant copilot-welcome-bubble">
+        <div class="chat-bubble-text"><%= t('ai_chat_sessions.empty_chat') %></div>
+      </div>
+    <% else %>
+      <% @active_chat_session.ai_chat_messages.each do |msg| %>
+        <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %>">
+          <div class="chat-bubble-text"><%= msg.content %></div>
+        </div>
+      <% end %>
+    <% end %>
+
+    <% if discussing %>
+      <!-- Phase 1: "Platos en la mira" Shortlist Chips -->
+      <% if shortlist_items.any? %>
+        <div class="copilot-shortlist-box">
+          <div class="copilot-shortlist-title"><%= t('ai_chat_sessions.shortlist_title') %></div>
+          <div class="copilot-shortlist-chips">
+            <% shortlist_items.each do |item| %>
+              <% item_name = (item["name"] || item[:name]).to_s %>
+              <% is_new_item = (item["dish_id"] || item[:dish_id]).blank? %>
+              <span class="shortlist-chip <%= 'shortlist-chip-new' if is_new_item %>">
+                <span class="shortlist-chip-label"><%= is_new_item ? "🆕 #{item_name}" : item_name %></span>
+                <%= button_to "×",
+                              remove_shortlist_item_ai_chat_session_path(@active_chat_session, name: item_name),
+                              method: :delete,
+                              class: "shortlist-chip-remove",
+                              form_class: "shortlist-chip-remove-form",
+                              aria: { label: t('ai_chat_sessions.shortlist_remove_aria', name: item_name) } %>
+              </span>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
+
+      <!-- Optional: Save Proposed New Dishes directly during Phase 1 -->
+      <% if has_new_dishes %>
+        <%= form_with url: apply_ai_chat_session_path(@active_chat_session), method: :post, local: true, class: "proposed-menu-preview" do %>
+          <div class="proposed-new-dishes-box">
+            <div class="proposed-new-dishes-title"><%= t('ai_chat_sessions.proposed_dishes_title') %></div>
+            <p class="proposed-new-dishes-hint"><%= t('ai_chat_sessions.proposed_dishes_hint') %></p>
+
+            <% @active_chat_session.proposed_dishes.each_with_index do |dish_entry, d_idx| %>
+              <% d_name = (dish_entry["name"] || dish_entry[:name]).to_s %>
+              <% raw_cats = Array(dish_entry["categories"] || dish_entry[:categories]).reject(&:blank?) %>
+              <% d_cats = raw_cats.presence || [ (dish_entry["category"] || dish_entry[:category]).to_s.presence || "Lunch" ] %>
+              <% d_ings = Array(dish_entry["ingredients"] || dish_entry[:ingredients]) %>
+              <div class="proposed-dish-card">
+                <div class="proposed-dish-header">
+                  <label class="proposed-dish-check-label">
+                    <input type="hidden" name="dish_overrides[<%= d_idx %>][included]" value="0">
+                    <input type="checkbox" name="dish_overrides[<%= d_idx %>][included]" value="1" checked>
+                    <strong><%= d_name %></strong>
+                  </label>
+                  <div class="category-tags-group">
+                    <% d_cats.each do |cat_name| %>
+                      <span class="proposed-dish-cat-badge">
+                        <%= t("dish_categories.#{cat_name.downcase}", default: cat_name) %>
+                      </span>
+                    <% end %>
+                  </div>
+                </div>
+                <input type="hidden" name="dish_overrides[<%= d_idx %>][name]" value="<%= d_name %>">
+                <input type="hidden" name="dish_overrides[<%= d_idx %>][category]" value="<%= d_cats.first %>">
+                <% d_cats.each do |cat_name| %>
+                  <input type="hidden" name="dish_overrides[<%= d_idx %>][categories][]" value="<%= cat_name %>">
+                <% end %>
+
+                <div class="proposed-ing-list">
+                  <% d_ings.each_with_index do |ing_entry, i_idx| %>
+                    <% i_name = (ing_entry["name"] || ing_entry[:name]).to_s %>
+                    <% i_sec = (ing_entry["supermarket_section"] || ing_entry[:supermarket_section]).to_s.presence || "Otros" %>
+                    <% i_qty = (ing_entry["suggested_quantity"] || ing_entry[:suggested_quantity]).to_s.presence || "1 unidad" %>
+                    <div class="proposed-ing-row">
+                      <label class="proposed-ing-check-label">
+                        <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][included]" value="0">
+                        <input type="checkbox" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][included]" value="1" checked>
+                        <span class="proposed-ing-name"><%= i_name %></span>
+                        <small class="proposed-ing-sec">(<%= i_sec %>)</small>
+                      </label>
+                      <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][name]" value="<%= i_name %>">
+                      <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][supermarket_section]" value="<%= i_sec %>">
+                      <input type="text"
+                             name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][suggested_quantity]"
+                             value="<%= i_qty %>"
+                             class="proposed-qty-input"
+                             aria-label="<%= t('ai_chat_sessions.ingredient_quantity_aria', name: i_name) %>">
+                    </div>
+                  <% end %>
+                </div>
+              </div>
+            <% end %>
+          </div>
+
+          <button type="submit" class="update-day-btn btn-apply-menu">
+            <%= t('ai_chat_sessions.apply_dishes_only_button') %>
+          </button>
+        <% end %>
+      <% end %>
+    <% elsif proposed %>
+      <!-- Phase 3: Editable Review Grid & Apply Form -->
+      <% if has_plan || has_new_dishes %>
+        <%= form_with url: apply_ai_chat_session_path(@active_chat_session), method: :post, local: true, class: "proposed-menu-preview" do %>
+          <div class="proposed-menu-header">
+            <span class="proposed-menu-title">
+              <%= t('ai_chat_sessions.preview_title') %>
+              <% if has_plan %>
+                · <%= t('meal_plans.index.week_label', number: @copilot_target_week.week_number, range: @copilot_target_week.formatted_range) %>
+              <% end %>
+            </span>
+            <span class="proposed-status-badge badge-ready">
+              <%= t('ai_chat_sessions.status_ready') %>
+            </span>
+          </div>
+
+          <% if has_new_dishes %>
+            <div class="proposed-new-dishes-box">
+              <div class="proposed-new-dishes-title"><%= t('ai_chat_sessions.proposed_dishes_title') %></div>
+              <p class="proposed-new-dishes-hint"><%= t('ai_chat_sessions.proposed_dishes_hint') %></p>
+
+              <% @active_chat_session.proposed_dishes.each_with_index do |dish_entry, d_idx| %>
+                <% d_name = (dish_entry["name"] || dish_entry[:name]).to_s %>
+                <% raw_cats = Array(dish_entry["categories"] || dish_entry[:categories]).reject(&:blank?) %>
+                <% d_cats = raw_cats.presence || [ (dish_entry["category"] || dish_entry[:category]).to_s.presence || "Lunch" ] %>
+                <% d_ings = Array(dish_entry["ingredients"] || dish_entry[:ingredients]) %>
+                <div class="proposed-dish-card">
+                  <div class="proposed-dish-header">
+                    <label class="proposed-dish-check-label">
+                      <input type="hidden" name="dish_overrides[<%= d_idx %>][included]" value="0">
+                      <input type="checkbox" name="dish_overrides[<%= d_idx %>][included]" value="1" checked>
+                      <strong><%= d_name %></strong>
+                    </label>
+                    <div class="category-tags-group">
+                      <% d_cats.each do |cat_name| %>
+                        <span class="proposed-dish-cat-badge">
+                          <%= t("dish_categories.#{cat_name.downcase}", default: cat_name) %>
+                        </span>
+                      <% end %>
+                    </div>
+                  </div>
+                  <input type="hidden" name="dish_overrides[<%= d_idx %>][name]" value="<%= d_name %>">
+                  <input type="hidden" name="dish_overrides[<%= d_idx %>][category]" value="<%= d_cats.first %>">
+                  <% d_cats.each do |cat_name| %>
+                    <input type="hidden" name="dish_overrides[<%= d_idx %>][categories][]" value="<%= cat_name %>">
+                  <% end %>
+
+                  <div class="proposed-ing-list">
+                    <% d_ings.each_with_index do |ing_entry, i_idx| %>
+                      <% i_name = (ing_entry["name"] || ing_entry[:name]).to_s %>
+                      <% i_sec = (ing_entry["supermarket_section"] || ing_entry[:supermarket_section]).to_s.presence || "Otros" %>
+                      <% i_qty = (ing_entry["suggested_quantity"] || ing_entry[:suggested_quantity]).to_s.presence || "1 unidad" %>
+                      <div class="proposed-ing-row">
+                        <label class="proposed-ing-check-label">
+                          <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][included]" value="0">
+                          <input type="checkbox" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][included]" value="1" checked>
+                          <span class="proposed-ing-name"><%= i_name %></span>
+                          <small class="proposed-ing-sec">(<%= i_sec %>)</small>
+                        </label>
+                        <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][name]" value="<%= i_name %>">
+                        <input type="hidden" name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][supermarket_section]" value="<%= i_sec %>">
+                        <input type="text"
+                               name="dish_overrides[<%= d_idx %>][ingredients][<%= i_idx %>][suggested_quantity]"
+                               value="<%= i_qty %>"
+                               class="proposed-qty-input"
+                               aria-label="<%= t('ai_chat_sessions.ingredient_quantity_aria', name: i_name) %>">
+                      </div>
+                    <% end %>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          <% end %>
+
+          <% if has_plan %>
+            <p class="review-grid-hint"><%= t('ai_chat_sessions.review_grid_hint') %></p>
+            <div class="proposed-days-list proposed-review-grid">
+              <% @active_chat_session.proposed_plan.each do |entry| %>
+                <% day_key = (entry["day"] || entry[:day]).to_s %>
+                <% day_label = t("days_of_week.#{day_key.downcase}", default: day_key) %>
+                <% existing_day = @copilot_target_plans_by_date[@copilot_target_week.date_for_weekday(day_key)] %>
+                <% lunch_dish = @dishes_by_id[(entry["lunch_dish_id"] || entry[:lunch_dish_id]).to_i] %>
+                <% dinner_dish = @dishes_by_id[(entry["dinner_dish_id"] || entry[:dinner_dish_id]).to_i] %>
+                <% lunch_new = (entry["lunch_new_dish_name"] || entry[:lunch_new_dish_name]).to_s.presence %>
+                <% dinner_new = (entry["dinner_new_dish_name"] || entry[:dinner_new_dish_name]).to_s.presence %>
+                <% selected_lunch = lunch_dish ? lunch_dish.id.to_s : (lunch_new ? "new:#{lunch_new}" : "") %>
+                <% selected_dinner = dinner_dish ? dinner_dish.id.to_s : (dinner_new ? "new:#{dinner_new}" : "") %>
+                <div class="proposed-day-row proposed-review-row">
+                  <strong class="proposed-day-name"><%= day_label %></strong>
+                  <div class="proposed-review-slots">
+                    <div class="proposed-review-slot">
+                      <span class="proposed-slot-icon" aria-hidden="true">☀️</span>
+                      <% if include_lunch_flag %>
+                        <select name="plan_overrides[<%= day_key %>][lunch_dish_id]"
+                                class="proposed-slot-select"
+                                aria-label="<%= t('meal_plans.index.lunch') %> <%= day_label %>">
+                          <option value=""><%= t('ai_chat_sessions.slot_select_keep') %></option>
+                          <% proposed_dish_names.each do |new_name| %>
+                            <option value="new:<%= new_name %>" <%= "selected" if selected_lunch == "new:#{new_name}" %>>
+                              🆕 <%= new_name %>
+                            </option>
+                          <% end %>
+                          <% @dishes.each do |dish| %>
+                            <option value="<%= dish.id %>" <%= "selected" if selected_lunch == dish.id.to_s %>>
+                              <%= dish.name %>
+                            </option>
+                          <% end %>
+                        </select>
+                      <% else %>
+                        <span class="slot-kept-muted"><%= existing_day&.lunch_dish&.name || t('ai_chat_sessions.slot_kept') %></span>
+                      <% end %>
+                    </div>
+
+                    <div class="proposed-review-slot">
+                      <span class="proposed-slot-icon" aria-hidden="true">🌙</span>
+                      <% if include_dinner_flag %>
+                        <select name="plan_overrides[<%= day_key %>][dinner_dish_id]"
+                                class="proposed-slot-select"
+                                aria-label="<%= t('meal_plans.index.dinner') %> <%= day_label %>">
+                          <option value=""><%= t('ai_chat_sessions.slot_select_keep') %></option>
+                          <% proposed_dish_names.each do |new_name| %>
+                            <option value="new:<%= new_name %>" <%= "selected" if selected_dinner == "new:#{new_name}" %>>
+                              🆕 <%= new_name %>
+                            </option>
+                          <% end %>
+                          <% @dishes.each do |dish| %>
+                            <option value="<%= dish.id %>" <%= "selected" if selected_dinner == dish.id.to_s %>>
+                              <%= dish.name %>
+                            </option>
+                          <% end %>
+                        </select>
+                      <% else %>
+                        <span class="slot-kept-muted"><%= existing_day&.dinner_dish&.name || t('ai_chat_sessions.slot_kept') %></span>
+                      <% end %>
+                    </div>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          <% end %>
+
+          <button type="submit" class="update-day-btn btn-apply-menu">
+            <% if has_new_dishes && !has_plan %>
+              <%= t('ai_chat_sessions.apply_dishes_only_button') %>
+            <% elsif has_new_dishes %>
+              <%= t('ai_chat_sessions.apply_with_dishes_button') %>
+            <% else %>
+              <%= t('ai_chat_sessions.apply_button') %>
+            <% end %>
+          </button>
+        <% end %>
+      <% end %>
+
+      <!-- Phase 3 Back to Discussion Action (strictly outside the apply form) -->
+      <div class="copilot-back-discussion-bar">
+        <%= button_to t('ai_chat_sessions.back_to_discussion_button'),
+                      back_to_discussion_ai_chat_session_path(@active_chat_session),
+                      method: :patch,
+                      class: "btn-back-discussion",
+                      form_class: "copilot-back-discussion-form" %>
+      </div>
+    <% end %>
+  </div>
+
+  <!-- Sticky Bottom Composer Dock -->
+  <div class="copilot-bottom-dock">
+    <% if @active_chat_session.ai_chat_messages.empty? %>
+      <div id="copilot-suggestions-strip"
+           class="copilot-suggestions-strip"
+           aria-label="<%= t('ai_chat_sessions.suggestions_aria') %>">
+        <button type="button" class="copilot-suggestion-chip quick-prompt-btn" data-prompt="<%= t('ai_chat_sessions.quick_prompt_1') %>">
+          ✨ <%= t('ai_chat_sessions.quick_prompt_1') %>
+        </button>
+        <button type="button" class="copilot-suggestion-chip quick-prompt-btn" data-prompt="<%= t('ai_chat_sessions.quick_prompt_2') %>">
+          🥗 <%= t('ai_chat_sessions.quick_prompt_2') %>
+        </button>
+        <button type="button" class="copilot-suggestion-chip quick-prompt-btn" data-prompt="<%= t('ai_chat_sessions.quick_prompt_3') %>">
+          📆 <%= t('ai_chat_sessions.quick_prompt_3') %>
+        </button>
+      </div>
+    <% end %>
+
+    <!-- Compact Parameters Disclosure + Generate Menu Row (zero nested forms) -->
+    <div class="copilot-dock-toolbar">
+      <details class="copilot-params-disclosure">
+        <summary class="copilot-params-summary">
+          <span class="copilot-params-summary-text" id="copilot-params-summary-text">
+            ⚙️ <%= t('ai_chat_sessions.params_summary_week', number: selected_week_obj.week_number) %> · <%= summary_scope_label %> · <%= summary_slots_label %>
+          </span>
+          <span class="copilot-params-summary-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="copilot-params-panel">
+          <span class="copilot-params-title"><%= t('ai_chat_sessions.params_title') %></span>
+          <div class="copilot-target-week-group">
+            <span class="copilot-target-week-label"><%= t('ai_chat_sessions.target_week_label') %></span>
+            <div class="copilot-target-week-pills" role="radiogroup" aria-label="<%= t('ai_chat_sessions.target_week_label') %>">
+              <label class="copilot-week-pill">
+                <input type="radio"
+                       name="ai_chat_message[target_week]"
+                       value="<%= @current_week.key %>"
+                       form="copilot-chat-form"
+                       data-summary-week="<%= t('ai_chat_sessions.params_summary_week', number: @current_week.week_number) %>"
+                       <%= "checked" if selected_target_key == @current_week.key %>>
+                <span class="copilot-week-pill-body">
+                  <span class="copilot-week-pill-title"><%= t('ai_chat_sessions.target_this_week') %></span>
+                  <small><%= t('ai_chat_sessions.target_week_meta', number: @current_week.week_number, range: @current_week.formatted_range) %></small>
+                </span>
+              </label>
+              <label class="copilot-week-pill">
+                <input type="radio"
+                       name="ai_chat_message[target_week]"
+                       value="<%= @upcoming_week.key %>"
+                       form="copilot-chat-form"
+                       data-summary-week="<%= t('ai_chat_sessions.params_summary_week', number: @upcoming_week.week_number) %>"
+                       <%= "checked" if selected_target_key == @upcoming_week.key %>>
+                <span class="copilot-week-pill-body">
+                  <span class="copilot-week-pill-title"><%= t('ai_chat_sessions.target_next_week') %></span>
+                  <small><%= t('ai_chat_sessions.target_week_meta', number: @upcoming_week.week_number, range: @upcoming_week.formatted_range) %></small>
+                </span>
+              </label>
+            </div>
+          </div>
+          <div class="param-chips-grid">
+            <label class="param-chip">
+              <input type="radio"
+                     name="ai_chat_message[days_scope]"
+                     value="weekdays"
+                     form="copilot-chat-form"
+                     <%= "checked" if active_scope != "full_week" %>>
+              <span><%= t('ai_chat_sessions.days_weekdays') %></span>
+            </label>
+            <label class="param-chip">
+              <input type="radio"
+                     name="ai_chat_message[days_scope]"
+                     value="full_week"
+                     form="copilot-chat-form"
+                     <%= "checked" if active_scope == "full_week" %>>
+              <span><%= t('ai_chat_sessions.days_full_week') %></span>
+            </label>
+            <label class="param-chip" id="chip-include-lunch">
+              <input type="hidden" name="ai_chat_message[include_lunch]" value="0" form="copilot-chat-form">
+              <input type="checkbox"
+                     name="ai_chat_message[include_lunch]"
+                     value="1"
+                     form="copilot-chat-form"
+                     <%= "checked" if include_lunch_flag %>>
+              <span><%= t('ai_chat_sessions.slot_lunch') %></span>
+            </label>
+            <label class="param-chip" id="chip-include-dinner">
+              <input type="hidden" name="ai_chat_message[include_dinner]" value="0" form="copilot-chat-form">
+              <input type="checkbox"
+                     name="ai_chat_message[include_dinner]"
+                     value="1"
+                     form="copilot-chat-form"
+                     <%= "checked" if include_dinner_flag %>>
+              <span><%= t('ai_chat_sessions.slot_dinner') %></span>
+            </label>
+            <label class="param-chip" id="chip-avoid-repetition">
+              <input type="hidden" name="ai_chat_message[avoid_repetition]" value="0" form="copilot-chat-form">
+              <input type="checkbox"
+                     name="ai_chat_message[avoid_repetition]"
+                     value="1"
+                     form="copilot-chat-form"
+                     <%= "checked" if avoid_repetition_flag %>>
+              <span><%= t('ai_chat_sessions.avoid_repetition') %></span>
+            </label>
+          </div>
+        </div>
+      </details>
+
+      <% if discussing %>
+        <%= button_to t('ai_chat_sessions.generate_menu_button'),
+                      generate_menu_ai_chat_session_path(@active_chat_session),
+                      method: :post,
+                      id: "copilot-generate-btn",
+                      class: "btn-generate-menu btn-generate-compact #{'btn-generate-ready' if @active_chat_session.ready_to_generate?}",
+                      form_class: "copilot-generate-form" %>
+      <% end %>
+    </div>
+
+    <!-- WhatsApp-Style Message Composer Form -->
+    <%= form_with scope: :ai_chat_message,
+                  url: ai_chat_session_ai_chat_messages_path(@active_chat_session),
+                  method: :post,
+                  local: true,
+                  id: "copilot-chat-form",
+                  class: "copilot-chat-form" do |f| %>
+      <div class="copilot-input-row">
+        <%= f.text_field :content,
+                         id: "copilot-message-input",
+                         class: "ai-text-input copilot-message-input",
+                         placeholder: proposed ? t('ai_chat_sessions.refinement_placeholder') : t('ai_chat_sessions.message_placeholder'),
+                         required: true,
+                         autocomplete: "off" %>
+        <%= f.submit t('ai_chat_sessions.send_button'),
+                     id: "copilot-send-btn",
+                     class: "btn-ai-violet copilot-send-btn" %>
+      </div>
+    <% end %>
+  </div>
+</div>

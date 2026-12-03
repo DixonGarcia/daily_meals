@@ -33,6 +33,54 @@ class GeminiClient
     required: %w[name supermarket_section suggested_quantity]
   }.freeze
 
+  NEW_DISH_ITEM_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      name: { type: "STRING" },
+      categories: {
+        type: "ARRAY",
+        description: "One or more applicable meal categories from: Breakfast, Lunch, Dinner, Snack, Other.",
+        items: { type: "STRING" }
+      },
+      category: { type: "STRING" },
+      ingredients: {
+        type: "ARRAY",
+        items: INGREDIENT_ITEM_SCHEMA
+      }
+    },
+    required: %w[name categories ingredients]
+  }.freeze
+
+  DISCUSSION_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      reply: {
+        type: "STRING",
+        description: "Short, friendly conversational reply in Spanish asking 1-2 clarifying questions or confirming shortlisted dishes."
+      },
+      new_dishes: {
+        type: "ARRAY",
+        description: "New dishes with their ingredients to be created in the catalog if they do not exist yet.",
+        items: NEW_DISH_ITEM_SCHEMA
+      },
+      shortlisted_dish_ids: {
+        type: "ARRAY",
+        description: "IDs of existing catalog dishes agreed upon or shortlisted during the conversation.",
+        items: { type: "INTEGER" }
+      },
+      shortlisted_new_dish_names: {
+        type: "ARRAY",
+        description: "Names of newly proposed dishes shortlisted during the conversation.",
+        items: { type: "STRING" }
+      },
+      ready_to_generate: {
+        type: "BOOLEAN",
+        description: "True when enough household preferences or dishes have been discussed to generate a solid weekly menu."
+      }
+    },
+    required: %w[reply new_dishes shortlisted_dish_ids ready_to_generate]
+  }.freeze
+
   RESPONSE_SCHEMA = {
     type: "OBJECT",
     properties: {
@@ -43,23 +91,7 @@ class GeminiClient
       new_dishes: {
         type: "ARRAY",
         description: "New dishes with their ingredients to be created in the catalog if they do not exist yet.",
-        items: {
-          type: "OBJECT",
-          properties: {
-            name: { type: "STRING" },
-            categories: {
-              type: "ARRAY",
-              description: "One or more applicable meal categories from: Breakfast, Lunch, Dinner, Snack, Other.",
-              items: { type: "STRING" }
-            },
-            category: { type: "STRING" },
-            ingredients: {
-              type: "ARRAY",
-              items: INGREDIENT_ITEM_SCHEMA
-            }
-          },
-          required: %w[name categories ingredients]
-        }
+        items: NEW_DISH_ITEM_SCHEMA
       },
       meal_plan: {
         type: "ARRAY",
@@ -106,6 +138,27 @@ class GeminiClient
     raw_model = (model.presence || ENV["GEMINI_MODEL"].presence || DEFAULT_MODEL).to_s
     cleaned = raw_model.sub(/\Amodels\//, "").strip
     @model = MODEL_ALIASES.fetch(cleaned, cleaned)
+  end
+
+  # Sends the conversation history and system instruction to Gemini in Phase 1 (Discussion)
+  # using DISCUSSION_SCHEMA (no meal_plan) and parses the structured JSON response.
+  #
+  # @param system_instruction [String] System prompt containing dish catalog, shortlist, and planning context.
+  # @param messages [Array<Hash>] Array of message hashes with :role ("user" or "assistant") and :content.
+  # @return [Hash] Parsed hash with :reply, :new_dishes, :shortlisted_dish_ids, :shortlisted_new_dish_names, and :ready_to_generate.
+  # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
+  # @raise [ApiError] if the HTTP request fails or returns malformed output.
+  def generate_discussion_response(system_instruction:, messages:)
+    payload_json = build_request_body(system_instruction, messages, DISCUSSION_SCHEMA).to_json
+    parsed = execute_structured_request(payload_json)
+
+    {
+      reply: parsed["reply"].to_s,
+      new_dishes: Array(parsed["new_dishes"]),
+      shortlisted_dish_ids: Array(parsed["shortlisted_dish_ids"]).map(&:to_i),
+      shortlisted_new_dish_names: Array(parsed["shortlisted_new_dish_names"]).map(&:to_s),
+      ready_to_generate: ActiveModel::Type::Boolean.new.cast(parsed["ready_to_generate"]) || false
+    }
   end
 
   # Sends the conversation history and system instruction to Gemini and parses the structured JSON response.

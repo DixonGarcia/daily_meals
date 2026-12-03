@@ -41,7 +41,7 @@ RSpec.describe "FEAT-10 Household Diet Profile, Couple Daily UX, Cleanup & PWA",
 
     it "uses HouseholdSetting.current.servings_multiplier as default on /shopping_list" do
       HouseholdSetting.current.update!(servings_multiplier: 4)
-      MealPlan.create!(day_of_week: "Monday", lunch_dish: today_dish)
+      MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: today_dish)
 
       get shopping_list_path
       expect(response).to have_http_status(:ok)
@@ -59,8 +59,8 @@ RSpec.describe "FEAT-10 Household Diet Profile, Couple Daily UX, Cleanup & PWA",
 
   describe "Read-first Day View, Tomorrow Defrost Radar & Dashboard Cleanup" do
     before do
-      MealPlan.create!(day_of_week: "Wednesday", lunch_dish: today_dish)
-      MealPlan.create!(day_of_week: "Thursday", lunch_dish: tomorrow_dish)
+      MealPlan.create!(date: Date.new(2026, 11, 18), lunch_dish: today_dish)
+      MealPlan.create!(date: Date.new(2026, 11, 19), lunch_dish: tomorrow_dish)
     end
 
     it "shows read-first card with edit toggle, tomorrow defrost strip, and omits legacy JSON & session switcher" do
@@ -102,7 +102,8 @@ RSpec.describe "FEAT-10 Household Diet Profile, Couple Daily UX, Cleanup & PWA",
 
       get pwa_service_worker_path(format: :js)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("dailymeals-v2")
+      expect(response.body).to include("dailymeals-v4")
+      expect(response.body).to include('url.pathname.startsWith("/ai_chat")')
       expect(response.body).to include("addEventListener(\"fetch\"")
     end
   end

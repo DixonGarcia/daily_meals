@@ -60,7 +60,6 @@ class ApiKeysController < ApplicationController
     if params[:return_to] == "settings"
       @active_tab = "integrations"
       @household_setting = HouseholdSetting.current
-      @histories = MealPlanHistory.order(year: :desc, week_number: :desc)
       @return_to = "settings"
       render "settings/show", status: :unprocessable_content
     else

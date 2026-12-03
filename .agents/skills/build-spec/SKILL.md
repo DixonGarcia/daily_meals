@@ -62,14 +62,20 @@ Every feature specification must live in its own directory `_product/<domain>/` 
 Before creating any spec file, synchronize with the remote and create the feature branch (since `main` is protected, spec and implementation share one feature branch and merge via a single PR at `close-feature`, pausing for user spec approval before implementation begins):
 
 ```bash
+# Standalone feature (branched from main):
 git checkout main
 git pull --ff-only origin main
 git checkout -b feat/<FEAT-XX>-<short-slug>
 # e.g.: git checkout -b feat/feat-08-guest-view
+
+# Stacked feature (branched from the previous open PR's branch):
+git checkout <parent-feat-branch>
+git checkout -b feat/<FEAT-XX>-<short-slug>
 ```
 
 > The branch name must include the feature ID and a short lowercase hyphenated slug describing the domain.
-> All spec files (`overview.md`, `implementation.md`, `mockups/`) are committed to this branch first, and implementation only begins after the user approves the spec and mockup.
+> In **Stacked PR mode** (see `orchestrate-stack`), record the parent branch in `_product/current.yml` (`branches.base: <parent-feat-branch>`) so `close-feature` targets the correct base branch.
+> All spec files (`overview.md`, `implementation.md`, `mockups/`) are committed to this branch first, and implementation only begins after the user (or delegated orchestrator) approves the spec and mockup.
 
 ---
 

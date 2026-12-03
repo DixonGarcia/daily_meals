@@ -1,11 +1,30 @@
-<div class="readonly-meal-slot<%= ' readonly-meal-slot-last' if last_slot %>">
-  <span class="meal-label"><%= label %></span>
+<% cooked_flag = local_assigns.fetch(:cooked, true) %>
+<% is_skipped = dish.present? && !cooked_flag %>
+<% plan_date = local_assigns[:plan_date] %>
+<% slot_name = local_assigns[:slot_name] %>
+<% show_toggle = local_assigns.fetch(:show_cooked_toggle, false) && authenticated? && dish.present? && plan_date.present? && slot_name.present? %>
+<div class="readonly-meal-slot<%= ' readonly-meal-slot-last' if last_slot %><%= ' meal-slot-skipped' if is_skipped %>">
+  <div class="readonly-meal-slot-header">
+    <div class="readonly-meal-slot-label-group">
+      <span class="meal-label"><%= label %></span>
+      <% if is_skipped %>
+        <span class="slot-skipped-badge"><%= t('meal_plans.index.not_cooked_badge') %></span>
+      <% end %>
+    </div>
+    <% if show_toggle %>
+      <%= button_to is_skipped ? t('meal_plans.index.mark_cooked') : t('meal_plans.index.mark_not_cooked'),
+                    toggle_slot_cooked_meal_plans_path(date: plan_date.iso8601, slot: slot_name, view: "day"),
+                    method: :patch,
+                    form_class: "slot-cooked-toggle-form",
+                    class: "slot-cooked-toggle-btn #{is_skipped ? 'is-restore' : 'is-skip'}" %>
+    <% end %>
+  </div>
   <% if dish.present? %>
     <a href="<%= dish_path(dish, from: 'calendar') %>" class="readonly-dish-link"><%= dish.name %></a>
     <% if detailed && dish.dish_ingredients.any? %>
       <div class="day-dish-ingredients">
         <% dish.dish_ingredients.each do |di| %>
-          <span class="day-ing-pill"><%= di.ingredient.name %> · <strong><%= di.suggested_quantity %></strong></span>
+          <span class="day-ing-pill"><%= di.ingredient.name %> · <span class="day-ing-qty"><%= di.suggested_quantity %></span></span>
         <% end %>
       </div>
     <% end %>

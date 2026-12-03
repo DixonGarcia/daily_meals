@@ -9,7 +9,7 @@ The API Integration feature enables secure programmatic access to the DailyMeals
 *   **Revocation (Revocación)**: The process of deactivating or deleting an API key, immediately blocking any subsequent requests authenticated with it.
 
 ## 3. Core Business Rules
-*   **Authentication**: Every API endpoint requires a valid API key passed via the `X-Api-Key` HTTP header.
+*   **Authentication**: Every API endpoint requires a valid API key passed via the `Authorization: Bearer <token>` HTTP header.
 *   **Plain Text Visibility**: The raw API key token is shown to the user **exactly once** upon creation. It is never displayed again. In the list, only a masked version (e.g., `dmeal_live_...a8b3`) is shown.
 *   **Security Standards**: Keys are matched using constant-time comparison against the stored SHA256 digest to prevent timing attacks.
 *   **Atomicity**: Bulk imports (dishes or weekly plans) triggered via the API must be executed inside an database transaction. If any validation fails (e.g., a dish name is blank or a dish ID in a meal plan does not exist), the entire transaction rolls back and returns a `422 Unprocessable Content` response.
