@@ -410,4 +410,94 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       expect(response).to redirect_to(new_session_path)
     end
   end
+
+  describe "FEAT-19 Pantry mode isolation, voice/text turns, and apply/discard" do
+    let!(:chicken) do
+      Ingredient.create!(
+        name: "Pechuga de pollo",
+        supermarket_section: "Carnicería",
+        pantry_staple: false,
+        stock_status: "out_of_stock"
+      )
+    end
+    let!(:plantain) do
+      Ingredient.create!(
+        name: "Plátano maduro",
+        supermarket_section: "Verdulería",
+        pantry_staple: false,
+        stock_status: "in_stock",
+        stock_quantity: "4 unidades",
+        stock_updated_at: 8.days.ago
+      )
+    end
+
+    it "isolates menu history from pantry sessions and switches cleanly to pantry workspace" do
+      menu_session = AiChatSession.create!(title: "Menú W49", mode: "menu")
+      AiChatSession.create!(title: "Despensa Privada", mode: "pantry")
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css("#chat-history-modal").text).to include(menu_session.title)
+      expect(doc.at_css("#chat-history-modal").text).not_to include("Despensa Privada")
+      expect(response.body).to include(I18n.t("ai_chat_sessions.prioritize_pantry_label"))
+
+      get ai_chat_path(mode: "pantry")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.subtab_chat"))
+      expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.subtab_inventory"))
+      expect(response.body).not_to include("copilot-phase-bar")
+
+      get ai_chat_path(mode: "pantry", tab: "inventory")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Plátano maduro")
+      expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.stale_badge", days: 8))
+    end
+
+    it "shows persistent pending banner, applies selected changes, and discards pending changes" do
+      pantry_session = AiChatSession.create!(
+        title: "Despensa",
+        mode: "pantry",
+        pending_pantry_changes: [
+          {
+            "change_id" => "chg-0",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "previous_status" => "out_of_stock",
+            "is_new" => false
+          }
+        ]
+      )
+
+      get ai_chat_path(mode: "pantry", tab: "inventory")
+      expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.pending_banner"))
+
+      post apply_pantry_ai_chat_session_path(pantry_session), params: { change_ids: [ "chg-0" ] }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry", tab: "chat"))
+      expect(chicken.reload.stock_status).to eq("in_stock")
+      expect(chicken.stock_quantity).to eq("1 kg")
+      expect(pantry_session.reload.pending_pantry_changes).to eq([])
+
+      pantry_session.update!(pending_pantry_changes: [ { "change_id" => "chg-0", "name" => "Pollo", "stock_status" => "low" } ])
+      delete discard_pantry_ai_chat_session_path(pantry_session)
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry"))
+      expect(pantry_session.reload.pending_pantry_changes).to eq([])
+    end
+
+    it "rejects oversized or invalid audio uploads in pantry mode with 422 without calling Gemini" do
+      pantry_session = AiChatSession.create!(title: "Despensa", mode: "pantry")
+      expect(GeminiClient).not_to receive(:new)
+
+      bad_file = Rack::Test::UploadedFile.new(StringIO.new("not-audio"), "application/pdf", false, original_filename: "doc.pdf")
+      post ai_chat_session_ai_chat_messages_path(pantry_session),
+           params: { audio: bad_file },
+           headers: { "ACCEPT" => "application/json" }
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
 end

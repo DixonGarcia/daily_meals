@@ -1,18 +1,35 @@
 <% content_for :main_class, "main-content-chat" %>
 
 <div class="ai-chat-page">
-  <%= render "ai_chat_sessions/workspace" %>
+  <% if @mode == "pantry" %>
+    <%= render "ai_chat_sessions/pantry_workspace" %>
+  <% else %>
+    <%= render "ai_chat_sessions/workspace" %>
+  <% end %>
 </div>
 
-<%= render "ai_chat_sessions/history_modal" %>
+<% if @mode == "menu" %>
+  <%= render "ai_chat_sessions/history_modal" %>
+<% end %>
 
 <script>
   (function() {
+    // Offline notice banner (both Menu and Pantry modes)
+    const offlineBanner = document.getElementById("copilot-offline-banner");
+    function syncOnlineState() {
+      if (!offlineBanner) return;
+      offlineBanner.hidden = navigator.onLine !== false;
+    }
+    syncOnlineState();
+    window.addEventListener("online", syncOnlineState);
+    window.addEventListener("offline", syncOnlineState);
+
     const chatThread = document.getElementById("copilot-chat-thread");
     if (chatThread) {
       chatThread.scrollTop = chatThread.scrollHeight;
     }
 
+    // Menu Workspace JS
     const messageInput = document.getElementById("copilot-message-input");
     const chatForm = document.getElementById("copilot-chat-form");
     const sendBtn = document.getElementById("copilot-send-btn");
@@ -120,5 +137,223 @@
         }
       });
     }
+
+    // Pantry Workspace JS (Voice Recording + 1-Tap Inventory Updates)
+    const pantryPanel = document.getElementById("pantry-copilot-panel");
+    if (!pantryPanel) return;
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+    const pantryForm = document.getElementById("pantry-chat-form");
+    const pantrySendBtn = document.getElementById("pantry-send-btn");
+    if (pantryForm && pantrySendBtn) {
+      pantryForm.addEventListener("submit", function() {
+        pantrySendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
+      });
+    }
+
+    // Native MediaRecorder Voice Input (<= 60s, <= 2 MB, graceful degradation)
+    const micBtn = document.getElementById("pantry-mic-btn");
+    const voiceStatus = document.getElementById("pantry-voice-status");
+    const voiceStatusText = document.getElementById("pantry-voice-status-text");
+    const voiceTimer = document.getElementById("pantry-voice-timer");
+    const voiceError = document.getElementById("pantry-voice-error");
+
+    if (micBtn) {
+      const supportsAudio = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+      if (!supportsAudio) {
+        micBtn.hidden = true;
+      } else {
+        const MAX_SECONDS = 60;
+        const MAX_BYTES = 2 * 1024 * 1024;
+        const VOICE_I18N = {
+          startAria: "<%= j t('ai_chat_sessions.pantry.mic_start_aria') %>",
+          stopAria: "<%= j t('ai_chat_sessions.pantry.mic_stop_aria') %>",
+          recording: "<%= j t('ai_chat_sessions.pantry.mic_recording') %>",
+          processing: "<%= j t('ai_chat_sessions.pantry.mic_processing') %>",
+          permissionDenied: "<%= j t('ai_chat_sessions.pantry.mic_permission_denied') %>",
+          tooLarge: "<%= j t('ai_chat_sessions.pantry.mic_too_large') %>",
+          genericError: "<%= j t('ai_chat_sessions.pantry.mic_error') %>"
+        };
+
+        let recorder = null;
+        let activeStream = null;
+        let chunks = [];
+        let elapsedSeconds = 0;
+        let timerId = null;
+
+        function showVoiceError(msg) {
+          if (!voiceError) return;
+          voiceError.textContent = msg;
+          voiceError.hidden = false;
+        }
+
+        function clearVoiceError() {
+          if (!voiceError) return;
+          voiceError.hidden = true;
+          voiceError.textContent = "";
+        }
+
+        function formatTimer(sec) {
+          const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+          const ss = String(sec % 60).padStart(2, "0");
+          return mm + ":" + ss + " / 01:00";
+        }
+
+        function pickMimeType() {
+          if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) return "audio/webm;codecs=opus";
+          if (MediaRecorder.isTypeSupported("audio/webm")) return "audio/webm";
+          if (MediaRecorder.isTypeSupported("audio/mp4")) return "audio/mp4";
+          return "";
+        }
+
+        function stopStream() {
+          if (activeStream) {
+            activeStream.getTracks().forEach(function(track) { track.stop(); });
+            activeStream = null;
+          }
+          clearInterval(timerId);
+          timerId = null;
+        }
+
+        function uploadAudioBlob(blob, mimeType) {
+          if (blob.size > MAX_BYTES) {
+            if (voiceStatus) voiceStatus.hidden = true;
+            showVoiceError(VOICE_I18N.tooLarge);
+            return;
+          }
+
+          if (voiceStatus && voiceStatusText) {
+            voiceStatus.hidden = false;
+            voiceStatusText.textContent = VOICE_I18N.processing;
+          }
+          micBtn.disabled = true;
+
+          const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+          const formData = new FormData();
+          formData.append("audio", blob, "pantry-note." + ext);
+
+          fetch(pantryPanel.dataset.messagesUrl, {
+            method: "POST",
+            headers: {
+              "X-CSRF-Token": csrfToken,
+              "Accept": "application/json"
+            },
+            body: formData
+          })
+            .then(function(res) {
+              return res.json().then(function(data) { return { ok: res.ok, data: data }; });
+            })
+            .then(function(result) {
+              if (result.ok && result.data && result.data.redirect_url) {
+                window.location.href = result.data.redirect_url;
+              } else {
+                micBtn.disabled = false;
+                if (voiceStatus) voiceStatus.hidden = true;
+                showVoiceError((result.data && result.data.error) || VOICE_I18N.genericError);
+              }
+            })
+            .catch(function() {
+              micBtn.disabled = false;
+              if (voiceStatus) voiceStatus.hidden = true;
+              showVoiceError(VOICE_I18N.genericError);
+            });
+        }
+
+        micBtn.addEventListener("click", function() {
+          clearVoiceError();
+
+          if (recorder && recorder.state === "recording") {
+            recorder.stop();
+            return;
+          }
+
+          navigator.mediaDevices.getUserMedia({ audio: true })
+            .then(function(stream) {
+              activeStream = stream;
+              chunks = [];
+              elapsedSeconds = 0;
+              const mimeType = pickMimeType();
+              recorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+
+              recorder.ondataavailable = function(ev) {
+                if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+              };
+
+              recorder.onstop = function() {
+                stopStream();
+                micBtn.classList.remove("is-recording");
+                micBtn.setAttribute("aria-label", VOICE_I18N.startAria);
+                micBtn.textContent = "🎤";
+                const finalMime = recorder.mimeType || mimeType || "audio/webm";
+                const blob = new Blob(chunks, { type: finalMime });
+                uploadAudioBlob(blob, finalMime);
+              };
+
+              recorder.start();
+              micBtn.classList.add("is-recording");
+              micBtn.setAttribute("aria-label", VOICE_I18N.stopAria);
+              micBtn.textContent = "⏹";
+              if (voiceStatus && voiceStatusText && voiceTimer) {
+                voiceStatusText.textContent = VOICE_I18N.recording;
+                voiceTimer.textContent = formatTimer(0);
+                voiceStatus.hidden = false;
+              }
+
+              timerId = setInterval(function() {
+                elapsedSeconds += 1;
+                if (voiceTimer) voiceTimer.textContent = formatTimer(elapsedSeconds);
+                if (elapsedSeconds >= MAX_SECONDS && recorder && recorder.state === "recording") {
+                  recorder.stop();
+                }
+              }, 1000);
+            })
+            .catch(function() {
+              showVoiceError(VOICE_I18N.permissionDenied);
+            });
+        });
+      }
+    }
+
+    // 1-Tap Inventory Status Buttons
+    pantryPanel.querySelectorAll(".pantry-inventory-row").forEach(function(row) {
+      const updateUrl = row.dataset.updateUrl;
+      row.querySelectorAll(".pantry-toggle-btn").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          const targetStatus = btn.dataset.stockStatus;
+          row.classList.add("is-saving");
+
+          fetch(updateUrl, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+              "X-CSRF-Token": csrfToken
+            },
+            body: JSON.stringify({ ingredient: { stock_status: targetStatus } })
+          })
+            .then(function(res) {
+              if (!res.ok) throw new Error("Failed");
+              return res.json();
+            })
+            .then(function(data) {
+              row.classList.remove("is-saving");
+              if (data.stock_status === "out_of_stock") {
+                window.location.reload();
+                return;
+              }
+              row.querySelectorAll(".pantry-toggle-btn").forEach(function(other) {
+                other.classList.toggle("is-selected", other.dataset.stockStatus === data.stock_status);
+              });
+              const staleBadge = row.querySelector(".pantry-stale-badge");
+              if (staleBadge && !data.stale_perishable) {
+                staleBadge.remove();
+              }
+            })
+            .catch(function() {
+              row.classList.remove("is-saving");
+            });
+        });
+      });
+    });
   })();
 </script>

@@ -1,0 +1,178 @@
+require "rails_helper"
+
+RSpec.describe PantryCopilotService do
+  include ActiveSupport::Testing::TimeHelpers
+
+  let!(:chicken) do
+    Ingredient.create!(
+      name: "Pechuga de pollo",
+      supermarket_section: "Carnicería",
+      pantry_staple: false,
+      stock_status: "out_of_stock"
+    )
+  end
+  let!(:oil) do
+    Ingredient.create!(
+      name: "Aceite vegetal",
+      supermarket_section: "Despensa",
+      pantry_staple: true,
+      stock_status: "in_stock",
+      stock_updated_at: 3.days.ago
+    )
+  end
+  let!(:pantry_session) { AiChatSession.create!(title: "Despensa", mode: "pantry") }
+
+  describe "#converse!" do
+    it "persists pending_pantry_changes without mutating ingredients on text input" do
+      fake_client = instance_double(GeminiClient)
+      expect(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Propongo marcar pechuga de pollo como disponible (1 kg) y aceite vegetal como agotado.",
+        transcript: nil,
+        changes: [
+          {
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg"
+          },
+          {
+            "ingredient_id" => oil.id,
+            "name" => "Aceite vegetal",
+            "supermarket_section" => "Despensa",
+            "pantry_staple" => true,
+            "stock_status" => "out_of_stock",
+            "stock_quantity" => "1 botella"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      service.converse!(session: pantry_session, user_message: "Compré 1 kg de pollo y se acabó el aceite")
+
+      pantry_session.reload
+      expect(pantry_session.ai_chat_messages.pluck(:role, :content)).to eq([
+        [ "user", "Compré 1 kg de pollo y se acabó el aceite" ],
+        [ "assistant", "Propongo marcar pechuga de pollo como disponible (1 kg) y aceite vegetal como agotado." ]
+      ])
+      expect(pantry_session.pending_pantry_changes.size).to eq(2)
+      # Strips stock_quantity for pantry_staple / out_of_stock
+      oil_change = pantry_session.pending_pantry_changes.find { |c| c["ingredient_id"] == oil.id }
+      expect(oil_change["stock_quantity"]).to be_nil
+      # Ingredients NOT mutated before confirmation
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+      expect(oil.reload.stock_status).to eq("in_stock")
+    end
+
+    it "handles valid audio upload, prefixes transcript with mic emoji, and discards audio bytes" do
+      fake_client = instance_double(GeminiClient)
+      expect(fake_client).to receive(:generate_pantry_update).with(
+        hash_including(audio_bytes: "webm-audio-data", audio_mime_type: "audio/webm")
+      ).and_return({
+        reply: "Listo, propongo agregar 4 plátanos maduros.",
+        transcript: "Compramos cuatro plátanos maduros",
+        changes: [
+          {
+            "ingredient_id" => nil,
+            "name" => "Plátano maduro",
+            "supermarket_section" => "Verdulería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "4 unidades"
+          }
+        ]
+      })
+
+      audio = double("UploadedFile", size: 15, content_type: "audio/webm;codecs=opus", read: "webm-audio-data")
+      allow(audio).to receive(:rewind)
+
+      service = described_class.new(gemini_client: fake_client)
+      service.converse!(session: pantry_session, audio_upload: audio)
+
+      pantry_session.reload
+      expect(pantry_session.ai_chat_messages.first.content).to eq("🎤 Compramos cuatro plátanos maduros")
+      expect(pantry_session.pending_pantry_changes.first["is_new"]).to be(true)
+    end
+
+    it "rejects oversized (> 2 MB) or unsupported MIME audio without calling Gemini" do
+      fake_client = instance_double(GeminiClient)
+      expect(fake_client).not_to receive(:generate_pantry_update)
+
+      oversized = double("OversizedAudio", size: 3.megabytes, content_type: "audio/webm")
+      bad_mime = double("BadMime", size: 1024, content_type: "application/pdf")
+
+      service = described_class.new(gemini_client: fake_client)
+      expect {
+        service.converse!(session: pantry_session, audio_upload: oversized)
+      }.to raise_error(PantryCopilotService::InvalidAudioError)
+
+      expect {
+        service.converse!(session: pantry_session, audio_upload: bad_mime)
+      }.to raise_error(PantryCopilotService::InvalidAudioError)
+    end
+  end
+
+  describe "#apply_pending_changes!" do
+    before do
+      pantry_session.update!(
+        pending_pantry_changes: [
+          {
+            "change_id" => "chg-0",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "previous_status" => "out_of_stock",
+            "is_new" => false
+          },
+          {
+            "change_id" => "chg-1",
+            "ingredient_id" => nil,
+            "name" => "Plátano maduro",
+            "supermarket_section" => "Verdulería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "4 unidades",
+            "previous_status" => "out_of_stock",
+            "is_new" => true
+          }
+        ]
+      )
+    end
+
+    it "atomically applies only selected changes, creates new ingredients, and clears pending_pantry_changes" do
+      travel_to Time.zone.local(2026, 12, 4, 14, 0, 0) do
+        count = described_class.new.apply_pending_changes!(
+          session: pantry_session,
+          selected_change_ids: [ "chg-1" ]
+        )
+
+        expect(count).to eq(1)
+        expect(chicken.reload.stock_status).to eq("out_of_stock")
+        plantain = Ingredient.find_by!(name: "Plátano maduro")
+        expect(plantain.stock_status).to eq("in_stock")
+        expect(plantain.stock_quantity).to eq("4 unidades")
+        expect(plantain.stock_updated_at).to eq(Time.current)
+        expect(pantry_session.reload.pending_pantry_changes).to eq([])
+      end
+    end
+  end
+
+  describe "#discard_pending_changes!" do
+    it "clears pending_pantry_changes without touching ingredients" do
+      pantry_session.update!(
+        pending_pantry_changes: [
+          { "change_id" => "chg-0", "ingredient_id" => chicken.id, "name" => "Pechuga de pollo", "stock_status" => "in_stock" }
+        ]
+      )
+
+      described_class.new.discard_pending_changes!(session: pantry_session)
+
+      expect(pantry_session.reload.pending_pantry_changes).to eq([])
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+    end
+  end
+end

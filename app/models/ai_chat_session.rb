@@ -1,13 +1,16 @@
-# Represents a persisted conversational planning session with the Gemini AI Copilot.
+# Represents a persisted conversational session with the Gemini AI Copilot,
+# strictly isolated into either "menu" (weekly meal planning) or "pantry" (inventory updates) mode.
 class AiChatSession < ApplicationRecord
   STATUSES = %w[active applied].freeze
   PHASES = %w[discussing proposed].freeze
+  MODES = %w[menu pantry].freeze
 
   DEFAULT_PARAMETERS = {
     "days_scope" => "weekdays",
     "include_lunch" => true,
     "include_dinner" => true,
-    "avoid_repetition" => true
+    "avoid_repetition" => true,
+    "prioritize_pantry" => false
   }.freeze
 
   has_many :ai_chat_messages, -> { order(:created_at, :id) }, dependent: :destroy
@@ -15,6 +18,10 @@ class AiChatSession < ApplicationRecord
   validates :title, presence: true
   validates :status, presence: true, inclusion: { in: STATUSES }
   validates :phase, presence: true, inclusion: { in: PHASES }
+  validates :mode, presence: true, inclusion: { in: MODES }
+
+  scope :menu_mode, -> { where(mode: "menu") }
+  scope :pantry_mode, -> { where(mode: "pantry") }
 
   # Checks whether the session is currently active (not yet applied to the calendar).
   #
@@ -42,6 +49,27 @@ class AiChatSession < ApplicationRecord
   # @return [Boolean]
   def proposed?
     phase == "proposed"
+  end
+
+  # Checks whether this session belongs to the weekly menu planning workspace.
+  #
+  # @return [Boolean]
+  def menu_mode?
+    mode == "menu"
+  end
+
+  # Checks whether this session belongs to the pantry & fridge inventory workspace.
+  #
+  # @return [Boolean]
+  def pantry_mode?
+    mode == "pantry"
+  end
+
+  # Checks whether this pantry session has unconfirmed inventory change proposals.
+  #
+  # @return [Boolean]
+  def pending_pantry_changes?
+    Array(pending_pantry_changes).any?
   end
 
   # Returns the merged planning parameters with defaults guaranteed.

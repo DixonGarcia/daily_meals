@@ -163,5 +163,25 @@ RSpec.describe ShoppingListGenerator do
       expect(grouped[:pantry_count]).to eq(1)
       expect(grouped[:total_count]).to eq(4)
     end
+
+    it 'annotates items with stock info and partitions in_stock pantry staples into :pantry_in_stock' do
+      chicken.update!(stock_status: 'in_stock', stock_quantity: '1 kg', stock_updated_at: 1.day.ago)
+      olive_oil.update!(stock_status: 'in_stock', stock_updated_at: 2.days.ago)
+      salt = Ingredient.create!(name: 'Sal', supermarket_section: 'Despensa', pantry_staple: true, stock_status: 'low')
+      DishIngredient.create!(dish: meal_prep_dish, ingredient: salt, suggested_quantity: '5g')
+
+      grouped = described_class.new(servings: 2).generate_grouped
+
+      chicken_item = grouped[:fresh]['Carnicería'].find { |i| i[:ingredient] == chicken }
+      expect(chicken_item[:stock_status]).to eq('in_stock')
+      expect(chicken_item[:stock_quantity]).to eq('1 kg')
+      expect(chicken_item[:stale_perishable]).to be(false)
+
+      expect(grouped[:pantry]['Despensa'].map { |i| i[:ingredient] }).to eq([ salt ])
+      expect(grouped[:pantry_in_stock]['Despensa'].map { |i| i[:ingredient] }).to eq([ olive_oil ])
+      expect(grouped[:pantry_count]).to eq(1)
+      expect(grouped[:pantry_in_stock_count]).to eq(1)
+      expect(grouped[:total_count]).to eq(4)
+    end
   end
 end

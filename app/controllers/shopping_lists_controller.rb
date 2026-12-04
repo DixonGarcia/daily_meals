@@ -23,9 +23,12 @@ class ShoppingListsController < ApplicationController
     @grouped_list = ShoppingListGenerator.new(servings: @servings, meal_plans: current_plans).generate_grouped
     @fresh_sections = @grouped_list[:fresh]
     @pantry_sections = @grouped_list[:pantry]
+    @pantry_in_stock_sections = @grouped_list[:pantry_in_stock]
     @fresh_count = @grouped_list[:fresh_count]
     @pantry_count = @grouped_list[:pantry_count]
+    @pantry_in_stock_count = @grouped_list[:pantry_in_stock_count]
     @total_count = @grouped_list[:total_count]
+    @is_future_week = @week.start_date > @current_week.start_date
     @week_key = @week.key
   end
 

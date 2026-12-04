@@ -3,6 +3,7 @@
 <% include_lunch_flag = ActiveModel::Type::Boolean.new.cast(active_params["include_lunch"]) %>
 <% include_dinner_flag = ActiveModel::Type::Boolean.new.cast(active_params["include_dinner"]) %>
 <% avoid_repetition_flag = ActiveModel::Type::Boolean.new.cast(active_params["avoid_repetition"]) %>
+<% prioritize_pantry_flag = ActiveModel::Type::Boolean.new.cast(active_params["prioritize_pantry"]) %>
 <% discussing = @active_chat_session.discussing? %>
 <% proposed = @active_chat_session.proposed? %>
 <% shortlist_items = Array(@active_chat_session.shortlist) %>
@@ -26,7 +27,14 @@
   <!-- Compact Sticky Header -->
   <div class="copilot-top-bar">
     <div class="copilot-header-row">
-      <h3 class="section-title copilot-main-title"><%= t('meal_plans.index.ai_copilot') %></h3>
+      <nav class="copilot-mode-switcher" aria-label="<%= t('ai_chat_sessions.mode_switcher_aria') %>">
+        <a href="<%= ai_chat_path(mode: 'menu') %>" class="copilot-mode-pill is-active" aria-current="page">
+          <%= t('ai_chat_sessions.mode_menu') %>
+        </a>
+        <a href="<%= ai_chat_path(mode: 'pantry') %>" class="copilot-mode-pill">
+          <%= t('ai_chat_sessions.mode_pantry') %>
+        </a>
+      </nav>
       <div class="copilot-session-actions">
         <a href="<%= settings_path(tab: 'diet') %>"
            class="btn-session-diet <%= 'btn-session-diet-empty' unless @household_setting.guidelines_present? %>"
@@ -70,6 +78,10 @@
         <span class="copilot-step-badge" aria-hidden="true"><%= step3_state == "is-done" ? "✓" : "3" %></span>
         <span class="copilot-step-label"><%= t('ai_chat_sessions.phase_step_accept') %></span>
       </div>
+    </div>
+
+    <div id="copilot-offline-banner" class="copilot-offline-banner" role="alert" hidden>
+      <%= t('ai_chat_sessions.offline_notice') %>
     </div>
   </div>
 
@@ -439,6 +451,15 @@
                      form="copilot-chat-form"
                      <%= "checked" if avoid_repetition_flag %>>
               <span><%= t('ai_chat_sessions.avoid_repetition') %></span>
+            </label>
+            <label class="param-chip" id="chip-prioritize-pantry">
+              <input type="hidden" name="ai_chat_message[prioritize_pantry]" value="0" form="copilot-chat-form">
+              <input type="checkbox"
+                     name="ai_chat_message[prioritize_pantry]"
+                     value="1"
+                     form="copilot-chat-form"
+                     <%= "checked" if prioritize_pantry_flag %>>
+              <span><%= t('ai_chat_sessions.prioritize_pantry_label') %></span>
             </label>
           </div>
         </div>

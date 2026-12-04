@@ -215,4 +215,80 @@ RSpec.describe GeminiClient do
       expect(result[:ingredients].first["name"]).to eq("Pechuga de pollo")
     end
   end
+
+  describe "dual-model routing and #generate_pantry_update" do
+    it "routes :menu profile to DEFAULT_MENU_MODEL and :lite profile to DEFAULT_PANTRY_MODEL" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("GEMINI_MODEL").and_return(nil)
+      allow(ENV).to receive(:[]).with("GEMINI_PANTRY_MODEL").and_return(nil)
+
+      menu_client = described_class.new(api_key: "key", profile: :menu)
+      lite_client = described_class.new(api_key: "key", profile: :lite)
+
+      expect(menu_client.model).to eq(described_class::DEFAULT_MENU_MODEL)
+      expect(lite_client.model).to eq(described_class::DEFAULT_PANTRY_MODEL)
+    end
+
+    it "sends PANTRY_UPDATE_SCHEMA with inlineData audio part and parses transcript and changes" do
+      fake_body = {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: {
+                    reply: "Entendido, anoté 1 kg de pechuga de pollo y que se acabó el aceite.",
+                    transcript: "Compramos un kilo de pechuga de pollo y se acabó el aceite",
+                    changes: [
+                      {
+                        ingredient_id: 7,
+                        name: "Pechuga de pollo",
+                        supermarket_section: "Carnicería",
+                        pantry_staple: false,
+                        stock_status: "in_stock",
+                        stock_quantity: "1 kg"
+                      }
+                    ]
+                  }.to_json
+                }
+              ]
+            }
+          }
+        ]
+      }.to_json
+
+      fake_response = instance_double(Net::HTTPOK, body: fake_body, code: "200")
+      allow(fake_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
+
+      captured_request = nil
+      http_double = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http_double)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request) do |req|
+        captured_request = req
+        fake_response
+      end
+
+      client = described_class.new(api_key: "test-gemini-key", profile: :lite)
+      result = client.generate_pantry_update(
+        system_instruction: "Pantry prompt",
+        messages: [],
+        audio_bytes: "fake-webm-bytes",
+        audio_mime_type: "audio/webm"
+      )
+
+      sent_body = JSON.parse(captured_request.body)
+      expect(captured_request.path).to include(described_class::DEFAULT_PANTRY_MODEL)
+      parts = sent_body.dig("contents", -1, "parts")
+      inline_part = parts.find { |p| p.key?("inlineData") }
+      expect(inline_part.dig("inlineData", "mimeType")).to eq("audio/webm")
+      expect(inline_part.dig("inlineData", "data")).to eq(Base64.strict_encode64("fake-webm-bytes"))
+
+      expect(result[:transcript]).to include("pechuga de pollo")
+      expect(result[:changes].size).to eq(1)
+      expect(result[:changes].first["stock_status"]).to eq("in_stock")
+    end
+  end
 end
