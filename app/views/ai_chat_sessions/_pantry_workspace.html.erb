@@ -20,7 +20,8 @@
                       ai_chat_sessions_path(mode: 'pantry'),
                       method: :post,
                       class: "btn-session-new",
-                      form_class: "copilot-header-action-form" %>
+                      form_class: "copilot-header-action-form",
+                      data: (has_pending ? { confirm: t('ai_chat_sessions.pantry.new_chat_confirm') } : {}) %>
       </div>
     </div>
 
@@ -184,7 +185,11 @@
                         method: :post,
                         class: "btn-pantry-clear-stale",
                         form_class: "pantry-clear-stale-form",
-                        data: { confirm: t('ai_chat_sessions.pantry.clear_stale_confirm', count: @stale_perishables_count) } %>
+                        data: {
+                          confirm: t('ai_chat_sessions.pantry.clear_stale_confirm', count: @stale_perishables_count),
+                          stale_count: @stale_perishables_count,
+                          label_template: t('ai_chat_sessions.pantry.clear_stale_button', count: "__COUNT__")
+                        } %>
         </div>
       <% end %>
 

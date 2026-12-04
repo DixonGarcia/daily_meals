@@ -310,8 +310,11 @@ es:
         other: "Se actualizaron %{count} ingredientes en tu despensa."
       discarded_notice: "Cambios pendientes descartados."
       none_selected_alert: "Selecciona al menos un ingrediente para confirmar."
+      new_chat_confirm: "Tienes cambios de despensa pendientes por confirmar. ¿Seguro que quieres iniciar un nuevo chat?"
+      inventory_update_error: "No se pudo actualizar el estado. Verifica tu conexión e intenta de nuevo."
     controller:
       created: "Nueva conversación de planificación iniciada."
+      pantry_created: "Nueva conversación de despensa iniciada."
       switched: "Conversación cargada."
       menu_generated: "¡Propuesta de menú generada! Revísala o ajústala antes de cargar."
       applied: "¡Menú cargado en tu calendario semanal!"

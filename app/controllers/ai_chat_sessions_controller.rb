@@ -38,7 +38,7 @@ class AiChatSessionsController < ApplicationController
         mode: "pantry"
       )
       session[:active_pantry_chat_session_id] = chat_session.id
-      redirect_to ai_chat_path(mode: "pantry"), notice: t("ai_chat_sessions.controller.created")
+      redirect_to ai_chat_path(mode: "pantry"), notice: t("ai_chat_sessions.controller.pantry_created")
     else
       title = "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m %H:%M')})"
       chat_session = AiChatSession.create!(

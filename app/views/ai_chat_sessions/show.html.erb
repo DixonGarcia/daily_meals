@@ -177,6 +177,7 @@
 
         let recorder = null;
         let activeStream = null;
+        let isStarting = false;
         let chunks = [];
         let elapsedSeconds = 0;
         let timerId = null;
@@ -267,13 +268,20 @@
         micBtn.addEventListener("click", function() {
           clearVoiceError();
 
+          if (isStarting) return;
+
           if (recorder && recorder.state === "recording") {
             recorder.stop();
             return;
           }
 
+          isStarting = true;
+          micBtn.disabled = true;
+
           navigator.mediaDevices.getUserMedia({ audio: true })
             .then(function(stream) {
+              isStarting = false;
+              micBtn.disabled = false;
               activeStream = stream;
               chunks = [];
               elapsedSeconds = 0;
@@ -313,6 +321,8 @@
               }, 1000);
             })
             .catch(function() {
+              isStarting = false;
+              micBtn.disabled = false;
               showVoiceError(VOICE_I18N.permissionDenied);
             });
         });
@@ -355,10 +365,21 @@
               const staleBadge = row.querySelector(".pantry-stale-badge");
               if (staleBadge && !data.stale_perishable) {
                 staleBadge.remove();
+                const clearBtn = pantryPanel.querySelector(".btn-pantry-clear-stale");
+                if (clearBtn) {
+                  const nextCount = Math.max(0, Number(clearBtn.dataset.staleCount || 0) - 1);
+                  clearBtn.dataset.staleCount = String(nextCount);
+                  if (nextCount === 0) {
+                    const staleBar = clearBtn.closest(".pantry-stale-bar");
+                    if (staleBar) staleBar.hidden = true;
+                  } else if (clearBtn.dataset.labelTemplate) {
+                    clearBtn.textContent = clearBtn.dataset.labelTemplate.replace("__COUNT__", String(nextCount));
+                  }
+                }
               }
             })
             .catch(function() {
-              // Keep current UI state on network error
+              window.alert("<%= j t('ai_chat_sessions.pantry.inventory_update_error') %>");
             })
             .finally(function() {
               row.classList.remove("is-saving");
