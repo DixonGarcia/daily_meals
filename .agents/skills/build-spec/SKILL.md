@@ -132,6 +132,7 @@ Use [`overview_template.md`](./resources/overview_template.md). Describe busines
 Use [`implementation_template.md`](./resources/implementation_template.md). Ensure:
 - Data models, columns, controllers, routes, variable names, and API response keys are in **English**.
 - Front-end labels, views, buttons, flash alerts, and stored database data are in **Spanish** (via `es.yml`).
+- **Mandatory PR Stack Plan**: Whenever the feature is estimated to exceed **~400 LOC** total, include a `## 5. PR Stack Plan` table breaking the implementation into small, independently green stacked PRs (`p1..pN`, targeting **200–400 LOC** each, hard soft-ceiling **~500 LOC**, with no upper limit on PR count — 6 or 10+ PRs is completely fine for clean manual review). See `orchestrate-stack` for the standard slice blueprint.
 
 ### Step 6: Design and Save Mockups
 Create two distinct variants (e.g., `variant_1_list.html` and `variant_2_card.html`) under `_product/<domain>/mockups/`. Both must present identical data to allow a direct comparison.

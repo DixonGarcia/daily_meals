@@ -38,3 +38,13 @@
   - **Given** [preconditions]
   - **When** [actions]
   - **Then** [expected outcomes]
+
+## 5. PR Stack Plan (Required if Total Feature > ~400 LOC)
+*Break medium/large features into small, independently green stacked PRs (~200–400 LOC each, max ~500 LOC; no limit on PR count) so each PR can be reviewed manually in <5 minutes.*
+
+| PR | Branch | Base | Scope / Files | Est. LOC |
+| :--- | :--- | :--- | :--- | :---: |
+| `1/N` | `feat/feat-XX-p1-schema-models` | `main` | `overview.md`, migrations, models + model specs | ~250 |
+| `2/N` | `feat/feat-XX-p2-<service>` | `feat/feat-XX-p1-schema-models` | Service logic + unit specs | ~300 |
+| `...` | `feat/feat-XX-p<k>-<slice>` | `feat/feat-XX-p<k-1>-...` | Controllers, UI surfaces, PWA, etc. (1 cohesive slice per PR) | ~300 |
+| `N/N` | `feat/feat-XX-pN-close` | `feat/feat-XX-p<N-1>-...` | Visual QA fixes (if any) + `History.md` + cleanup (`close-feature`) | ~100 |
