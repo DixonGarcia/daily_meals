@@ -80,3 +80,7 @@ Two interactive Biteclub HTML mockups have been designed under `_product/pantry_
 - **Variant 2 — Dense Mobile-First Utility (`variant_2_compact_strip.html`)**:
   - Ultra-compact Biteclub layout tuned for `390px` mobile viewports: merges the mode pill and `💬 Chat | 🥫 Inventario` sub-toggle into a single compact header strip to maximize vertical chat/inventory viewport height.
   - Compact confirmation sheet card, 2-column compact inventory chips/rows with 1-tap status toggles, inline floating mic tap pill with recording timer, and the same interactive Shopping List preview tab.
+
+## 6. Selected Variant
+- **Winning Layout**: **Variant 1 — Clean Segmented Workspace (`variant_1_clean_tabs.html`)** (selected by user on 2026-12-04).
+- **Rationale**: Provides maximum readability on mobile (`390px`) and desktop (`1280px`), clean two-level hierarchy (`📅 Menú | 🥫 Despensa` + `💬 Chat | 🥫 Inventario`), comfortable 1-tap `Hay / Poco / Agotado` inventory rows, a persistent amber pending-changes banner, and a WhatsApp-style voice + text composer. Variant 2 (`variant_2_compact_strip.html`) was discarded and removed.
