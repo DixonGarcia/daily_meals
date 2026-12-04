@@ -159,6 +159,46 @@ RSpec.describe PantryCopilotService do
         expect(pantry_session.reload.pending_pantry_changes).to eq([])
       end
     end
+
+    it "raises InvalidSessionModeError when called on a menu-mode session" do
+      menu_session = AiChatSession.create!(title: "Menú", mode: "menu")
+      expect {
+        described_class.new.apply_pending_changes!(session: menu_session)
+      }.to raise_error(PantryCopilotService::InvalidSessionModeError)
+    end
+
+    it "skips non-Hash entries and invalid statuses before creating new ingredients, and truncates quantities > 120 chars" do
+      long_qty = "a" * 150
+      pantry_session.update!(
+        pending_pantry_changes: [
+          "corrupt-entry",
+          {
+            "change_id" => "chg-bad",
+            "ingredient_id" => nil,
+            "name" => "Ingrediente Fantasma",
+            "supermarket_section" => "Otros",
+            "pantry_staple" => false,
+            "stock_status" => "invalid_status",
+            "stock_quantity" => "1 kg"
+          },
+          {
+            "change_id" => "chg-long",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => long_qty
+          }
+        ]
+      )
+
+      count = described_class.new.apply_pending_changes!(session: pantry_session)
+
+      expect(count).to eq(1)
+      expect(Ingredient.find_by(name: "Ingrediente Fantasma")).to be_nil
+      expect(chicken.reload.stock_quantity.length).to eq(120)
+    end
   end
 
   describe "#discard_pending_changes!" do
@@ -173,6 +213,13 @@ RSpec.describe PantryCopilotService do
 
       expect(pantry_session.reload.pending_pantry_changes).to eq([])
       expect(chicken.reload.stock_status).to eq("out_of_stock")
+    end
+
+    it "raises InvalidSessionModeError when called on a menu-mode session" do
+      menu_session = AiChatSession.create!(title: "Menú", mode: "menu")
+      expect {
+        described_class.new.discard_pending_changes!(session: menu_session)
+      }.to raise_error(PantryCopilotService::InvalidSessionModeError)
     end
   end
 end

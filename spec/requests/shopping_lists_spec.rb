@@ -208,5 +208,19 @@ RSpec.describe "ShoppingLists", type: :request do
         expect(response.body).to include(I18n.t("pantry.restock.button"))
       end
     end
+
+    it "does not show empty list state when a week only has in-stock pantry staples" do
+      staple_only_dish = Dish.create!(name: "Solo aceite", categories: [ "Dinner" ])
+      DishIngredient.create!(dish: staple_only_dish, ingredient: olive_oil, suggested_quantity: "15ml")
+      MealPlan.create!(date: Date.new(2026, 12, 14), dinner_dish: staple_only_dish) # 2026-W51
+
+      travel_to Date.new(2026, 11, 30) do
+        get shopping_list_path(week: "2026-W51")
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include(I18n.t("shopping_lists.show.empty_title"))
+        expect(response.body).to include(I18n.t("shopping_lists.show.already_at_home_summary", count: 1))
+      end
+    end
   end
 end

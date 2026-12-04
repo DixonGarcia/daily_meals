@@ -317,6 +317,7 @@ es:
       applied: "¡Menú cargado en tu calendario semanal!"
       dishes_saved: "¡Platos e ingredientes nuevos guardados en tu catálogo!"
       apply_error: "No se pudo guardar la propuesta."
+      invalid_mode: "Esta acción no corresponde al modo de conversación seleccionado."
       deleted: "Conversación eliminada."
   ai_chat_messages:
     controller:

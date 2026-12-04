@@ -222,16 +222,19 @@
                     <div class="pantry-status-toggles" role="group" aria-label="<%= ing.name %>">
                       <button type="button"
                               class="pantry-toggle-btn is-in-stock <%= 'is-selected' if ing.in_stock? %>"
+                              aria-pressed="<%= ing.in_stock? %>"
                               data-stock-status="in_stock">
                         <%= t('ai_chat_sessions.pantry.status_in_stock') %>
                       </button>
                       <button type="button"
                               class="pantry-toggle-btn is-low <%= 'is-selected' if ing.low_stock? %>"
+                              aria-pressed="<%= ing.low_stock? %>"
                               data-stock-status="low">
                         <%= t('ai_chat_sessions.pantry.status_low_short') %>
                       </button>
                       <button type="button"
                               class="pantry-toggle-btn is-out <%= 'is-selected' if ing.out_of_stock? %>"
+                              aria-pressed="<%= ing.out_of_stock? %>"
                               data-stock-status="out_of_stock">
                         <%= t('ai_chat_sessions.pantry.status_out_of_stock') %>
                       </button>

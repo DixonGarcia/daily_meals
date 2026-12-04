@@ -452,7 +452,8 @@ class AiCopilotService
     catalog = Dish.order(:name).map do |d|
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
-    ingredients = Ingredient.order(:name).map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
+    all_ingredients = Ingredient.order(:name).to_a
+    ingredients = all_ingredients.map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
     current_schedule = MealPlan.in_week(target_week).map do |mp|
       { day: mp.day_of_week, lunch_dish_id: mp.lunch_dish_id, dinner_dish_id: mp.dinner_dish_id }
     end
@@ -474,7 +475,10 @@ class AiCopilotService
       household_profile_lines << "- Diet & household guidelines: #{household_setting.diet_guidelines}"
     end
 
-    pantry_inventory = Ingredient.in_pantry.order(:supermarket_section, :name).map do |ing|
+    pantry_inventory = all_ingredients
+                       .select(&:available_at_home?)
+                       .sort_by { |ing| [ ing.supermarket_section, ing.name ] }
+                       .map do |ing|
       {
         id: ing.id,
         name: ing.name,

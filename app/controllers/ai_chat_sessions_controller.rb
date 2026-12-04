@@ -2,6 +2,8 @@
 # "menu" (3-phase weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
 class AiChatSessionsController < ApplicationController
   before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item apply_pantry discard_pantry]
+  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item apply]
+  before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry]
 
   rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
     redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited")
@@ -140,8 +142,13 @@ class AiChatSessionsController < ApplicationController
       selected_change_ids: selected_ids
     )
 
-    redirect_to ai_chat_path(mode: "pantry", tab: return_tab),
-                notice: t("ai_chat_sessions.pantry.applied_notice", count: applied_count)
+    if applied_count.zero?
+      redirect_to ai_chat_path(mode: "pantry", tab: return_tab),
+                  alert: t("ai_chat_sessions.pantry.none_selected_alert")
+    else
+      redirect_to ai_chat_path(mode: "pantry", tab: return_tab),
+                  notice: t("ai_chat_sessions.pantry.applied_notice", count: applied_count)
+    end
   end
 
   # DELETE /ai_chat_sessions/:id/discard_pantry
@@ -277,6 +284,24 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def set_chat_session
     @chat_session = AiChatSession.find(params.expect(:id))
+  end
+
+  # Ensures menu-only actions cannot target a pantry-mode session.
+  #
+  # @return [void]
+  def require_menu_mode!
+    return if @chat_session.menu_mode?
+
+    redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode")
+  end
+
+  # Ensures pantry-only actions cannot target a menu-mode session.
+  #
+  # @return [void]
+  def require_pantry_mode!
+    return if @chat_session.pantry_mode?
+
+    redirect_to ai_chat_path(mode: "pantry"), alert: t("ai_chat_sessions.controller.invalid_mode")
   end
 
   # Safely extracts permitted plan_overrides keyed by canonical weekday names.

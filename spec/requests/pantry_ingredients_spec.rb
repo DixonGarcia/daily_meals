@@ -88,6 +88,23 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       post pantry_restock_from_shopping_path, params: { items: [] }, as: :json
       expect(response).to have_http_status(:unprocessable_content)
     end
+
+    it "deduplicates duplicate ingredient_ids and truncates quantities over 120 characters" do
+      long_qty = "x" * 150
+      post pantry_restock_from_shopping_path,
+           params: {
+             items: [
+               { ingredient_id: chicken.id, quantity: "500g" },
+               { ingredient_id: chicken.id, quantity: long_qty }
+             ]
+           },
+           as: :json
+
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      expect(body["updated_count"]).to eq(1)
+      expect(chicken.reload.stock_quantity.length).to eq(120)
+    end
   end
 
   describe "Guest access protection", unauthenticated: true do

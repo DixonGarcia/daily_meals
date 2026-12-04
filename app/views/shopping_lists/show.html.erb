@@ -69,7 +69,7 @@
 
   <!-- Fresh Weekly Stops Panel -->
   <section class="shopping-tab-panel" id="panel-fresh" data-panel="fresh">
-    <% if @total_count.zero? %>
+    <% if @total_count.zero? && @pantry_in_stock_count.zero? %>
       <div class="card shopping-empty-card">
         <h3><%= t('shopping_lists.show.empty_title') %></h3>
         <p><%= t('shopping_lists.show.empty_subtitle') %></p>

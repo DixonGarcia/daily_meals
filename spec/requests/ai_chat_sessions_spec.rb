@@ -499,5 +499,33 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
 
       expect(response).to have_http_status(:unprocessable_content)
     end
+
+    it "blocks cross-mode mutations and shows alert when apply_pantry matches 0 changes" do
+      menu_session = AiChatSession.create!(title: "Menú", mode: "menu")
+      pantry_session = AiChatSession.create!(
+        title: "Despensa",
+        mode: "pantry",
+        pending_pantry_changes: [
+          { "change_id" => "chg-0", "ingredient_id" => chicken.id, "name" => "Pechuga de pollo", "stock_status" => "in_stock" }
+        ]
+      )
+
+      post apply_pantry_ai_chat_session_path(menu_session), params: { change_ids: [ "chg-0" ] }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry"))
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.controller.invalid_mode"))
+
+      delete discard_pantry_ai_chat_session_path(menu_session)
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry"))
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.controller.invalid_mode"))
+
+      post generate_menu_ai_chat_session_path(pantry_session)
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.controller.invalid_mode"))
+
+      post apply_pantry_ai_chat_session_path(pantry_session), params: { change_ids: [ "chg-nonexistent" ] }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry", tab: "chat"))
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.pantry.none_selected_alert"))
+      expect(flash[:notice]).to be_nil
+    end
   end
 end

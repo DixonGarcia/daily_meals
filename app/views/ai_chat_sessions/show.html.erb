@@ -216,6 +216,11 @@
         }
 
         function uploadAudioBlob(blob, mimeType) {
+          if (!blob || blob.size === 0) {
+            if (voiceStatus) voiceStatus.hidden = true;
+            showVoiceError(VOICE_I18N.genericError);
+            return;
+          }
           if (blob.size > MAX_BYTES) {
             if (voiceStatus) voiceStatus.hidden = true;
             showVoiceError(VOICE_I18N.tooLarge);
@@ -317,10 +322,12 @@
     // 1-Tap Inventory Status Buttons
     pantryPanel.querySelectorAll(".pantry-inventory-row").forEach(function(row) {
       const updateUrl = row.dataset.updateUrl;
-      row.querySelectorAll(".pantry-toggle-btn").forEach(function(btn) {
+      const rowButtons = Array.from(row.querySelectorAll(".pantry-toggle-btn"));
+      rowButtons.forEach(function(btn) {
         btn.addEventListener("click", function() {
           const targetStatus = btn.dataset.stockStatus;
           row.classList.add("is-saving");
+          rowButtons.forEach(function(b) { b.disabled = true; });
 
           fetch(updateUrl, {
             method: "PATCH",
@@ -336,13 +343,14 @@
               return res.json();
             })
             .then(function(data) {
-              row.classList.remove("is-saving");
               if (data.stock_status === "out_of_stock") {
                 window.location.reload();
                 return;
               }
-              row.querySelectorAll(".pantry-toggle-btn").forEach(function(other) {
-                other.classList.toggle("is-selected", other.dataset.stockStatus === data.stock_status);
+              rowButtons.forEach(function(other) {
+                const selected = other.dataset.stockStatus === data.stock_status;
+                other.classList.toggle("is-selected", selected);
+                other.setAttribute("aria-pressed", selected ? "true" : "false");
               });
               const staleBadge = row.querySelector(".pantry-stale-badge");
               if (staleBadge && !data.stale_perishable) {
@@ -350,7 +358,11 @@
               }
             })
             .catch(function() {
+              // Keep current UI state on network error
+            })
+            .finally(function() {
               row.classList.remove("is-saving");
+              rowButtons.forEach(function(b) { b.disabled = false; });
             });
         });
       });

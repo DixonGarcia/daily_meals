@@ -66,16 +66,23 @@ class Pantry::IngredientsController < ApplicationController
       return
     end
 
-    ids = raw_items.map { |item| item[:ingredient_id].to_i }.select(&:positive?).uniq
-    ingredients_by_id = Ingredient.where(id: ids).index_by(&:id)
+    deduped_items = raw_items.each_with_object({}) do |item, map|
+      ing_id = item[:ingredient_id].to_i
+      next unless ing_id.positive?
+
+      map[ing_id] = item
+    end
+
+    ingredients_by_id = Ingredient.where(id: deduped_items.keys).index_by(&:id)
 
     updated_count = 0
     ActiveRecord::Base.transaction do
-      raw_items.each do |item|
-        ingredient = ingredients_by_id[item[:ingredient_id].to_i]
+      deduped_items.each do |ing_id, item|
+        ingredient = ingredients_by_id[ing_id]
         next unless ingredient
 
-        qty = ingredient.pantry_staple? ? nil : item[:quantity].to_s.strip.presence
+        raw_qty = item[:quantity].to_s.strip.presence
+        qty = ingredient.pantry_staple? ? nil : raw_qty&.slice(0, 120)
         ingredient.update_stock!(status: "in_stock", quantity: qty)
         updated_count += 1
       end
@@ -90,6 +97,8 @@ class Pantry::IngredientsController < ApplicationController
       updated_count: updated_count,
       message: t("pantry.restock.success", count: updated_count)
     }, status: :ok
+  rescue ActiveRecord::RecordInvalid => e
+    render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_content
   end
 
   private

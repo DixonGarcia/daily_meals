@@ -85,7 +85,9 @@ class PantryCopilotService
   # @param selected_change_ids [Array<String>, nil] Optional list of change_ids to apply (nil applies all).
   # @return [Integer] Number of ingredients updated or created.
   def apply_pending_changes!(session:, selected_change_ids: nil)
-    pending = Array(session.pending_pantry_changes)
+    raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
+
+    pending = Array(session.pending_pantry_changes).select { |c| c.is_a?(Hash) }
     return 0 if pending.empty?
 
     changes_to_apply = if selected_change_ids.nil?
@@ -100,11 +102,12 @@ class PantryCopilotService
     applied_count = 0
     ActiveRecord::Base.transaction do
       changes_to_apply.each do |change|
-        ingredient = resolve_ingredient_for_change!(change)
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
 
-        quantity = change["pantry_staple"] || status == "out_of_stock" ? nil : change["stock_quantity"]
+        ingredient = resolve_ingredient_for_change!(change)
+        raw_qty = change["stock_quantity"].to_s.strip.presence
+        quantity = change["pantry_staple"] || status == "out_of_stock" ? nil : raw_qty&.slice(0, 120)
         ingredient.update_stock!(status: status, quantity: quantity)
         applied_count += 1
       end
@@ -119,7 +122,10 @@ class PantryCopilotService
   #
   # @param session [AiChatSession]
   # @return [Boolean]
+  # @raise [InvalidSessionModeError] if session is not in pantry mode.
   def discard_pending_changes!(session:)
+    raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
+
     session.update!(pending_pantry_changes: [])
   end
 
@@ -218,7 +224,7 @@ class PantryCopilotService
       pantry_staple = matched ? matched.pantry_staple? : ActiveModel::Type::Boolean.new.cast(entry["pantry_staple"] || entry[:pantry_staple]) || false
       section = matched ? matched.supermarket_section : Ingredient.normalize_section(entry["supermarket_section"] || entry[:supermarket_section])
       raw_qty = (entry["stock_quantity"] || entry[:stock_quantity]).to_s.strip.presence
-      resolved_qty = (pantry_staple || raw_status == "out_of_stock") ? nil : raw_qty
+      resolved_qty = (pantry_staple || raw_status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
 
       {
         "ingredient_id" => matched&.id,

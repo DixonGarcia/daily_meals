@@ -4904,3 +4904,14 @@ html {
     flex: 1 1 auto;
   }
 }
+
+.copilot-mode-pill:focus-visible,
+.pantry-subtab:focus-visible,
+.pantry-mic-btn:focus-visible,
+.pantry-toggle-btn:focus-visible,
+.btn-pantry-clear-stale:focus-visible,
+.btn-dock-restock:focus-visible,
+.shopping-pantry-in-stock-summary:focus-visible {
+  outline: 2px solid var(--blue-high);
+  outline-offset: 2px;
+}
