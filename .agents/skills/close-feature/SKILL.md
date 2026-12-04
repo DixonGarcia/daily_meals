@@ -7,6 +7,9 @@ description: Mandatory last step of every feature or fix cycle. Writes a prose e
 
 **This step is mandatory and cannot be skipped.** It must run as the final action after every `build-feature` or significant fix cycle is complete and all specs are green.
 
+> **Stacked Small-PR Mode (Single Feature Split Across `1..N` PRs)**:
+> When a feature is split into multiple small stacked PRs (`feat/feat-XX-p1-...` through `feat/feat-XX-pN-...` per `orchestrate-stack`), intermediate slices `1..N-1` push their branch and open a stacked PR (`gh pr create --base <prev-slice-branch> --title "feat(FEAT-XX k/N): <slice>"`) **without** running `close-feature`. Run `close-feature` strictly on the **final slice (`N/N`)** so `History.md` is written once and temporary spec artifacts (`implementation.md`, `mockups/`, `_product/current.yml`) are removed cleanly at the tip of the stack.
+
 ---
 
 ## 🔄 Lifecycle State

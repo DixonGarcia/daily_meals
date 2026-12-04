@@ -82,17 +82,19 @@ This file (`.agents/AGENTS.md`) is the primary context map for every agent sessi
 
 ---
 
-## Feature Lifecycle (Single PR on Protected `main`)
+## Feature Lifecycle (Small Stacked PRs on Protected `main`)
 
-`main` is protected by GitHub Branch Protection requiring a Pull Request and passing `scan_ruby`, `lint`, and `test` checks. Every feature/fix runs on one branch (`feat/<FEAT-XX>-<slug>` or `fix/<FIX-XX>-<slug>`) and closes via one PR:
+`main` is protected by GitHub Branch Protection requiring a Pull Request and passing `scan_ruby`, `lint`, and `test` checks.
+
+- **Small PR Budget (Mandatory)**: Target **200–400 LOC per PR** (soft ceiling **~500 LOC** excluding generated schema noise). Small fixes/features (≤400 LOC) use a single PR (`feat/<FEAT-XX>-<slug>` or `fix/<FIX-XX>-<slug>`). Any medium or large feature (>400 LOC) **must be split into a linear chain of small, independently green stacked PRs** (`feat/feat-XX-p1-<slice>` → `feat/feat-XX-p2-<slice>` → ... → `feat/feat-XX-pN-<slice>`, with no upper limit on PR count — 6 or 10+ PRs is encouraged for fast manual review) following `.agents/skills/orchestrate-stack/SKILL.md`.
 
 1. **Pre-flight** — Read top of `History.md` for next `FEAT-XX`/`FIX-XX` ID; confirm no `[OPEN]` entry and `_product/current.yml` does not exist.
-2. **Spec (`build-spec`)** — `git checkout main && git pull --ff-only`, branch `feat/<FEAT-XX>-<slug>`, write `overview.md`, `implementation.md`, and `mockups/`.
-3. **Approval (`choose-mockup` → `merge-spec`)** — Wait for explicit user approval of spec + mockup, delete discarded variant, commit approved spec on `feat/<FEAT-XX>-<slug>`.
-4. **TDD (`build-feature`)** — Migrations first, Red specs, minimal Green code, Refactor + YARD + i18n.
-5. **Review (`review-implementation`)** — Audit security, stability, i18n, and performance.
+2. **Spec (`build-spec`)** — `git checkout main && git pull --ff-only`, branch from `main`, write `overview.md`, `implementation.md` (including a **PR Stack Plan** if >400 LOC), and `mockups/`.
+3. **Approval (`choose-mockup` → `merge-spec`)** — Wait for explicit user approval of spec + mockup, delete discarded variant, commit approved spec.
+4. **TDD (`build-feature` / `orchestrate-stack`)** — Implement one small slice per stacked branch (≤400–500 LOC each): migrations/models → services → controllers → UI surfaces → PWA, verifying `rspec`, `rubocop`, and `brakeman` on every PR.
+5. **Review (`review-implementation`)** — Audit security, stability, i18n, and performance per slice/PR.
 6. **QA (`qa`)** — Verify rendered UI, responsive viewports, console/network health, and i18n in Playwright Chrome (when UI or user-facing flows changed).
-7. **Close & PR (`close-feature` — cannot be skipped)** — Write `History.md`, delete `implementation.md` + `mockups/` + `_product/current.yml`, push branch, open PR to `main`, confirm CI passes, and **wait for explicit user approval before merging**.
+7. **Close & PR (`close-feature` — cannot be skipped)** — On the final PR (`N/N`), write `History.md`, delete `implementation.md` + `mockups/` + `_product/current.yml`, push branch, open the final stacked PR, confirm CI passes across the stack, and **wait for explicit user approval before sequential async merging**.
 
 ---
 

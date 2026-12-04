@@ -38,17 +38,21 @@ Git Setup  →  Read Spec  →  Migrations  →  Write Specs (Red)  →  Impleme
 
 ---
 
-## Step 1: Git Setup (Run First)
+## Step 1: Git Setup & Small PR Budget (Run First)
 
-Verify you are on the active `feat/<FEAT-XX>-<short-slug>` branch where the approved specification was committed (or create it from `main` if not yet created):
+Check the **PR Stack Plan** in `_product/<domain>/implementation.md`:
+- **Small feature/fix (≤ 400 LOC total)**: Implement on a single `feat/<FEAT-XX>-<short-slug>` branch.
+- **Medium/large feature (> 400 LOC total — Mandatory Stacked PRs)**: **Never** bundle the entire feature into one giant PR. Follow `orchestrate-stack` and implement **one small cohesive slice per stacked branch** (`feat/feat-XX-p1-<slice>` → `feat/feat-XX-p2-<slice>` → ... → `feat/feat-XX-pN-<slice>`), targeting **200–400 LOC** per PR (hard soft-ceiling **~500 LOC**, no limit on PR count). Each slice must be independently green (`rspec`, `rubocop`, `brakeman`) and open its own stacked PR targeting the previous slice's branch before starting the next slice.
+
+Verify you are on the active slice or feature branch:
 
 ```bash
 git branch --show-current
-# Expected: feat/<FEAT-XX>-<short-slug>
+# Single PR:  feat/<FEAT-XX>-<short-slug>
+# Stacked PR: feat/<FEAT-XX>-p<k>-<slice>
 ```
 
-> All implementation work (migrations, models, controllers, views, specs) is committed to this branch.
-> This branch is pushed and merged into `main` via a Pull Request by the `close-feature` skill.
+> Before finishing any slice, run `git diff --stat <parent-branch>..HEAD`. If a slice grows past ~500 LOC, split it into two smaller stacked branches.
 
 ---
 
