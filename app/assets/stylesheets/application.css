@@ -4887,6 +4887,16 @@ html {
 }
 
 @media (max-width: 640px) {
+  .copilot-header-row {
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .copilot-session-actions {
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+
   .pantry-inventory-row {
     flex-direction: column;
     align-items: stretch;
@@ -4898,10 +4908,27 @@ html {
 
   .shopping-dock-inner {
     flex-wrap: wrap;
+    gap: 0.5rem;
   }
 
-  .btn-dock-restock {
-    flex: 1 1 auto;
+  .shopping-dock-inner .btn-whatsapp-primary {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .shopping-dock-inner .btn-dock-clear {
+    order: 2;
+    flex: 0 0 auto;
+  }
+
+  .shopping-dock-inner .btn-dock-restock {
+    order: 3;
+    flex: 1 0 100%;
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 
