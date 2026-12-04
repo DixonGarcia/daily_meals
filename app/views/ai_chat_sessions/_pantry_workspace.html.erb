@@ -1,0 +1,256 @@
+<% pending_changes = Array(@active_chat_session.pending_pantry_changes) %>
+<% has_pending = pending_changes.any? %>
+
+<div id="pantry-copilot-panel"
+     class="card ai-copilot-card pantry-workspace-card"
+     data-messages-url="<%= ai_chat_session_ai_chat_messages_path(@active_chat_session) %>">
+  <!-- Clean Segmented Workspace Header (Variant 1) -->
+  <div class="copilot-top-bar pantry-top-bar">
+    <div class="copilot-header-row">
+      <nav class="copilot-mode-switcher" aria-label="<%= t('ai_chat_sessions.mode_switcher_aria') %>">
+        <a href="<%= ai_chat_path(mode: 'menu') %>" class="copilot-mode-pill">
+          <%= t('ai_chat_sessions.mode_menu') %>
+        </a>
+        <a href="<%= ai_chat_path(mode: 'pantry') %>" class="copilot-mode-pill is-active" aria-current="page">
+          <%= t('ai_chat_sessions.mode_pantry') %>
+        </a>
+      </nav>
+      <div class="copilot-session-actions">
+        <%= button_to t('ai_chat_sessions.new_chat_short'),
+                      ai_chat_sessions_path(mode: 'pantry'),
+                      method: :post,
+                      class: "btn-session-new",
+                      form_class: "copilot-header-action-form",
+                      data: (has_pending ? { confirm: t('ai_chat_sessions.pantry.new_chat_confirm') } : {}) %>
+      </div>
+    </div>
+
+    <nav class="pantry-subtabs" aria-label="<%= t('ai_chat_sessions.pantry.subtab_aria') %>">
+      <a href="<%= ai_chat_path(mode: 'pantry', tab: 'chat') %>"
+         class="pantry-subtab <%= 'is-active' if @pantry_tab == 'chat' %>"
+         <% if @pantry_tab == 'chat' %>aria-current="page"<% end %>>
+        <span><%= t('ai_chat_sessions.pantry.subtab_chat') %></span>
+      </a>
+      <a href="<%= ai_chat_path(mode: 'pantry', tab: 'inventory') %>"
+         class="pantry-subtab <%= 'is-active' if @pantry_tab == 'inventory' %>"
+         <% if @pantry_tab == 'inventory' %>aria-current="page"<% end %>>
+        <span><%= t('ai_chat_sessions.pantry.subtab_inventory') %></span>
+        <span class="pantry-count-pill"><%= @pantry_items_count %></span>
+      </a>
+    </nav>
+
+    <div id="copilot-offline-banner" class="copilot-offline-banner" role="alert" hidden>
+      <%= t('ai_chat_sessions.offline_notice') %>
+    </div>
+
+    <% if has_pending %>
+      <div class="pantry-pending-banner" role="status">
+        <span class="pantry-pending-banner-text">
+          <%= t('ai_chat_sessions.pantry.pending_banner') %> (<%= pending_changes.size %>)
+        </span>
+        <% if @pantry_tab == 'inventory' %>
+          <a href="<%= ai_chat_path(mode: 'pantry', tab: 'chat', anchor: 'pantry-confirm-card') %>"
+             class="pantry-pending-banner-cta">
+            <%= t('ai_chat_sessions.pantry.pending_banner_cta') %>
+          </a>
+        <% else %>
+          <a href="#pantry-confirm-card" class="pantry-pending-banner-cta">
+            <%= t('ai_chat_sessions.pantry.pending_banner_cta') %>
+          </a>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
+
+  <% if @pantry_tab == 'chat' %>
+    <!-- Pantry Chat Thread -->
+    <div id="copilot-chat-thread" class="copilot-scroll-viewport copilot-chat-thread">
+      <% if @active_chat_session.ai_chat_messages.empty? %>
+        <div class="chat-bubble chat-bubble-assistant copilot-welcome-bubble">
+          <strong class="pantry-welcome-title"><%= t('ai_chat_sessions.pantry.empty_chat_title') %></strong>
+          <div class="chat-bubble-text"><%= t('ai_chat_sessions.pantry.empty_chat_subtitle') %></div>
+        </div>
+      <% else %>
+        <% @active_chat_session.ai_chat_messages.each do |msg| %>
+          <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %>">
+            <div class="chat-bubble-text"><%= msg.content %></div>
+          </div>
+        <% end %>
+      <% end %>
+
+      <% if has_pending %>
+        <div id="pantry-confirm-card" class="pantry-confirm-card">
+          <div class="pantry-confirm-header">
+            <strong class="pantry-confirm-title"><%= t('ai_chat_sessions.pantry.confirm_card_title') %></strong>
+            <span class="pantry-count-pill"><%= pending_changes.size %></span>
+          </div>
+
+          <%= form_with url: apply_pantry_ai_chat_session_path(@active_chat_session),
+                        method: :post,
+                        local: true,
+                        id: "pantry-apply-form",
+                        class: "pantry-apply-form" do %>
+            <div class="pantry-change-list">
+              <% pending_changes.each do |chg| %>
+                <% chg_status = chg["stock_status"].to_s %>
+                <% status_label = case chg_status
+                                  when "in_stock" then t("ai_chat_sessions.pantry.status_in_stock")
+                                  when "low" then t("ai_chat_sessions.pantry.status_low")
+                                  else t("ai_chat_sessions.pantry.status_out_of_stock")
+                                  end %>
+                <label class="pantry-change-row">
+                  <input type="checkbox"
+                         name="change_ids[]"
+                         value="<%= chg['change_id'] %>"
+                         checked
+                         class="pantry-change-checkbox">
+                  <span class="pantry-change-info">
+                    <span class="pantry-change-name">
+                      <%= chg["name"] %>
+                      <% if chg["is_new"] %>
+                        <span class="pantry-new-badge"><%= t('ai_chat_sessions.pantry.new_ingredient_badge') %></span>
+                      <% end %>
+                    </span>
+                    <span class="pantry-change-meta">
+                      <%= chg["supermarket_section"] %>
+                      <% if chg["stock_quantity"].present? %>
+                        · <%= chg["stock_quantity"] %>
+                      <% end %>
+                    </span>
+                  </span>
+                  <span class="pantry-status-pill pantry-status-<%= chg_status %>"><%= status_label %></span>
+                </label>
+              <% end %>
+            </div>
+
+            <div class="pantry-confirm-actions">
+              <button type="submit" class="update-day-btn btn-apply-menu pantry-confirm-btn">
+                <%= t('ai_chat_sessions.pantry.confirm_button') %>
+              </button>
+            </div>
+          <% end %>
+
+          <div class="pantry-discard-row">
+            <%= button_to t('ai_chat_sessions.pantry.discard_button'),
+                          discard_pantry_ai_chat_session_path(@active_chat_session),
+                          method: :delete,
+                          class: "btn-back-discussion pantry-discard-btn",
+                          form_class: "pantry-discard-form" %>
+          </div>
+        </div>
+      <% end %>
+    </div>
+
+    <!-- WhatsApp-style Voice + Text Composer Dock -->
+    <div class="copilot-bottom-dock pantry-bottom-dock">
+      <div id="pantry-voice-status" class="pantry-voice-status" role="status" aria-live="polite" hidden>
+        <span class="pantry-rec-dot" aria-hidden="true"></span>
+        <span id="pantry-voice-status-text"><%= t('ai_chat_sessions.pantry.mic_recording') %></span>
+        <span id="pantry-voice-timer" class="pantry-voice-timer">00:00 / 01:00</span>
+      </div>
+      <div id="pantry-voice-error" class="pantry-voice-error" role="alert" hidden></div>
+
+      <%= form_with scope: :ai_chat_message,
+                    url: ai_chat_session_ai_chat_messages_path(@active_chat_session),
+                    method: :post,
+                    local: true,
+                    id: "pantry-chat-form",
+                    class: "copilot-chat-form" do |f| %>
+        <div class="copilot-input-row pantry-input-row">
+          <%= f.text_field :content,
+                           id: "pantry-message-input",
+                           class: "ai-text-input copilot-message-input",
+                           placeholder: t('ai_chat_sessions.pantry.input_placeholder'),
+                           autocomplete: "off" %>
+          <button type="button"
+                  id="pantry-mic-btn"
+                  class="pantry-mic-btn"
+                  aria-label="<%= t('ai_chat_sessions.pantry.mic_start_aria') %>"
+                  title="<%= t('ai_chat_sessions.pantry.mic_start_aria') %>">
+            🎤
+          </button>
+          <%= f.submit t('ai_chat_sessions.send_button'),
+                       id: "pantry-send-btn",
+                       class: "btn-ai-violet copilot-send-btn" %>
+        </div>
+      <% end %>
+    </div>
+  <% else %>
+    <!-- 1-Tap Pantry Inventory Sub-Tab -->
+    <div class="copilot-scroll-viewport pantry-inventory-viewport">
+      <% if @stale_perishables_count.positive? %>
+        <div class="pantry-stale-bar">
+          <%= button_to t('ai_chat_sessions.pantry.clear_stale_button', count: @stale_perishables_count),
+                        pantry_clear_stale_path,
+                        method: :post,
+                        class: "btn-pantry-clear-stale",
+                        form_class: "pantry-clear-stale-form",
+                        data: {
+                          confirm: t('ai_chat_sessions.pantry.clear_stale_confirm', count: @stale_perishables_count),
+                          stale_count: @stale_perishables_count,
+                          label_template: t('ai_chat_sessions.pantry.clear_stale_button', count: "__COUNT__")
+                        } %>
+        </div>
+      <% end %>
+
+      <% if @pantry_sections.empty? %>
+        <div class="pantry-empty-state">
+          <h4 class="pantry-empty-title"><%= t('ai_chat_sessions.pantry.inventory_empty_title') %></h4>
+          <p class="pantry-empty-subtitle"><%= t('ai_chat_sessions.pantry.inventory_empty_subtitle') %></p>
+        </div>
+      <% else %>
+        <div class="pantry-sections-list">
+          <% @pantry_sections.each do |section, items| %>
+            <div class="pantry-section-group">
+              <div class="pantry-section-header">
+                <span><%= shopping_section_emoji(section) %> <%= section %></span>
+                <span class="pantry-section-count"><%= items.size %></span>
+              </div>
+              <div class="pantry-items-list">
+                <% items.each do |ing| %>
+                  <div class="pantry-inventory-row"
+                       data-ingredient-id="<%= ing.id %>"
+                       data-update-url="<%= pantry_ingredient_path(ing) %>">
+                    <div class="pantry-inv-main">
+                      <span class="pantry-inv-name"><%= ing.name %></span>
+                      <div class="pantry-inv-badges">
+                        <% if ing.stock_quantity.present? %>
+                          <span class="pantry-qty-badge"><%= ing.stock_quantity %></span>
+                        <% end %>
+                        <% if ing.stale_perishable? %>
+                          <span class="pantry-stale-badge">
+                            <%= t('ai_chat_sessions.pantry.stale_badge', days: ing.stock_age_days) %>
+                          </span>
+                        <% end %>
+                      </div>
+                    </div>
+                    <div class="pantry-status-toggles" role="group" aria-label="<%= ing.name %>">
+                      <button type="button"
+                              class="pantry-toggle-btn is-in-stock <%= 'is-selected' if ing.in_stock? %>"
+                              aria-pressed="<%= ing.in_stock? %>"
+                              data-stock-status="in_stock">
+                        <%= t('ai_chat_sessions.pantry.status_in_stock') %>
+                      </button>
+                      <button type="button"
+                              class="pantry-toggle-btn is-low <%= 'is-selected' if ing.low_stock? %>"
+                              aria-pressed="<%= ing.low_stock? %>"
+                              data-stock-status="low">
+                        <%= t('ai_chat_sessions.pantry.status_low_short') %>
+                      </button>
+                      <button type="button"
+                              class="pantry-toggle-btn is-out <%= 'is-selected' if ing.out_of_stock? %>"
+                              aria-pressed="<%= ing.out_of_stock? %>"
+                              data-stock-status="out_of_stock">
+                        <%= t('ai_chat_sessions.pantry.status_out_of_stock') %>
+                      </button>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+</div>

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_30_214214) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_04_133644) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -37,6 +37,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_214214) do
     t.string "phase", default: "discussing", null: false
     t.jsonb "shortlist", default: [], null: false
     t.boolean "ready_to_generate", default: false, null: false
+    t.string "mode", default: "menu", null: false
+    t.jsonb "pending_pantry_changes", default: [], null: false
+    t.index ["mode"], name: "index_ai_chat_sessions_on_mode"
   end
 
   create_table "api_keys", force: :cascade do |t|
@@ -83,7 +86,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_30_214214) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "pantry_staple", default: false, null: false
+    t.string "stock_status", default: "out_of_stock", null: false
+    t.string "stock_quantity"
+    t.datetime "stock_updated_at"
     t.index ["name"], name: "index_ingredients_on_name", unique: true
+    t.index ["stock_status"], name: "index_ingredients_on_stock_status"
   end
 
   create_table "meal_plans", force: :cascade do |t|

@@ -40,8 +40,16 @@ Rails.application.routes.draw do
       post :generate_menu
       patch :back_to_discussion
       delete :remove_shortlist_item
+      post :apply_pantry
+      delete :discard_pantry
     end
     resources :ai_chat_messages, only: [ :create ]
+  end
+
+  namespace :pantry do
+    resources :ingredients, only: [ :update ], controller: "ingredients"
+    post :clear_stale, to: "ingredients#clear_stale"
+    post :restock_from_shopping, to: "ingredients#restock_from_shopping"
   end
 
   resource :ai_copilot, only: [], controller: "ai_copilots" do

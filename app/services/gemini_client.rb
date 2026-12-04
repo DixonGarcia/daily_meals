@@ -1,22 +1,36 @@
 require "net/http"
 require "uri"
 require "json"
+require "base64"
 
 # HTTP client for interacting with the Google Gemini REST API using Structured Outputs.
+# Supports dual-model routing (:menu profile for full Flash weekly planning, :lite profile
+# for Flash-Lite pantry extraction, multimodal voice notes, and dish ingredient autocomplete).
 # Reads credentials strictly from server-side environment variables.
 class GeminiClient
   class ConfigurationError < StandardError; end
   class ApiError < StandardError; end
 
   API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models".freeze
-  DEFAULT_MODEL = "gemini-3.1-flash-lite".freeze
-  FALLBACK_MODELS = %w[
-    gemini-3.1-flash-lite
-    gemini-flash-latest
-    gemini-flash-lite-latest
-    gemini-3.8-flash
+  DEFAULT_MENU_MODEL = "gemini-2.5-flash".freeze
+  DEFAULT_PANTRY_MODEL = "gemini-3.1-flash-lite".freeze
+  DEFAULT_MODEL = DEFAULT_MENU_MODEL
+
+  MENU_FALLBACK_MODELS = %w[
     gemini-2.5-flash
+    gemini-flash-latest
+    gemini-3.1-flash-lite
+    gemini-flash-lite-latest
   ].freeze
+
+  LITE_FALLBACK_MODELS = %w[
+    gemini-3.1-flash-lite
+    gemini-flash-lite-latest
+    gemini-2.5-flash
+    gemini-flash-latest
+  ].freeze
+
+  FALLBACK_MODELS = MENU_FALLBACK_MODELS
   RETRYABLE_STATUS_CODES = %w[404 429 500 502 503].freeze
 
   MODEL_ALIASES = {
@@ -129,13 +143,59 @@ class GeminiClient
     required: %w[categories ingredients]
   }.freeze
 
-  # Initializes the GeminiClient with server-side credentials.
+  PANTRY_CHANGE_ITEM_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      ingredient_id: { type: "INTEGER", nullable: true },
+      name: { type: "STRING" },
+      supermarket_section: { type: "STRING" },
+      pantry_staple: { type: "BOOLEAN" },
+      stock_status: { type: "STRING" },
+      stock_quantity: { type: "STRING", nullable: true }
+    },
+    required: %w[name supermarket_section pantry_staple stock_status]
+  }.freeze
+
+  PANTRY_UPDATE_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      reply: {
+        type: "STRING",
+        description: "Friendly, concise Spanish reply summarizing proposed inventory changes or asking a brief follow-up."
+      },
+      transcript: {
+        type: "STRING",
+        nullable: true,
+        description: "Clean Spanish transcription of the user's audio when audio was provided; null for text turns."
+      },
+      changes: {
+        type: "ARRAY",
+        description: "Structured inventory changes proposed for explicit user confirmation.",
+        items: PANTRY_CHANGE_ITEM_SCHEMA
+      }
+    },
+    required: %w[reply changes]
+  }.freeze
+
+  attr_reader :model, :profile
+
+  # Initializes the GeminiClient with server-side credentials and model profile.
   #
   # @param api_key [String, nil] Optional override for GEMINI_API_KEY.
-  # @param model [String, nil] Optional override for GEMINI_MODEL.
-  def initialize(api_key: nil, model: nil)
+  # @param model [String, nil] Optional override for target model name.
+  # @param profile [Symbol] Routing profile (:menu for full Flash, :lite for Flash-Lite).
+  def initialize(api_key: nil, model: nil, profile: :menu)
     @api_key = api_key.nil? ? ENV["GEMINI_API_KEY"].to_s : api_key.to_s
-    raw_model = (model.presence || ENV["GEMINI_MODEL"].presence || DEFAULT_MODEL).to_s
+    @profile = profile.to_sym == :lite ? :lite : :menu
+
+    raw_model = if model.present?
+                  model.to_s
+    elsif @profile == :lite
+                  (ENV["GEMINI_PANTRY_MODEL"].presence || DEFAULT_PANTRY_MODEL).to_s
+    else
+                  (ENV["GEMINI_MODEL"].presence || DEFAULT_MENU_MODEL).to_s
+    end
+
     cleaned = raw_model.sub(/\Amodels\//, "").strip
     @model = MODEL_ALIASES.fetch(cleaned, cleaned)
   end
@@ -162,7 +222,7 @@ class GeminiClient
   end
 
   # Sends the conversation history and system instruction to Gemini and parses the structured JSON response.
-  # Automatically falls back across FALLBACK_MODELS if a model identifier returns HTTP 404 or temporary 503/429.
+  # Automatically falls back across the active profile's fallback models if a model returns HTTP 404/429/5xx.
   #
   # @param system_instruction [String] System prompt containing dish catalog and planning parameters.
   # @param messages [Array<Hash>] Array of message hashes with :role ("user" or "assistant") and :content.
@@ -177,6 +237,43 @@ class GeminiClient
       reply: parsed["reply"].to_s,
       new_dishes: Array(parsed["new_dishes"]),
       meal_plan: Array(parsed["meal_plan"])
+    }
+  end
+
+  # Sends a pantry inventory text or multimodal audio turn to Gemini using PANTRY_UPDATE_SCHEMA.
+  # Raw audio bytes are encoded inline in memory and never written to disk.
+  #
+  # @param system_instruction [String] System prompt containing EXISTING_INGREDIENTS and matching rules.
+  # @param messages [Array<Hash>] Conversation history hashes with :role and :content.
+  # @param audio_bytes [String, nil] Raw binary audio payload (<= 2 MB) for voice turns.
+  # @param audio_mime_type [String, nil] Base MIME type of the audio (e.g. "audio/webm", "audio/mp4").
+  # @return [Hash] Parsed hash with :reply (String), :transcript (String, nil), and :changes (Array<Hash>).
+  # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
+  # @raise [ApiError] if the HTTP request fails or returns malformed output.
+  def generate_pantry_update(system_instruction:, messages:, audio_bytes: nil, audio_mime_type: nil)
+    body = build_request_body(system_instruction, messages, PANTRY_UPDATE_SCHEMA)
+
+    if audio_bytes.present? && audio_mime_type.present?
+      audio_parts = [
+        {
+          text: "Escucha este audio de despensa, transcribe lo dicho en `transcript` y extrae los cambios de inventario en `changes`."
+        },
+        {
+          inlineData: {
+            mimeType: audio_mime_type,
+            data: Base64.strict_encode64(audio_bytes)
+          }
+        }
+      ]
+      body[:contents] << { role: "user", parts: audio_parts }
+    end
+
+    parsed = execute_structured_request(body.to_json)
+
+    {
+      reply: parsed["reply"].to_s,
+      transcript: parsed["transcript"].to_s.strip.presence,
+      changes: Array(parsed["changes"])
     }
   end
 
@@ -214,14 +311,15 @@ class GeminiClient
 
   private
 
-  # Executes a structured generation request with model fallback and returns the parsed JSON Hash.
+  # Executes a structured generation request with profile-aware model fallback and returns the parsed JSON Hash.
   #
   # @param payload_json [String]
   # @return [Hash]
   def execute_structured_request(payload_json)
     raise ConfigurationError, "GEMINI_API_KEY is missing" if @api_key.blank?
 
-    candidate_models = ([ @model ] + FALLBACK_MODELS).uniq
+    fallback_chain = @profile == :lite ? LITE_FALLBACK_MODELS : MENU_FALLBACK_MODELS
+    candidate_models = ([ @model ] + fallback_chain).uniq
 
     response = nil
     candidate_models.each do |candidate|

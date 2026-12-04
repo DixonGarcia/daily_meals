@@ -1,3 +1,4 @@
+<% future_week = local_assigns.fetch(:is_future_week, false) %>
 <div class="shopping-sections-grid">
   <% sections.each do |section, items| %>
     <% emoji = shopping_section_emoji(section) %>
@@ -10,11 +11,14 @@
       </div>
       <div class="shopping-section-items">
         <% items.each do |item| %>
+          <% stock_status = item[:stock_status].to_s %>
+          <% stock_qty = item[:stock_quantity].to_s.strip.presence %>
           <div class="shopping-check-row"
                role="checkbox"
                tabindex="0"
                aria-checked="false"
                data-item-key="ing-<%= item[:ingredient].id %>"
+               data-ingredient-id="<%= item[:ingredient].id %>"
                data-item-group="<%= group %>"
                data-item-section="<%= section %>"
                data-item-emoji="<%= emoji %>"
@@ -22,7 +26,22 @@
                data-item-qty="<%= item[:quantity] %>">
             <span class="shopping-check-box" aria-hidden="true"></span>
             <div class="shopping-item-main">
-              <span class="shopping-item-title"><%= item[:ingredient].name %></span>
+              <div class="shopping-item-title-row">
+                <span class="shopping-item-title"><%= item[:ingredient].name %></span>
+                <% if !item[:pantry_staple] && stock_status == "in_stock" %>
+                  <span class="shopping-stock-badge shopping-stock-home">
+                    <% if future_week %>
+                      <%= stock_qty ? t('shopping_lists.show.in_home_today_badge', qty: stock_qty) : t('shopping_lists.show.in_home_today_badge_no_qty') %>
+                    <% else %>
+                      <%= stock_qty ? t('shopping_lists.show.in_home_badge', qty: stock_qty) : t('shopping_lists.show.in_home_badge_no_qty') %>
+                    <% end %>
+                  </span>
+                <% elsif stock_status == "low" %>
+                  <span class="shopping-stock-badge shopping-stock-low">
+                    <%= t('shopping_lists.show.low_stock_badge') %>
+                  </span>
+                <% end %>
+              </div>
               <% if item[:dishes].size <= 2 %>
                 <span class="shopping-item-usage"><%= format_dish_usage(item[:dishes]) %></span>
               <% else %>

@@ -167,4 +167,60 @@ RSpec.describe "ShoppingLists", type: :request do
       end
     end
   end
+
+  describe "FEAT-19 pantry-aware badges, collapsed in-stock staples, and owner-only restock" do
+    let!(:salt) do
+      Ingredient.create!(
+        name: "Sal",
+        supermarket_section: "Despensa",
+        pantry_staple: true,
+        stock_status: "low",
+        stock_updated_at: 1.day.ago
+      )
+    end
+
+    before do
+      chicken.update!(stock_status: "in_stock", stock_quantity: "1 kg", stock_updated_at: 1.day.ago)
+      olive_oil.update!(stock_status: "in_stock", stock_updated_at: 2.days.ago)
+      DishIngredient.create!(dish: dish, ingredient: salt, suggested_quantity: "5g")
+      MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish) # W50 (future when today is W49)
+    end
+
+    it "shows future-week 'En casa hoy' badge, low badge, collapsed in-stock staples, and hides restock button for guests", :unauthenticated do
+      travel_to Date.new(2026, 11, 30) do
+        expect {
+          get shopping_list_path(week: "2026-W50")
+        }.not_to change(HouseholdSetting, :count)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("shopping_lists.show.in_home_today_badge", qty: "1 kg"))
+        expect(response.body).to include(I18n.t("shopping_lists.show.low_stock_badge"))
+        expect(response.body).to include(I18n.t("shopping_lists.show.already_at_home_summary", count: 1))
+        expect(response.body).not_to include(I18n.t("pantry.restock.button"))
+      end
+    end
+
+    it "shows the owner-only restock button for authenticated owners" do
+      travel_to Date.new(2026, 11, 30) do
+        get shopping_list_path(week: "2026-W50")
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("pantry.restock.button"))
+      end
+    end
+
+    it "does not show empty list state when a week only has in-stock pantry staples" do
+      staple_only_dish = Dish.create!(name: "Solo aceite", categories: [ "Dinner" ])
+      DishIngredient.create!(dish: staple_only_dish, ingredient: olive_oil, suggested_quantity: "15ml")
+      MealPlan.create!(date: Date.new(2026, 12, 14), dinner_dish: staple_only_dish) # 2026-W51
+
+      travel_to Date.new(2026, 11, 30) do
+        get shopping_list_path(week: "2026-W51")
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include(I18n.t("shopping_lists.show.empty_title"))
+        expect(response.body).to include(I18n.t("shopping_lists.show.already_at_home_summary", count: 1))
+      end
+    end
+  end
 end

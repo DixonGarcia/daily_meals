@@ -543,4 +543,50 @@ RSpec.describe AiCopilotService do
       expect(captured_instruction).to include('cooked')
     end
   end
+
+  describe 'FEAT-19 pantry inventory context and prioritize_pantry' do
+    include ActiveSupport::Testing::TimeHelpers
+
+    let(:gemini_client) { instance_double(GeminiClient) }
+    let(:service_with_client) { described_class.new(gemini_client: gemini_client) }
+
+    it 'injects PANTRY_INVENTORY, CURRENT_DATE_CARACAS, temporal guidance, and prioritize_pantry into prompts' do
+      travel_to Time.zone.local(2026, 12, 4, 10, 0, 0) do
+        Ingredient.create!(
+          name: 'Pechuga de pollo',
+          supermarket_section: 'Carnicería',
+          pantry_staple: false,
+          stock_status: 'in_stock',
+          stock_quantity: '1 kg',
+          stock_updated_at: 1.day.ago
+        )
+        chat_session = AiChatSession.create!(title: 'Plan con despensa', week_start_date: Date.new(2026, 12, 7))
+
+        captured_instruction = nil
+        allow(gemini_client).to receive(:generate_discussion_response) do |args|
+          captured_instruction = args[:system_instruction]
+          {
+            reply: 'Podemos usar tu pechuga de pollo.',
+            new_dishes: [],
+            shortlisted_dish_ids: [],
+            shortlisted_new_dish_names: [],
+            ready_to_generate: false
+          }
+        end
+
+        service_with_client.converse!(
+          session: chat_session,
+          user_message: 'Usa lo que tenemos en la nevera',
+          parameters: { 'prioritize_pantry' => true },
+          target_week: '2026-W50'
+        )
+
+        expect(captured_instruction).to include('CURRENT_DATE_CARACAS: 2026-12-04')
+        expect(captured_instruction).to include('PANTRY_INVENTORY')
+        expect(captured_instruction).to include('Pechuga de pollo')
+        expect(captured_instruction).to include('1 kg')
+        expect(captured_instruction).to include('Prioritize pantry: YES')
+      end
+    end
+  end
 end

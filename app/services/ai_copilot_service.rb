@@ -257,7 +257,7 @@ class AiCopilotService
     existing_ingredients = Ingredient.order(:name).to_a
     existing_by_downcase = existing_ingredients.index_by { |i| i.name.downcase.strip }
 
-    raw = client.suggest_dish_ingredients(
+    raw = lite_client.suggest_dish_ingredients(
       dish_name: dish_name.to_s.strip,
       existing_ingredients: existing_ingredients.map { |i| { name: i.name, supermarket_section: i.supermarket_section } },
       diet_guidelines: HouseholdSetting.current.diet_guidelines.presence
@@ -391,7 +391,7 @@ class AiCopilotService
   #
   # @return [void]
   def ensure_latest_schema_cache!
-    required_session_cols = %w[proposed_dishes week_start_date phase shortlist ready_to_generate]
+    required_session_cols = %w[proposed_dishes week_start_date phase shortlist ready_to_generate mode pending_pantry_changes]
     unless (required_session_cols - AiChatSession.column_names).empty?
       AiChatSession.connection.schema_cache.clear!
       AiChatSession.reset_column_information
@@ -404,13 +404,25 @@ class AiCopilotService
       Dish.connection.schema_cache.clear!
       Dish.reset_column_information
     end
+    required_ingredient_cols = %w[stock_status stock_quantity stock_updated_at]
+    unless (required_ingredient_cols - Ingredient.column_names).empty?
+      Ingredient.connection.schema_cache.clear!
+      Ingredient.reset_column_information
+    end
   end
 
-  # Lazily instantiates the GeminiClient.
+  # Lazily instantiates the full-Flash GeminiClient for menu planning.
   #
   # @return [GeminiClient]
   def client
-    @gemini_client ||= GeminiClient.new
+    @gemini_client ||= GeminiClient.new(profile: :menu)
+  end
+
+  # Lazily instantiates a Flash-Lite GeminiClient for fast dish ingredient autocomplete.
+  #
+  # @return [GeminiClient]
+  def lite_client
+    @gemini_client || GeminiClient.new(profile: :lite)
   end
 
   # Normalizes planning parameters, converting legacy days_scope "none" to "weekdays".
@@ -440,7 +452,8 @@ class AiCopilotService
     catalog = Dish.order(:name).map do |d|
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
-    ingredients = Ingredient.order(:name).map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
+    all_ingredients = Ingredient.order(:name).to_a
+    ingredients = all_ingredients.map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
     current_schedule = MealPlan.in_week(target_week).map do |mp|
       { day: mp.day_of_week, lunch_dish_id: mp.lunch_dish_id, dinner_dish_id: mp.dinner_dish_id }
     end
@@ -462,11 +475,34 @@ class AiCopilotService
       household_profile_lines << "- Diet & household guidelines: #{household_setting.diet_guidelines}"
     end
 
+    pantry_inventory = all_ingredients
+                       .select(&:available_at_home?)
+                       .sort_by { |ing| [ ing.supermarket_section, ing.name ] }
+                       .map do |ing|
+      {
+        id: ing.id,
+        name: ing.name,
+        supermarket_section: ing.supermarket_section,
+        pantry_staple: ing.pantry_staple?,
+        stock_status: ing.stock_status,
+        stock_quantity: ing.stock_quantity,
+        updated_days_ago: ing.stock_age_days,
+        stale: ing.stale_perishable?
+      }
+    end
+    prioritize_pantry = cast_bool(params["prioritize_pantry"]) || false
+    prioritize_pantry_rule = prioritize_pantry ?
+      "YES — strongly prioritize dishes that use `in_stock` perishables first, then `in_stock` pantry staples." :
+      "No (use PANTRY_INVENTORY as helpful context, but variety and cravings come first)."
+
     {
       catalog: catalog,
       ingredients: ingredients,
       current_schedule: current_schedule,
       recent_weeks: recent_weeks,
+      pantry_inventory: pantry_inventory,
+      prioritize_pantry_rule: prioritize_pantry_rule,
+      current_date_caracas: Date.current.iso8601,
       days_rule: days_rule,
       slots_text: slots_text,
       repetition_rule: repetition_rule,
@@ -501,10 +537,16 @@ class AiCopilotService
       - Set `ready_to_generate` to `true` once you have enough preferences or shortlisted dishes to assemble a great weekly menu; otherwise keep it `false`.
 
       ACTIVE PLANNING PARAMETERS:
+      - CURRENT_DATE_CARACAS: #{ctx[:current_date_caracas]}
       - Target week: #{target_week.key} (#{target_week.start_date.iso8601} to #{target_week.end_date.iso8601})
       - Target days: #{ctx[:days_rule]}
       - Meal slots to fill: #{ctx[:slots_text]}
       - Variety rule: #{ctx[:repetition_rule]}
+      - Prioritize pantry: #{ctx[:prioritize_pantry_rule]}
+      - Pantry temporal guidance: Compare CURRENT_DATE_CARACAS against Target week. Perishables (`pantry_staple: false`) updated recently are great for the current week or early next week, but do not assume fresh produce will last into distant weeks or when `stale: true` (mention or ask before relying on stale items).
+
+      PANTRY_INVENTORY (JSON):
+      #{ctx[:pantry_inventory].to_json}
 
       CURRENT_SHORTLIST ("Platos en la mira", JSON):
       #{Array(shortlist).to_json}
@@ -553,10 +595,16 @@ class AiCopilotService
       2. If a dish is NOT in DISH_CATALOG, add it to `new_dishes` with its `name` (in Spanish), `categories` (array of applicable categories), and single-serving `ingredients` (reusing exact names from EXISTING_INGREDIENTS whenever applicable, with realistic quantities in Spanish like "120g", "1 lata", "2 unidades"). Then reference that exact dish `name` in `lunch_new_dish_name` or `dinner_new_dish_name` on the scheduled day.
 
       ACTIVE PLANNING PARAMETERS:
+      - CURRENT_DATE_CARACAS: #{ctx[:current_date_caracas]}
       - Target week: #{target_week.key} (#{target_week.start_date.iso8601} to #{target_week.end_date.iso8601})
       - Target days: #{ctx[:days_rule]}
       - Meal slots to fill: #{ctx[:slots_text]}
       - Variety rule: #{ctx[:repetition_rule]}
+      - Prioritize pantry: #{ctx[:prioritize_pantry_rule]}
+      - Pantry temporal guidance: Compare CURRENT_DATE_CARACAS against Target week. Perishables (`pantry_staple: false`) updated recently are ideal for the current week or early next week, but do not assume fresh items will stay fresh into distant weeks or when `stale: true`.
+
+      PANTRY_INVENTORY (JSON):
+      #{ctx[:pantry_inventory].to_json}
 
       SHORTLIST ("Platos en la mira", JSON):
       #{Array(shortlist).to_json}

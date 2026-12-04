@@ -1,64 +1,69 @@
-# Manages persisted Gemini AI Copilot chat sessions, phase transitions, shortlist edits,
-# and atomic application of proposed weekly menus.
+# Manages persisted Gemini AI Copilot chat sessions across two strictly isolated modes:
+# "menu" (3-phase weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
 class AiChatSessionsController < ApplicationController
-  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item]
+  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item apply_pantry discard_pantry]
+  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item apply]
+  before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry]
 
   rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
     redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited")
   }
 
   # GET /ai_chat
-  # Renders the dedicated 3-phase conversational Gemini AI planner workspace.
-  # Optionally pre-targets a specific ISO week when ?week= is provided during Phase 1 discussion.
+  # Renders either the 3-phase weekly meal planner (?mode=menu, default)
+  # or the Pantry & Fridge inventory workspace (?mode=pantry, ?tab=chat|inventory).
   #
   # @return [void]
   def show
-    @active_chat_session = resolve_active_chat_session
-    pretarget_week_from_params(@active_chat_session)
+    @mode = params[:mode] == "pantry" ? "pantry" : "menu"
+    @pantry_tab = params[:tab] == "inventory" ? "inventory" : "chat"
 
-    @household_setting = HouseholdSetting.current_or_default
-    @current_week = PlanningWeek.current
-    @upcoming_week = PlanningWeek.upcoming
-    @copilot_target_week = @active_chat_session.target_week
-    @chat_sessions = AiChatSession.left_joins(:ai_chat_messages)
-                                  .select("ai_chat_sessions.*, COUNT(ai_chat_messages.id) AS messages_count")
-                                  .group("ai_chat_sessions.id")
-                                  .order(updated_at: :desc)
-                                  .limit(30)
-                                  .load
-    if @active_chat_session.proposed_plan.present?
-      @dishes = Dish.order(:name)
-      @dishes_by_id = @dishes.index_by(&:id)
-      @copilot_target_plans_by_date = MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
+    if @mode == "pantry"
+      load_pantry_workspace
     else
-      @dishes = []
-      @dishes_by_id = {}
-      @copilot_target_plans_by_date = {}
+      load_menu_workspace
     end
   end
 
   # POST /ai_chat_sessions
-  # Creates a new persisted chat session and sets it as active.
+  # Creates a new persisted chat session in the requested mode ("menu" or "pantry") and sets it as active.
   #
   # @return [void]
   def create
-    title = "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m %H:%M')})"
-    chat_session = AiChatSession.create!(
-      title: title,
-      parameters: AiChatSession::DEFAULT_PARAMETERS,
-      week_start_date: PlanningWeek.default_for_planning.start_date
-    )
-    session[:active_ai_chat_session_id] = chat_session.id
-    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.created")
+    target_mode = params[:mode] == "pantry" ? "pantry" : "menu"
+
+    if target_mode == "pantry"
+      chat_session = AiChatSession.create!(
+        title: "#{t('ai_chat_sessions.pantry.default_title')} (#{Time.current.strftime('%d/%m %H:%M')})",
+        mode: "pantry"
+      )
+      session[:active_pantry_chat_session_id] = chat_session.id
+      redirect_to ai_chat_path(mode: "pantry"), notice: t("ai_chat_sessions.controller.pantry_created")
+    else
+      title = "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m %H:%M')})"
+      chat_session = AiChatSession.create!(
+        title: title,
+        mode: "menu",
+        parameters: AiChatSession::DEFAULT_PARAMETERS,
+        week_start_date: PlanningWeek.default_for_planning.start_date
+      )
+      session[:active_ai_chat_session_id] = chat_session.id
+      redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.created")
+    end
   end
 
   # PATCH /ai_chat_sessions/:id/switch
-  # Switches the currently active chat session in the AI chat workspace.
+  # Switches the currently active menu chat session in the AI chat workspace.
   #
   # @return [void]
   def switch
-    session[:active_ai_chat_session_id] = @chat_session.id
-    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.switched")
+    if @chat_session.pantry_mode?
+      session[:active_pantry_chat_session_id] = @chat_session.id
+      redirect_to ai_chat_path(mode: "pantry"), notice: t("ai_chat_sessions.controller.switched")
+    else
+      session[:active_ai_chat_session_id] = @chat_session.id
+      redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.switched")
+    end
   end
 
   # POST /ai_chat_sessions/:id/generate_menu
@@ -119,36 +124,142 @@ class AiChatSessionsController < ApplicationController
     end
   end
 
+  # POST /ai_chat_sessions/:id/apply_pantry
+  # Atomically applies selected pending pantry inventory proposals from a pantry session.
+  #
+  # @return [void]
+  def apply_pantry
+    return_tab = params[:return_tab] == "inventory" ? "inventory" : "chat"
+    selected_ids = Array(params[:change_ids]).map(&:to_s).reject(&:blank?)
+
+    if selected_ids.empty?
+      redirect_to ai_chat_path(mode: "pantry", tab: return_tab), alert: t("ai_chat_sessions.pantry.none_selected_alert")
+      return
+    end
+
+    applied_count = PantryCopilotService.new.apply_pending_changes!(
+      session: @chat_session,
+      selected_change_ids: selected_ids
+    )
+
+    if applied_count.zero?
+      redirect_to ai_chat_path(mode: "pantry", tab: return_tab),
+                  alert: t("ai_chat_sessions.pantry.none_selected_alert")
+    else
+      redirect_to ai_chat_path(mode: "pantry", tab: return_tab),
+                  notice: t("ai_chat_sessions.pantry.applied_notice", count: applied_count)
+    end
+  end
+
+  # DELETE /ai_chat_sessions/:id/discard_pantry
+  # Discards all unconfirmed pending pantry changes on the pantry session.
+  #
+  # @return [void]
+  def discard_pantry
+    PantryCopilotService.new.discard_pending_changes!(session: @chat_session)
+    redirect_to ai_chat_path(mode: "pantry"), notice: t("ai_chat_sessions.pantry.discarded_notice")
+  end
+
   # DELETE /ai_chat_sessions/:id
   # Removes a persisted chat session and its messages.
   #
   # @return [void]
   def destroy
+    was_pantry = @chat_session.pantry_mode?
     @chat_session.destroy!
     session.delete(:active_ai_chat_session_id) if session[:active_ai_chat_session_id].to_i == @chat_session.id
-    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.deleted")
+    session.delete(:active_pantry_chat_session_id) if session[:active_pantry_chat_session_id].to_i == @chat_session.id
+    redirect_to(was_pantry ? ai_chat_path(mode: "pantry") : ai_chat_path, notice: t("ai_chat_sessions.controller.deleted"))
   end
 
   private
 
-  # Finds the single active AiChatSession or creates a default initial session.
+  # Loads state for the weekly menu planning workspace (?mode=menu).
+  #
+  # @return [void]
+  def load_menu_workspace
+    @active_chat_session = resolve_active_menu_session
+    pretarget_week_from_params(@active_chat_session)
+
+    @household_setting = HouseholdSetting.current_or_default
+    @current_week = PlanningWeek.current
+    @upcoming_week = PlanningWeek.upcoming
+    @copilot_target_week = @active_chat_session.target_week
+    @chat_sessions = AiChatSession.menu_mode
+                                  .left_joins(:ai_chat_messages)
+                                  .select("ai_chat_sessions.*, COUNT(ai_chat_messages.id) AS messages_count")
+                                  .group("ai_chat_sessions.id")
+                                  .order(updated_at: :desc)
+                                  .limit(30)
+                                  .load
+    if @active_chat_session.proposed_plan.present?
+      @dishes = Dish.order(:name)
+      @dishes_by_id = @dishes.index_by(&:id)
+      @copilot_target_plans_by_date = MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
+    else
+      @dishes = []
+      @dishes_by_id = {}
+      @copilot_target_plans_by_date = {}
+    end
+  end
+
+  # Loads state for the pantry & fridge inventory workspace (?mode=pantry).
+  #
+  # @return [void]
+  def load_pantry_workspace
+    @active_chat_session = resolve_active_pantry_session
+    @chat_sessions = []
+
+    pantry_items = Ingredient.in_pantry.order(:name).to_a
+    grouped = pantry_items.group_by(&:supermarket_section)
+    ordered_keys = grouped.keys.sort_by { |section| Ingredient::SECTIONS.index(section) || Ingredient::SECTIONS.length }
+    @pantry_sections = ordered_keys.each_with_object({}) { |sec, hash| hash[sec] = grouped[sec] }
+    @pantry_items_count = pantry_items.size
+    @stale_perishables_count = pantry_items.count(&:stale_perishable?)
+  end
+
+  # Finds the single active menu-mode AiChatSession or creates a default initial session.
   #
   # @return [AiChatSession]
-  def resolve_active_chat_session
+  def resolve_active_menu_session
     if session[:active_ai_chat_session_id].present?
-      found = AiChatSession.includes(:ai_chat_messages).find_by(id: session[:active_ai_chat_session_id])
+      found = AiChatSession.menu_mode.includes(:ai_chat_messages).find_by(id: session[:active_ai_chat_session_id])
       return found if found
     end
 
-    latest = AiChatSession.includes(:ai_chat_messages).order(updated_at: :desc).first
+    latest = AiChatSession.menu_mode.includes(:ai_chat_messages).order(updated_at: :desc).first
     return latest if latest
 
     created = AiChatSession.create!(
       title: "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m')})",
+      mode: "menu",
       parameters: AiChatSession::DEFAULT_PARAMETERS,
       week_start_date: PlanningWeek.default_for_planning.start_date
     )
     session[:active_ai_chat_session_id] = created.id
+    created
+  end
+
+  # Finds the dedicated active pantry-mode AiChatSession or creates one.
+  #
+  # @return [AiChatSession]
+  def resolve_active_pantry_session
+    if session[:active_pantry_chat_session_id].present?
+      found = AiChatSession.pantry_mode.includes(:ai_chat_messages).find_by(id: session[:active_pantry_chat_session_id])
+      return found if found
+    end
+
+    latest = AiChatSession.pantry_mode.includes(:ai_chat_messages).order(updated_at: :desc).first
+    if latest
+      session[:active_pantry_chat_session_id] = latest.id
+      return latest
+    end
+
+    created = AiChatSession.create!(
+      title: t("ai_chat_sessions.pantry.default_title"),
+      mode: "pantry"
+    )
+    session[:active_pantry_chat_session_id] = created.id
     created
   end
 
@@ -173,6 +284,24 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def set_chat_session
     @chat_session = AiChatSession.find(params.expect(:id))
+  end
+
+  # Ensures menu-only actions cannot target a pantry-mode session.
+  #
+  # @return [void]
+  def require_menu_mode!
+    return if @chat_session.menu_mode?
+
+    redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode")
+  end
+
+  # Ensures pantry-only actions cannot target a menu-mode session.
+  #
+  # @return [void]
+  def require_pantry_mode!
+    return if @chat_session.pantry_mode?
+
+    redirect_to ai_chat_path(mode: "pantry"), alert: t("ai_chat_sessions.controller.invalid_mode")
   end
 
   # Safely extracts permitted plan_overrides keyed by canonical weekday names.

@@ -53,4 +53,81 @@ RSpec.describe Ingredient, type: :model do
       expect(association.options[:through]).to eq :dish_ingredients
     end
   end
+
+  describe 'pantry stock tracking' do
+    include ActiveSupport::Testing::TimeHelpers
+
+    it 'defaults stock_status to out_of_stock and validates allowed values and quantity length' do
+      ingredient = Ingredient.create!(name: 'Plátano maduro', supermarket_section: 'Verdulería')
+      expect(ingredient.stock_status).to eq('out_of_stock')
+      expect(ingredient.out_of_stock?).to be(true)
+      expect(ingredient.in_stock?).to be(false)
+      expect(ingredient.low_stock?).to be(false)
+      expect(ingredient.available_at_home?).to be(false)
+
+      ingredient.stock_status = 'unknown'
+      expect(ingredient).not_to be_valid
+
+      ingredient.stock_status = 'in_stock'
+      ingredient.stock_quantity = 'a' * 121
+      expect(ingredient).not_to be_valid
+    end
+
+    it 'filters by in_stock, low_stock, in_pantry, and stale_perishables scopes' do
+      travel_to Time.zone.local(2026, 12, 4, 12, 0, 0) do
+        fresh_ok = Ingredient.create!(
+          name: 'Pechuga de pollo', supermarket_section: 'Carnicería',
+          pantry_staple: false, stock_status: 'in_stock', stock_quantity: '1 kg', stock_updated_at: 2.days.ago
+        )
+        fresh_stale = Ingredient.create!(
+          name: 'Plátano maduro', supermarket_section: 'Verdulería',
+          pantry_staple: false, stock_status: 'in_stock', stock_quantity: '4 unidades', stock_updated_at: 8.days.ago
+        )
+        staple_old = Ingredient.create!(
+          name: 'Arroz blanco', supermarket_section: 'Víveres',
+          pantry_staple: true, stock_status: 'in_stock', stock_updated_at: 14.days.ago
+        )
+        staple_low = Ingredient.create!(
+          name: 'Aceite vegetal', supermarket_section: 'Despensa',
+          pantry_staple: true, stock_status: 'low', stock_updated_at: 1.day.ago
+        )
+        out = Ingredient.create!(
+          name: 'Cebolla', supermarket_section: 'Verdulería',
+          pantry_staple: false, stock_status: 'out_of_stock'
+        )
+
+        expect(described_class.in_stock).to contain_exactly(fresh_ok, fresh_stale, staple_old)
+        expect(described_class.low_stock).to contain_exactly(staple_low)
+        expect(described_class.in_pantry).to contain_exactly(fresh_ok, fresh_stale, staple_old, staple_low)
+        expect(described_class.stale_perishables).to contain_exactly(fresh_stale)
+
+        expect(fresh_stale.stale_perishable?).to be(true)
+        expect(fresh_stale.stock_age_days).to eq(8)
+        expect(staple_old.stale_perishable?).to be(false)
+        expect(fresh_ok.stale_perishable?).to be(false)
+        expect(out.stock_age_days).to be_nil
+      end
+    end
+
+    it 'updates stock cleanly with update_stock! and clears quantity for out_of_stock or pantry staples' do
+      travel_to Time.zone.local(2026, 12, 4, 15, 30, 0) do
+        chicken = Ingredient.create!(name: 'Pollo', supermarket_section: 'Carnicería', pantry_staple: false)
+        chicken.update_stock!(status: 'in_stock', quantity: '1 kg')
+        expect(chicken.reload.stock_status).to eq('in_stock')
+        expect(chicken.stock_quantity).to eq('1 kg')
+        expect(chicken.stock_updated_at).to eq(Time.current)
+
+        chicken.update_stock!(status: 'low')
+        expect(chicken.reload.stock_quantity).to eq('1 kg')
+
+        chicken.update_stock!(status: 'out_of_stock')
+        expect(chicken.reload.stock_quantity).to be_nil
+
+        rice = Ingredient.create!(name: 'Arroz', supermarket_section: 'Víveres', pantry_staple: true)
+        rice.update_stock!(status: 'in_stock', quantity: '2 kg')
+        expect(rice.reload.stock_status).to eq('in_stock')
+        expect(rice.stock_quantity).to be_nil
+      end
+    end
+  end
 end

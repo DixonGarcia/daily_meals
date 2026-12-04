@@ -99,11 +99,13 @@ RSpec.describe "FEAT-10 Household Diet Profile, Couple Daily UX, Cleanup & PWA",
       expect(manifest["theme_color"]).to eq("#ffffff")
       expect(manifest["background_color"]).to eq("#f8f9fa")
       expect(manifest["short_name"]).to eq("DailyMeals")
+      expect(manifest["shortcuts"].first["url"]).to eq("/ai_chat?mode=pantry")
 
       get pwa_service_worker_path(format: :js)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("dailymeals-v4")
+      expect(response.body).to include("dailymeals-v5")
       expect(response.body).to include('url.pathname.startsWith("/ai_chat")')
+      expect(response.body).to include('url.pathname.startsWith("/pantry")')
       expect(response.body).to include("addEventListener(\"fetch\"")
     end
   end

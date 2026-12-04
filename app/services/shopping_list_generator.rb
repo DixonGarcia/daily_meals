@@ -110,42 +110,57 @@ class ShoppingListGenerator
         ingredient: ingredient,
         quantity: consolidate_quantities(quantities),
         dishes: dish_usage,
-        pantry_staple: ingredient.pantry_staple?
+        pantry_staple: ingredient.pantry_staple?,
+        stock_status: ingredient.stock_status,
+        stock_quantity: ingredient.stock_quantity,
+        stale_perishable: ingredient.stale_perishable?
       }
     end
 
     sort_sections(raw_sections)
   end
 
-  # Generates the shopping list partitioned into weekly fresh items and pantry staples.
+  # Generates the shopping list partitioned into weekly fresh items, active pantry staples
+  # (out_of_stock or low), and in-stock pantry staples (auto-collapsed in the UI).
   #
-  # @return [Hash] Hash containing :fresh, :pantry, :fresh_count, :pantry_count, and :total_count.
+  # @return [Hash] Hash containing :fresh, :pantry, :pantry_in_stock, :fresh_count,
+  #   :pantry_count, :pantry_in_stock_count, and :total_count.
   def generate_grouped
     full_list = generate
     fresh = {}
     pantry = {}
+    pantry_in_stock = {}
     fresh_count = 0
     pantry_count = 0
+    pantry_in_stock_count = 0
 
     full_list.each do |section, items|
       fresh_items, pantry_items = items.partition { |item| !item[:pantry_staple] }
+      in_stock_staples, needed_staples = pantry_items.partition { |item| item[:stock_status] == "in_stock" }
 
       if fresh_items.any?
         fresh[section] = fresh_items
         fresh_count += fresh_items.size
       end
 
-      if pantry_items.any?
-        pantry[section] = pantry_items
-        pantry_count += pantry_items.size
+      if needed_staples.any?
+        pantry[section] = needed_staples
+        pantry_count += needed_staples.size
+      end
+
+      if in_stock_staples.any?
+        pantry_in_stock[section] = in_stock_staples
+        pantry_in_stock_count += in_stock_staples.size
       end
     end
 
     {
       fresh: fresh,
       pantry: pantry,
+      pantry_in_stock: pantry_in_stock,
       fresh_count: fresh_count,
       pantry_count: pantry_count,
+      pantry_in_stock_count: pantry_in_stock_count,
       total_count: fresh_count + pantry_count
     }
   end
