@@ -41,7 +41,7 @@ RSpec.describe "FEAT-10 Household Diet Profile, Couple Daily UX, Cleanup & PWA",
 
     it "uses HouseholdSetting.current.servings_multiplier as default on /shopping_list" do
       HouseholdSetting.current.update!(servings_multiplier: 4)
-      MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: today_dish)
+      MealPlan.create!(date: PlanningWeek.default_for_planning.date_for_weekday("Monday"), lunch_dish: today_dish)
 
       get shopping_list_path
       expect(response).to have_http_status(:ok)
