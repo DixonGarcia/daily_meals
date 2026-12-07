@@ -245,14 +245,13 @@
       </div>
     </details>
   <% end %>
-
-  <%= render "settings/pantry_quick_add_modal" %>
 </div>
 
 <script>
   (function() {
-    const panel = document.getElementById("settings-pantry-panel");
-    if (!panel) return;
+    function initSettingsPantry() {
+      const panel = document.getElementById("settings-pantry-panel");
+      if (!panel) return;
 
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
     const errorBanner = document.getElementById("settings-pantry-error");
@@ -674,14 +673,12 @@
         }
       }
 
+      const defaultMode = modal.dataset.defaultMode || modeInput.value;
+
       function openModal(trigger) {
         lastTrigger = trigger || null;
         clearModalError();
-        if (modeInput.value === "existing") {
-          syncExistingSelectionFields();
-        } else {
-          syncQuantityAvailability();
-        }
+        setEntryMode(defaultMode);
         modal.hidden = false;
         const focusTarget = modeInput.value === "existing" ? ingredientSelect : nameInput;
         if (focusTarget) focusTarget.focus();
@@ -717,11 +714,25 @@
       });
 
       if (ingredientSelect) {
-        ingredientSelect.addEventListener("change", syncExistingSelectionFields);
+        ingredientSelect.addEventListener("change", function() {
+          clearModalError();
+          syncExistingSelectionFields();
+        });
+      }
+
+      if (nameInput) {
+        nameInput.addEventListener("input", clearModalError);
+      }
+
+      if (quantityInput) {
+        quantityInput.addEventListener("input", clearModalError);
       }
 
       if (stapleCheckbox) {
-        stapleCheckbox.addEventListener("change", syncQuantityAvailability);
+        stapleCheckbox.addEventListener("change", function() {
+          clearModalError();
+          syncQuantityAvailability();
+        });
       }
 
       quickAddForm.addEventListener("submit", function(event) {
@@ -772,6 +783,13 @@
             }
           });
       });
+    }
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", initSettingsPantry);
+    } else {
+      initSettingsPantry();
     }
   })();
 </script>

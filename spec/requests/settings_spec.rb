@@ -81,6 +81,9 @@ RSpec.describe "Settings & Integrations", type: :request do
         expect(doc.at_css("#pantry-quick-add-open-btn")).to be_present
         modal = doc.at_css("#pantry-quick-add-modal")
         expect(modal).to be_present
+        expect(modal["data-default-mode"]).to eq("existing")
+        expect(doc.at_css("section.card #pantry-quick-add-modal")).to be_nil
+        expect(doc.at_css(".settings-container > #pantry-quick-add-modal")).to be_present
         expect(modal.at_css("optgroup[label='#{I18n.t("settings.pantry.quick_add.group_out_of_stock")}']").text).to include("Cilantro agotado")
         expect(modal.at_css("optgroup[label='#{I18n.t("settings.pantry.quick_add.group_in_pantry")}']").text).to include("Pechuga de pollo")
 
@@ -139,6 +142,8 @@ RSpec.describe "Settings & Integrations", type: :request do
       expect(doc.at_css("details.pantry-staples-details")).to be_nil
       expect(doc.css(".pantry-metric-card[disabled]").size).to eq(3)
       expect(doc.at_css("#pantry-entry-mode")["value"]).to eq("new")
+      expect(doc.at_css("#pantry-quick-add-modal")["data-default-mode"]).to eq("new")
+      expect(doc.at_css("section.card #pantry-quick-add-modal")).to be_nil
       expect(doc.at_css("[data-entry-mode='existing']")["disabled"]).not_to be_nil
     end
 
