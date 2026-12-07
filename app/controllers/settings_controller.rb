@@ -1,7 +1,7 @@
-# Consolidates secondary configuration views (Household Diet Profile, Dishes Catalog, and API Integrations).
+# Consolidates secondary configuration views (Household Diet Profile, Pantry Index, Dishes Catalog, and API Integrations).
 class SettingsController < ApplicationController
   # Allowed tab identifiers for /settings.
-  VALID_TABS = %w[diet dishes integrations].freeze
+  VALID_TABS = %w[diet pantry dishes integrations].freeze
 
   # GET /settings
   # Renders the consolidated settings view with the requested active tab.
@@ -39,6 +39,8 @@ class SettingsController < ApplicationController
     case @active_tab
     when "diet"
       @household_setting ||= HouseholdSetting.current unless preserve_household
+    when "pantry"
+      load_pantry_index
     when "dishes"
       @dishes = Dish.includes(:ingredients).order(:name)
     when "integrations"
@@ -46,6 +48,21 @@ class SettingsController < ApplicationController
       @api_key = ApiKey.new
       @return_to = "settings"
     end
+  end
+
+  # Loads active household pantry items and out-of-stock pantry staples in a single query.
+  #
+  # @return [void]
+  def load_pantry_index
+    pantry_records = Ingredient.for_pantry_index.order(:name).to_a
+    active_items, @out_of_stock_staples = pantry_records.partition(&:available_at_home?)
+    grouped = active_items.group_by(&:supermarket_section)
+    ordered_keys = grouped.keys.sort_by { |section| Ingredient::SECTIONS.index(section) || Ingredient::SECTIONS.length }
+
+    @pantry_sections = ordered_keys.each_with_object({}) { |section, hash| hash[section] = grouped[section] }
+    @pantry_in_stock_count = active_items.count(&:in_stock?)
+    @pantry_low_stock_count = active_items.count(&:low_stock?)
+    @pantry_stale_count = active_items.count(&:stale_perishable?)
   end
 
   # Permits strong parameters for HouseholdSetting using Rails 8 params.expect.

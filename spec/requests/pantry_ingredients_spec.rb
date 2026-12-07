@@ -51,6 +51,20 @@ RSpec.describe "Pantry::Ingredients", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
     end
+
+    it "redirects back to /settings?tab=pantry when return_to=settings on HTML requests and ignores unsafe return_to values" do
+      patch pantry_ingredient_path(chicken),
+            params: { return_to: "settings", ingredient: { stock_status: "in_stock" } }
+      expect(response).to redirect_to(settings_path(tab: "pantry"))
+
+      patch pantry_ingredient_path(chicken),
+            params: { return_to: "settings", ingredient: { stock_status: "invalid" } }
+      expect(response).to redirect_to(settings_path(tab: "pantry"))
+
+      patch pantry_ingredient_path(chicken),
+            params: { return_to: "https://evil.example/phish", ingredient: { stock_status: "low" } }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry", tab: "inventory"))
+    end
   end
 
   describe "POST /pantry/clear_stale" do
@@ -61,6 +75,15 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       expect(plantain.reload.stock_status).to eq("out_of_stock")
       expect(plantain.stock_quantity).to be_nil
       expect(rice.reload.stock_status).to eq("in_stock")
+    end
+
+    it "redirects back to /settings?tab=pantry when return_to=settings and falls back for unknown return_to" do
+      post pantry_clear_stale_path, params: { return_to: "settings" }
+      expect(response).to redirect_to(settings_path(tab: "pantry"))
+      expect(plantain.reload.stock_status).to eq("out_of_stock")
+
+      post pantry_clear_stale_path, params: { return_to: "//evil.example" }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry", tab: "inventory"))
     end
   end
 

@@ -4143,16 +4143,23 @@ html {
 
   .settings-tabs {
     flex-wrap: nowrap;
-    gap: 0.15rem;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 0.25rem;
     margin-bottom: 0.85rem;
   }
 
+  .settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
   .settings-tab-link {
-    flex: 1;
+    flex: 0 0 auto;
     text-align: center;
     white-space: nowrap;
-    font-size: 0.74rem;
-    padding: 0.5rem 0.25rem;
+    font-size: 0.78rem;
+    padding: 0.52rem 0.6rem;
   }
 
   .settings-panel {
@@ -4938,7 +4945,233 @@ html {
 .pantry-toggle-btn:focus-visible,
 .btn-pantry-clear-stale:focus-visible,
 .btn-dock-restock:focus-visible,
-.shopping-pantry-in-stock-summary:focus-visible {
+.shopping-pantry-in-stock-summary:focus-visible,
+.pantry-metric-card:focus-visible,
+.pantry-staples-summary:focus-visible,
+.btn-utility-pill:focus-visible {
   outline: 2px solid var(--blue-high);
   outline-offset: 2px;
+}
+
+/* FEAT-20: Settings Pantry Index Tab */
+.settings-pantry-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.settings-pantry-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.settings-pantry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.btn-utility-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.82rem;
+  border-radius: 999px;
+  background: var(--color-body);
+  border: 1px solid #e0e2e5;
+  color: var(--color-secondary);
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-utility-pill:hover {
+  border-color: var(--color-primary);
+  background: var(--color-body-alt);
+}
+
+.btn-utility-lime {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+
+.btn-utility-lime:hover {
+  background: #8ab01c;
+  border-color: #8ab01c;
+}
+
+.settings-pantry-error {
+  margin: 0;
+}
+
+.pantry-metrics-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.pantry-metric-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
+  color: var(--color-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pantry-metric-card:hover {
+  border-color: var(--color-primary);
+}
+
+.pantry-metric-card.is-active {
+  background: var(--color-body);
+  border-color: var(--color-primary);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+}
+
+.pantry-metric-card.is-in-stock.is-active {
+  background: #f5fae8;
+  border-color: var(--color-primary);
+}
+
+.pantry-metric-card.is-low.is-active,
+.pantry-metric-card.is-stale.is-active {
+  background: #fff8e6;
+  border-color: #f5d07a;
+}
+
+.pantry-metric-count {
+  font-family: var(--font-family-title);
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color-secondary);
+}
+
+.pantry-metric-label {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--color-subtitle);
+}
+
+.pantry-search-row {
+  display: flex;
+}
+
+.pantry-search-input {
+  width: 100%;
+  margin: 0;
+}
+
+.pantry-staple-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: #f2f8e1;
+  border: 1px solid #d6ea9b;
+  color: #4d630c;
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
+.settings-pantry-empty,
+.settings-pantry-filter-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.pantry-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.pantry-staples-details {
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.pantry-staples-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 0.95rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.pantry-staples-summary::-webkit-details-marker {
+  display: none;
+}
+
+.pantry-staples-summary > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pantry-staples-details[open] .pantry-staples-chevron {
+  transform: rotate(180deg);
+}
+
+.pantry-staples-body {
+  padding: 0 0.8rem 0.8rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.pantry-staples-hint {
+  margin: 0.65rem 0 0.6rem;
+}
+
+@media (max-width: 640px) {
+  .pantry-metrics-strip {
+    gap: 0.4rem;
+  }
+
+  .pantry-metric-card {
+    padding: 0.55rem 0.55rem;
+  }
+
+  .pantry-metric-count {
+    font-size: 1.05rem;
+  }
+
+  .pantry-metric-label {
+    font-size: 0.71rem;
+  }
+
+  .settings-pantry-actions {
+    width: 100%;
+  }
+
+  .settings-pantry-actions .btn-utility-pill {
+    flex: 1 1 auto;
+  }
 }

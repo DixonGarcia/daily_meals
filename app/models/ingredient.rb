@@ -41,6 +41,7 @@ class Ingredient < ApplicationRecord
   scope :in_pantry, -> { where(stock_status: %w[in_stock low]) }
   scope :in_stock, -> { where(stock_status: "in_stock") }
   scope :low_stock, -> { where(stock_status: "low") }
+  scope :for_pantry_index, -> { in_pantry.or(where(pantry_staple: true, stock_status: "out_of_stock")) }
   scope :stale_perishables, -> {
     in_pantry.where(pantry_staple: false).where("stock_updated_at < ?", STALE_PERISHABLE_DAYS.days.ago)
   }

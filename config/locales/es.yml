@@ -402,6 +402,7 @@ es:
       title: "⚙️ Configuración"
       tabs:
         diet: "🥗 Dieta y Hogar"
+        pantry: "🥫 Despensa"
         dishes: "🍽️ Platos"
         history: "📚 Historial"
         integrations: "🔌 Integraciones"
@@ -430,6 +431,24 @@ es:
       guidelines_placeholder: "Ej. Pareja joven con bebé en Venezuela. Plan 2172 kcal por persona en almuerzos y cenas. Priorizar ingredientes locales de feria, estilo meal prep en 2 tandas (Lun-Mié y Jue-Sáb) y cenas rápidas adaptables sin sal para el bebé."
       submit: "💾 Guardar perfil del hogar"
       saved_notice: "¡Perfil de dieta y hogar actualizado con éxito!"
+    pantry:
+      title: "🥫 Despensa en casa"
+      subtitle: "Consulta y actualiza de un vistazo lo que tienes disponible en tu nevera y despensa."
+      open_ai_chat: "🤖 Actualizar con Chat IA"
+      open_catalog: "🥕 Catálogo de Ingredientes"
+      metrics_aria: "Resumen y filtros de despensa"
+      metric_in_stock: "En casa"
+      metric_low_stock: "Queda poco"
+      metric_stale: "Frescos > 7 días"
+      search_placeholder: "Buscar ingrediente o sección..."
+      search_aria: "Buscar en la despensa"
+      staple_badge: "Básico"
+      empty_title: "Tu despensa está vacía por ahora"
+      empty_subtitle: "Registra tus compras con voz o texto en el Chat IA o revisa tu catálogo de ingredientes."
+      filter_empty: "Ningún ingrediente coincide con tu búsqueda o filtro actual."
+      clear_filter: "Mostrar todo"
+      out_of_stock_staples_title: "Básicos de despensa agotados"
+      out_of_stock_staples_hint: "Básicos de compra quincenal o mensual marcados como agotados. Toca Hay o Poco para reponerlos."
   sessions:
     new:
       badge: "🔒 Uso Personal Protegido"

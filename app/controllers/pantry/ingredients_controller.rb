@@ -22,14 +22,14 @@ class Pantry::IngredientsController < ApplicationController
         }, status: :ok
       end
       format.html do
-        redirect_to ai_chat_path(mode: "pantry", tab: "inventory"),
+        redirect_to pantry_redirect_path,
                     notice: t("pantry.ingredients.updated", name: ingredient.name)
       end
     end
   rescue ActiveRecord::RecordInvalid => e
     respond_to do |format|
       format.json { render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_content }
-      format.html { redirect_to ai_chat_path(mode: "pantry", tab: "inventory"), alert: e.record.errors.full_messages.to_sentence }
+      format.html { redirect_to pantry_redirect_path, alert: e.record.errors.full_messages.to_sentence }
     end
   end
 
@@ -52,7 +52,7 @@ class Pantry::IngredientsController < ApplicationController
       t("pantry.ingredients.stale_cleared", count: cleared_count) :
       t("pantry.ingredients.no_stale")
 
-    redirect_to ai_chat_path(mode: "pantry", tab: "inventory"), notice: notice
+    redirect_to pantry_redirect_path, notice: notice
   end
 
   # POST /pantry/restock_from_shopping
@@ -102,6 +102,13 @@ class Pantry::IngredientsController < ApplicationController
   end
 
   private
+
+  # Resolves an allowlisted redirect destination for HTML pantry mutations.
+  #
+  # @return [String]
+  def pantry_redirect_path
+    params[:return_to] == "settings" ? settings_path(tab: "pantry") : ai_chat_path(mode: "pantry", tab: "inventory")
+  end
 
   # Safely extracts permitted restock items ({ ingredient_id:, quantity: }) from JSON/form params.
   #
