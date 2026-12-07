@@ -1,10 +1,12 @@
 namespace :agent do
   desc "Run the Weekly Planner Agent Eval Harness (SCENARIO=name optional, LIVE=1 for real Gemini)"
   task eval: :environment do
+    abort("Refusing to run Agent Eval Harness in production environment.") if Rails.env.production?
+
     live = ENV["LIVE"] == "1"
     scenario_name = ENV["SCENARIO"].presence
 
-    report = Agents::Evals::SuiteRunner.new(live: live, persist_report: true).run(scenario_name: scenario_name)
+    report = Agents::Evals::SuiteRunner.new(live: live, persist_report: scenario_name.nil?).run(scenario_name: scenario_name)
 
     puts "=== DailyMeals Agent Eval Harness (#{report[:mode]}) ==="
     puts "Pass rate: #{(report[:pass_rate] * 100).round(1)}% (#{report[:passed_scenarios]}/#{report[:total_scenarios]})"
@@ -32,6 +34,8 @@ namespace :agent do
   namespace :eval do
     desc "Compare a fresh Agent Eval run against a saved baseline JSON report (BASELINE=path optional)"
     task compare: :environment do
+      abort("Refusing to run Agent Eval Harness in production environment.") if Rails.env.production?
+
       baseline_path = ENV["BASELINE"].presence || Agents::Evals::SuiteRunner::REPORT_PATH
       baseline = Agents::Evals::SuiteRunner.load_latest_report(path: baseline_path)
       abort("No baseline report found at #{baseline_path}. Run `bin/rails agent:eval` first.") unless baseline
@@ -43,6 +47,7 @@ namespace :agent do
       puts "Pass rate delta:       #{format('%+.1f%%', diff[:pass_rate_delta] * 100)}"
       puts "Tool accuracy delta:   #{format('%+.1f%%', diff[:tool_usage_delta] * 100)}"
       puts "Constraint pass delta: #{format('%+.1f%%', diff[:constraint_pass_delta] * 100)}"
+      puts "Self-correction delta: #{format('%+.1f%%', diff[:self_correction_delta] * 100)}"
       puts "Token delta:           #{format('%+d', diff[:token_delta])}"
 
       abort("Eval regression detected!") if diff[:regressed]

@@ -9,7 +9,11 @@ class WeeklyPlannerJob < ApplicationJob
 
   # Serialize concurrent executions targeting the same ISO week when Solid Queue is active.
   limits_concurrency to: 1,
-                     key: ->(week_key: nil, **) { "weekly_planner:#{week_key.presence || PlanningWeek.upcoming.key}" },
+                     key: lambda { |*args, **kwargs|
+                       opts = args.first.is_a?(Hash) ? args.first : {}
+                       week_key = kwargs[:week_key] || opts[:week_key] || opts["week_key"]
+                       "weekly_planner:#{week_key.presence || PlanningWeek.upcoming.key}"
+                     },
                      duration: 10.minutes
 
   # Executes the guarded autonomous weekly planning workflow for the target ISO week.
@@ -44,12 +48,14 @@ class WeeklyPlannerJob < ApplicationJob
         target_week: target_week,
         trigger: "scheduled"
       )
+    rescue ActiveRecord::RecordNotUnique
+      guard.record_skip!(target_week: target_week, skip_reason: "already_running", trigger: "scheduled")
     end
   end
 
   private
 
-  # Acquires a non-blocking PostgreSQL transaction/session advisory lock keyed by ISO week
+  # Acquires a non-blocking PostgreSQL session advisory lock keyed by ISO week
   # to prevent duplicate parallel LLM invocations even outside Solid Queue.
   #
   # @param week_key [String]
@@ -57,12 +63,21 @@ class WeeklyPlannerJob < ApplicationJob
   # @return [Object]
   def with_week_advisory_lock(week_key)
     lock_id = Zlib.crc32("daily_meals:weekly_planner:#{week_key}") & 0x7fffffff
-    conn = ActiveRecord::Base.connection
-    acquired = conn.select_value("SELECT pg_try_advisory_lock(#{lock_id.to_i})")
-    begin
-      yield ActiveModel::Type::Boolean.new.cast(acquired)
-    ensure
-      conn.execute("SELECT pg_advisory_unlock(#{lock_id.to_i})") if acquired
+    ActiveRecord::Base.with_connection do |conn|
+      lock_sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_try_advisory_lock(?)", lock_id ])
+      acquired = ActiveModel::Type::Boolean.new.cast(conn.select_value(lock_sql)) == true
+      begin
+        yield acquired
+      ensure
+        if acquired
+          begin
+            unlock_sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock(?)", lock_id ])
+            conn.execute(unlock_sql)
+          rescue ActiveRecord::ActiveRecordError => e
+            Rails.logger.warn("[WeeklyPlannerJob] Failed to release advisory lock #{lock_id}: #{e.message}")
+          end
+        end
+      end
     end
   end
 end

@@ -40,15 +40,16 @@ module Agents
         report
       end
 
-      # Loads the latest persisted eval report from disk if present and valid JSON.
+      # Loads the latest persisted eval report from disk if present and valid JSON object.
       #
       # @param path [Pathname, String]
       # @return [Hash, nil]
       def self.load_latest_report(path: REPORT_PATH)
         return nil unless File.exist?(path)
 
-        JSON.parse(File.read(path))
-      rescue JSON::ParserError
+        parsed = JSON.parse(File.read(path))
+        parsed.is_a?(Hash) ? parsed : nil
+      rescue JSON::ParserError, SystemCallError
         nil
       end
 
@@ -64,15 +65,20 @@ module Agents
         pass_delta = (curr["pass_rate"].to_f - base["pass_rate"].to_f).round(4)
         tool_delta = (curr["avg_tool_usage_accuracy"].to_f - base["avg_tool_usage_accuracy"].to_f).round(4)
         constraint_delta = (curr["avg_constraint_pass_rate"].to_f - base["avg_constraint_pass_rate"].to_f).round(4)
+        self_correction_delta = (curr["self_correction_rate"].to_f - base["self_correction_rate"].to_f).round(4)
         token_delta = curr["total_tokens"].to_i - base["total_tokens"].to_i
 
-        regressed = pass_delta.negative? || tool_delta.negative? || constraint_delta.negative?
+        regressed = pass_delta.negative? ||
+                    tool_delta.negative? ||
+                    constraint_delta.negative? ||
+                    self_correction_delta.negative?
 
         {
           regressed: regressed,
           pass_rate_delta: pass_delta,
           tool_usage_delta: tool_delta,
           constraint_pass_delta: constraint_delta,
+          self_correction_delta: self_correction_delta,
           token_delta: token_delta
         }
       end
@@ -143,13 +149,15 @@ module Agents
         (values.sum.to_f / values.size).round(4)
       end
 
-      # Writes the aggregated report as formatted JSON to REPORT_PATH.
+      # Atomically writes the aggregated report as formatted JSON to REPORT_PATH.
       #
       # @param report [Hash]
       # @return [void]
       def write_report(report)
         FileUtils.mkdir_p(REPORT_PATH.dirname)
-        File.write(REPORT_PATH, JSON.pretty_generate(report))
+        tmp_path = REPORT_PATH.dirname.join("#{REPORT_PATH.basename}.tmp.#{Process.pid}.#{Thread.current.object_id}")
+        File.write(tmp_path, JSON.pretty_generate(report))
+        File.rename(tmp_path, REPORT_PATH)
       end
     end
   end

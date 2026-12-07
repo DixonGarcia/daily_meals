@@ -42,6 +42,8 @@ module Agents
 
       execute_loop!(agent_run, started_at, metrics)
       agent_run.reload
+    rescue ActiveRecord::RecordNotUnique
+      raise
     rescue GeminiClient::ConfigurationError => e
       mark_failed!(agent_run, started_at, metrics, I18n.t("agent_runs.errors.missing_api_key", default: e.message))
     rescue GeminiClient::ApiError, Timeout::Error => e

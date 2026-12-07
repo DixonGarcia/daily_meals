@@ -54,7 +54,7 @@ module Agents
         return blocked("existing_draft_or_approved", target_week, blocking_run: blocking_draft)
       end
 
-      running = AgentRun.for_week(target_week.key).where(status: "running").recent.first
+      running = AgentRun.for_week(target_week.key).active_running.recent.first
       if running
         return blocked("already_running", target_week, blocking_run: running)
       end

@@ -53,7 +53,7 @@ RSpec.describe "FEAT-21B Solid Queue zero-Redis production configuration" do
   describe "config/environments/production.rb and config/puma.rb" do
     it "uses :solid_queue adapter and supports optional SOLID_QUEUE_IN_PUMA fallback" do
       expect(production_env).to include("config.active_job.queue_adapter = :solid_queue")
-      expect(puma_config).to include('plugin :solid_queue if ENV["SOLID_QUEUE_IN_PUMA"]')
+      expect(puma_config).to include('plugin :solid_queue if %w[1 true yes].include?(ENV["SOLID_QUEUE_IN_PUMA"].to_s.downcase)')
       expect(root_dir.join("bin/jobs")).to be_executable
     end
   end

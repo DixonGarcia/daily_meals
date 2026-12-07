@@ -43,12 +43,14 @@ RSpec.describe "Agent Eval Harness", :eval do
         "pass_rate" => 1.0,
         "avg_tool_usage_accuracy" => 1.0,
         "avg_constraint_pass_rate" => 1.0,
+        "self_correction_rate" => 1.0,
         "total_tokens" => 5000
       }
       regressed = {
         "pass_rate" => 0.8,
         "avg_tool_usage_accuracy" => 0.9,
         "avg_constraint_pass_rate" => 0.8,
+        "self_correction_rate" => 0.5,
         "total_tokens" => 6500
       }
 
@@ -56,7 +58,46 @@ RSpec.describe "Agent Eval Harness", :eval do
 
       expect(diff[:regressed]).to be true
       expect(diff[:pass_rate_delta]).to be_within(0.001).of(-0.2)
+      expect(diff[:self_correction_delta]).to be_within(0.001).of(-0.5)
       expect(diff[:token_delta]).to eq(1500)
+    end
+
+    it "detects self_correction_rate regression even when other metrics remain unchanged" do
+      baseline = {
+        "pass_rate" => 1.0,
+        "avg_tool_usage_accuracy" => 1.0,
+        "avg_constraint_pass_rate" => 1.0,
+        "self_correction_rate" => 1.0,
+        "total_tokens" => 5000
+      }
+      current = baseline.merge("self_correction_rate" => 0.0)
+
+      diff = described_class.compare(current: current, baseline: baseline)
+
+      expect(diff[:regressed]).to be true
+      expect(diff[:self_correction_delta]).to eq(-1.0)
+    end
+
+    it "returns nil from load_latest_report when JSON is malformed or not a Hash" do
+      Tempfile.create([ "agent_eval", ".json" ]) do |file|
+        file.write("[1, 2, 3]")
+        file.flush
+        expect(described_class.load_latest_report(path: file.path)).to be_nil
+
+        file.rewind
+        file.truncate(0)
+        file.write("{invalid")
+        file.flush
+        expect(described_class.load_latest_report(path: file.path)).to be_nil
+      end
+    end
+
+    it "refuses to run destructive scenario seeding in production" do
+      allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new("production"))
+
+      expect {
+        Agents::Evals::Scenarios.seed_clean_catalog!
+      }.to raise_error(RuntimeError, /production/)
     end
   end
 

@@ -125,6 +125,21 @@ RSpec.describe Agents::ScheduledRunGuard do
       expect(result).to be_allowed
       expect(stale.reload.status).to eq("failed")
     end
+
+    it "ignores stale running runs in read-only mode (recover_stale: false) without mutating them" do
+      stale = AgentRun.create!(
+        trigger: "scheduled",
+        status: "running",
+        target_week_key: upcoming_week.key,
+        created_at: 20.minutes.ago,
+        updated_at: 20.minutes.ago
+      )
+
+      result = described_class.new.check(target_week: upcoming_week, recover_stale: false)
+
+      expect(result).to be_allowed
+      expect(stale.reload.status).to eq("running")
+    end
   end
 
   describe "#record_skip!" do

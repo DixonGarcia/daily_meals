@@ -3,7 +3,8 @@
 # weekly draft plan, Spanish rationale, and Human-in-the-Loop approval status.
 #
 # @attr [String] trigger Origin of the run ("manual" or "scheduled").
-# @attr [String] status Lifecycle state ("running", "awaiting_approval", "approved", "discarded", or "failed").
+# @attr [String] status Lifecycle state ("running", "awaiting_approval", "approved", "discarded", "failed", or "skipped").
+# @attr [String, nil] skip_reason Machine-readable reason when status is "skipped" (0 LLM tokens consumed).
 # @attr [String] target_week_key Canonical ISO week key (e.g. "2026-W50").
 # @attr [Date] week_start_date Monday date of the target ISO week.
 # @attr [String] goal_prompt Optional owner instructions for this run.
@@ -65,6 +66,7 @@ class AgentRun < ApplicationRecord
 
   scope :recent, -> { order(created_at: :desc, id: :desc) }
   scope :awaiting_approval, -> { where(status: "awaiting_approval") }
+  scope :active_running, -> { where(status: "running").where("updated_at >= ?", STALE_RUNNING_TIMEOUT.ago) }
   scope :skipped, -> { where(status: "skipped") }
   scope :scheduled, -> { where(trigger: "scheduled") }
   scope :manual, -> { where(trigger: "manual") }

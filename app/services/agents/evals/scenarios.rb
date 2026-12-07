@@ -61,10 +61,14 @@ module Agents
       end
 
       # Seeds a clean isolated database state with the standard Venezuelan catalog.
+      # Refuses to run in production to prevent locking or modifying live household tables.
       #
       # @param limit [Integer, nil] Optional cap on number of dishes created.
       # @return [Hash{String => Object}] Seeded dishes and ingredients indexed by name.
+      # @raise [RuntimeError] When invoked in Rails production environment.
       def self.seed_clean_catalog!(limit: nil)
+        raise "Refusing to seed eval catalog in production environment." if Rails.env.production?
+
         AgentStep.delete_all
         AgentRun.delete_all
         MealPlan.delete_all

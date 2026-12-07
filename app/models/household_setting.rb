@@ -5,6 +5,7 @@
 # @attr [Integer] servings_multiplier Default number of household servings (1..10).
 # @attr [String] diet_guidelines Free-text Spanish rules describing the household diet,
 #   meal-prep preferences, local ingredients, and baby-friendly cooking notes.
+# @attr [Boolean] auto_plan_enabled Whether the Friday scheduled weekly planner job is active.
 class HouseholdSetting < ApplicationRecord
   # Default number of servings for a couple household.
   DEFAULT_SERVINGS = 2

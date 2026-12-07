@@ -71,4 +71,43 @@ RSpec.describe WeeklyPlannerJob, type: :job do
     expect(result).to be_awaiting_approval
     expect(result.target_week_key).to eq(custom_week.key)
   end
+
+  it "computes concurrency_key safely for default args, keyword args, and positional hash args" do
+    custom_week = upcoming_week.next
+
+    expect(described_class.new.concurrency_key).to include("weekly_planner:#{upcoming_week.key}")
+    expect(described_class.new(week_key: custom_week.key, force_when_disabled: true).concurrency_key)
+      .to include("weekly_planner:#{custom_week.key}")
+    expect(described_class.new({ "week_key" => custom_week.key }).concurrency_key)
+      .to include("weekly_planner:#{custom_week.key}")
+  end
+
+  it "records a skipped already_running run with 0 LLM calls when the PostgreSQL advisory lock is already held" do
+    runner = instance_double(Agents::Runner)
+    allow(Agents::Runner).to receive(:new).and_return(runner)
+    expect(runner).not_to receive(:run!)
+
+    job = described_class.new
+    allow(job).to receive(:with_week_advisory_lock).and_yield(false)
+
+    run = job.perform
+    expect(run).to be_skipped
+    expect(run.skip_reason).to eq("already_running")
+    expect(run.total_tokens).to eq(0)
+  end
+
+  it "records a skipped already_running run when Agents::Runner raises ActiveRecord::RecordNotUnique" do
+    runner = instance_double(Agents::Runner)
+    allow(Agents::Runner).to receive(:new).and_return(runner)
+    allow(runner).to receive(:run!).and_raise(ActiveRecord::RecordNotUnique, "duplicate running week")
+
+    run = nil
+    expect {
+      run = described_class.perform_now
+    }.to change(AgentRun, :count).by(1)
+
+    expect(run).to be_skipped
+    expect(run.skip_reason).to eq("already_running")
+    expect(run.total_tokens).to eq(0)
+  end
 end

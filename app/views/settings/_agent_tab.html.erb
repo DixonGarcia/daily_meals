@@ -1,6 +1,6 @@
 <div class="settings-agent-stack">
   <!-- Autonomous Friday Schedule & Toggle -->
-  <section class="card settings-panel settings-agent-card">
+  <section class="card settings-panel">
     <div class="settings-agent-header">
       <div>
         <h3 class="section-subtitle settings-panel-title"><%= t("settings.agent.title") %></h3>
@@ -17,9 +17,9 @@
         <span class="settings-agent-meta-value"><%= t("settings.agent.schedule_value") %></span>
       </div>
 
-      <%= form_with model: @household_setting, url: update_agent_settings_path, method: :patch, local: true, class: "settings-agent-toggle-form" do |f| %>
+      <%= form_with model: @household_setting, url: update_agent_settings_path, method: :patch, local: true do |f| %>
         <%= f.hidden_field :auto_plan_enabled, value: @household_setting.auto_plan_enabled? ? "0" : "1" %>
-        <button type="submit" class="<%= @household_setting.auto_plan_enabled? ? 'btn-neutral' : 'btn-lime' %> settings-agent-toggle-btn">
+        <button type="submit" class="<%= @household_setting.auto_plan_enabled? ? 'btn-secondary' : 'btn-action' %>">
           <%= @household_setting.auto_plan_enabled? ? t("settings.agent.pause_button") : t("settings.agent.enable_button") %>
         </button>
       <% end %>
@@ -27,7 +27,7 @@
   </section>
 
   <!-- Live Quota Guard for Upcoming Week -->
-  <section class="card settings-panel settings-agent-card">
+  <section class="card settings-panel">
     <div class="settings-agent-header">
       <div>
         <h3 class="section-subtitle settings-panel-title">
@@ -52,14 +52,14 @@
           <%= t("settings.agent.enqueue_button") %>
         </button>
       <% end %>
-      <a href="<%= agent_runs_path %>" class="btn-neutral">
+      <a href="<%= agent_runs_path %>" class="btn-secondary">
         <%= t("settings.agent.open_inspector_link") %>
       </a>
     </div>
   </section>
 
   <!-- Filterable Run & Skip History -->
-  <section class="card settings-panel settings-agent-card">
+  <section class="card settings-panel">
     <div class="settings-agent-header">
       <h3 class="section-subtitle settings-panel-title"><%= t("settings.agent.history_title") %></h3>
     </div>
@@ -104,7 +104,7 @@
   </section>
 
   <!-- Latest Eval Harness Summary -->
-  <section class="card settings-panel settings-agent-card">
+  <section class="card settings-panel">
     <h3 class="section-subtitle settings-panel-title"><%= t("settings.agent.eval_title") %></h3>
     <% if @latest_eval_report.present? %>
       <div class="settings-agent-eval-grid">
