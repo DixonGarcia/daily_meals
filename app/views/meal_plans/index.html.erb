@@ -85,6 +85,18 @@
       </div>
     </div>
 
+    <% if authenticated? && @pending_agent_run.present? %>
+      <div class="agent-pending-banner" role="status">
+        <div class="agent-pending-copy">
+          <span class="agent-pending-title"><%= t("agent_runs.banner.title", range: @pending_agent_run.target_week.formatted_range) %></span>
+          <span class="agent-pending-sub"><%= t("agent_runs.banner.subtitle") %></span>
+        </div>
+        <a href="<%= agent_run_path(@pending_agent_run) %>" class="btn-action agent-pending-cta">
+          <%= t("agent_runs.banner.review_cta") %>
+        </a>
+      </div>
+    <% end %>
+
     <% if @view_mode == "day" %>
       <div class="calendar-single-day">
         <%= render "meal_plans/day_card",
@@ -139,6 +151,9 @@
                             form_class: "empty-week-copy-form",
                             class: "btn-primary empty-week-copy-btn" %>
             <% end %>
+            <a href="<%= agent_runs_path(week: @week.key) %>" class="btn-action empty-week-agent-btn">
+              <%= t('meal_plans.index.plan_with_agent') %>
+            </a>
             <a href="<%= ai_chat_path(week: @week.key) %>" class="btn-secondary empty-week-ai-btn">
               <%= t('meal_plans.index.plan_with_ai') %>
             </a>

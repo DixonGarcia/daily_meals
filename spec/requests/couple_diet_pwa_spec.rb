@@ -103,8 +103,9 @@ RSpec.describe "FEAT-10 Household Diet Profile, Couple Daily UX, Cleanup & PWA",
 
       get pwa_service_worker_path(format: :js)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("dailymeals-v5")
+      expect(response.body).to include("dailymeals-v6")
       expect(response.body).to include('url.pathname.startsWith("/ai_chat")')
+      expect(response.body).to include('url.pathname.startsWith("/agent_runs")')
       expect(response.body).to include('url.pathname.startsWith("/pantry")')
       expect(response.body).to include("addEventListener(\"fetch\"")
     end
