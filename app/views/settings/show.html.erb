@@ -10,6 +10,12 @@
        class="settings-tab-link <%= 'active' if @active_tab == 'diet' %>">
       <%= t('settings.show.tabs.diet') %>
     </a>
+    <a href="<%= settings_path(tab: 'pantry') %>"
+       role="tab"
+       aria-selected="<%= @active_tab == 'pantry' %>"
+       class="settings-tab-link <%= 'active' if @active_tab == 'pantry' %>">
+      <%= t('settings.show.tabs.pantry') %>
+    </a>
     <a href="<%= settings_path(tab: 'dishes') %>"
        role="tab"
        aria-selected="<%= @active_tab == 'dishes' %>"
@@ -60,6 +66,10 @@
 
         <%= f.submit t('settings.diet.submit'), class: "btn-action settings-submit-btn" %>
       <% end %>
+    </section>
+  <% elsif @active_tab == "pantry" %>
+    <section class="card settings-panel settings-panel-pantry">
+      <%= render "settings/pantry_index" %>
     </section>
   <% elsif @active_tab == "dishes" %>
     <section class="card settings-panel settings-panel-dishes">

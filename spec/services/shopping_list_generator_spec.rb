@@ -1,6 +1,12 @@
 require 'rails_helper'
 
 RSpec.describe ShoppingListGenerator do
+  include ActiveSupport::Testing::TimeHelpers
+
+  around do |example|
+    travel_to(Time.zone.local(2026, 12, 2, 12, 0, 0)) { example.run }
+  end
+
   let!(:beef) { Ingredient.create!(name: 'Carne molida', supermarket_section: 'Carnicería') }
   let!(:chicken) { Ingredient.create!(name: 'Pechuga de pollo', supermarket_section: 'Carnicería') }
   let!(:potato) { Ingredient.create!(name: 'Papa', supermarket_section: 'Verdulería') }

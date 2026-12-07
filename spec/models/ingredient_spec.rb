@@ -109,6 +109,32 @@ RSpec.describe Ingredient, type: :model do
       end
     end
 
+    it 'returns active pantry items plus out-of-stock staples in for_pantry_index scope' do
+      fresh_in = Ingredient.create!(
+        name: 'Tomate perita', supermarket_section: 'Verdulería',
+        pantry_staple: false, stock_status: 'in_stock'
+      )
+      fresh_low = Ingredient.create!(
+        name: 'Cebolla blanca', supermarket_section: 'Verdulería',
+        pantry_staple: false, stock_status: 'low'
+      )
+      fresh_out = Ingredient.create!(
+        name: 'Cilantro fresco', supermarket_section: 'Verdulería',
+        pantry_staple: false, stock_status: 'out_of_stock'
+      )
+      staple_out = Ingredient.create!(
+        name: 'Harina PAN', supermarket_section: 'Víveres',
+        pantry_staple: true, stock_status: 'out_of_stock'
+      )
+      staple_in = Ingredient.create!(
+        name: 'Sal marina', supermarket_section: 'Despensa',
+        pantry_staple: true, stock_status: 'in_stock'
+      )
+
+      expect(described_class.for_pantry_index).to contain_exactly(fresh_in, fresh_low, staple_out, staple_in)
+      expect(described_class.for_pantry_index).not_to include(fresh_out)
+    end
+
     it 'updates stock cleanly with update_stock! and clears quantity for out_of_stock or pantry staples' do
       travel_to Time.zone.local(2026, 12, 4, 15, 30, 0) do
         chicken = Ingredient.create!(name: 'Pollo', supermarket_section: 'Carnicería', pantry_staple: false)

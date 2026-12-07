@@ -1,0 +1,395 @@
+<div id="settings-pantry-panel" class="settings-pantry-panel">
+  <div class="settings-pantry-header">
+    <div>
+      <h3 class="section-subtitle settings-panel-title"><%= t("settings.pantry.title") %></h3>
+      <p class="settings-subtitle settings-panel-intro"><%= t("settings.pantry.subtitle") %></p>
+    </div>
+    <div class="settings-pantry-actions">
+      <a href="<%= ai_chat_path(mode: "pantry") %>" class="btn-utility-pill">
+        <%= t("settings.pantry.open_ai_chat") %>
+      </a>
+      <a href="<%= ingredients_path %>" class="btn-utility-pill">
+        <%= t("settings.pantry.open_catalog") %>
+      </a>
+    </div>
+  </div>
+
+  <div id="settings-pantry-error" class="flash flash-alert settings-pantry-error" role="alert" hidden></div>
+
+  <div class="pantry-metrics-strip" role="group" aria-label="<%= t("settings.pantry.metrics_aria") %>">
+    <button type="button"
+            class="pantry-metric-card is-in-stock"
+            data-pantry-filter="in_stock"
+            aria-pressed="false"
+            <%= "disabled" if @pantry_sections.empty? %>>
+      <span class="pantry-metric-count" data-metric-count="in_stock"><%= @pantry_in_stock_count %></span>
+      <span class="pantry-metric-label"><%= t("settings.pantry.metric_in_stock") %></span>
+    </button>
+    <button type="button"
+            class="pantry-metric-card is-low"
+            data-pantry-filter="low"
+            aria-pressed="false"
+            <%= "disabled" if @pantry_sections.empty? %>>
+      <span class="pantry-metric-count" data-metric-count="low"><%= @pantry_low_stock_count %></span>
+      <span class="pantry-metric-label"><%= t("settings.pantry.metric_low_stock") %></span>
+    </button>
+    <button type="button"
+            class="pantry-metric-card is-stale"
+            data-pantry-filter="stale"
+            aria-pressed="false"
+            <%= "disabled" if @pantry_sections.empty? %>>
+      <span class="pantry-metric-count" data-metric-count="stale"><%= @pantry_stale_count %></span>
+      <span class="pantry-metric-label"><%= t("settings.pantry.metric_stale") %></span>
+    </button>
+  </div>
+
+  <% if @pantry_sections.any? %>
+    <div class="pantry-search-row">
+      <input type="search"
+             id="settings-pantry-search"
+             class="form-input pantry-search-input"
+             placeholder="<%= t("settings.pantry.search_placeholder") %>"
+             aria-label="<%= t("settings.pantry.search_aria") %>"
+             autocomplete="off">
+    </div>
+  <% end %>
+
+  <% if @pantry_stale_count.positive? %>
+    <div class="pantry-stale-bar">
+      <%= button_to t("ai_chat_sessions.pantry.clear_stale_button", count: @pantry_stale_count),
+                    pantry_clear_stale_path,
+                    method: :post,
+                    params: { return_to: "settings" },
+                    class: "btn-pantry-clear-stale",
+                    form_class: "pantry-clear-stale-form",
+                    data: {
+                      confirm: t("ai_chat_sessions.pantry.clear_stale_confirm", count: @pantry_stale_count),
+                      confirm_template: t("ai_chat_sessions.pantry.clear_stale_confirm", count: "__COUNT__"),
+                      stale_count: @pantry_stale_count,
+                      label_template: t("ai_chat_sessions.pantry.clear_stale_button", count: "__COUNT__")
+                    } %>
+    </div>
+  <% end %>
+
+  <% if @pantry_sections.empty? %>
+    <div class="pantry-empty-state settings-pantry-empty">
+      <h4 class="pantry-empty-title"><%= t("settings.pantry.empty_title") %></h4>
+      <p class="pantry-empty-subtitle"><%= t("settings.pantry.empty_subtitle") %></p>
+      <div class="pantry-empty-actions">
+        <a href="<%= ai_chat_path(mode: "pantry") %>" class="btn-utility-pill btn-utility-lime">
+          <%= t("settings.pantry.open_ai_chat") %>
+        </a>
+        <a href="<%= ingredients_path %>" class="btn-utility-pill">
+          <%= t("settings.pantry.open_catalog") %>
+        </a>
+      </div>
+    </div>
+  <% else %>
+    <div id="settings-pantry-sections" class="pantry-sections-list">
+      <% @pantry_sections.each do |section, items| %>
+        <div class="pantry-section-group" data-pantry-section="<%= section %>">
+          <div class="pantry-section-header">
+            <span><%= shopping_section_emoji(section) %> <%= section %></span>
+            <span class="pantry-section-count" data-section-count><%= items.size %></span>
+          </div>
+          <div class="pantry-items-list">
+            <% items.each do |ing| %>
+              <div class="pantry-inventory-row"
+                   data-ingredient-id="<%= ing.id %>"
+                   data-update-url="<%= pantry_ingredient_path(ing) %>"
+                   data-stock-status="<%= ing.stock_status %>"
+                   data-stale="<%= ing.stale_perishable? %>"
+                   data-search-text="<%= "#{ing.name} #{ing.supermarket_section}".downcase %>">
+                <div class="pantry-inv-main">
+                  <span class="pantry-inv-name"><%= ing.name %></span>
+                  <div class="pantry-inv-badges">
+                    <% if ing.stock_quantity.present? %>
+                      <span class="pantry-qty-badge"><%= ing.stock_quantity %></span>
+                    <% end %>
+                    <% if ing.pantry_staple? %>
+                      <span class="pantry-staple-badge"><%= t("settings.pantry.staple_badge") %></span>
+                    <% end %>
+                    <% if ing.stale_perishable? %>
+                      <span class="pantry-stale-badge">
+                        <%= t("ai_chat_sessions.pantry.stale_badge", days: ing.stock_age_days) %>
+                      </span>
+                    <% end %>
+                  </div>
+                </div>
+                <div class="pantry-status-toggles" role="group" aria-label="<%= ing.name %>">
+                  <button type="button"
+                          class="pantry-toggle-btn is-in-stock <%= "is-selected" if ing.in_stock? %>"
+                          aria-pressed="<%= ing.in_stock? %>"
+                          data-stock-status="in_stock">
+                    <%= t("ai_chat_sessions.pantry.status_in_stock") %>
+                  </button>
+                  <button type="button"
+                          class="pantry-toggle-btn is-low <%= "is-selected" if ing.low_stock? %>"
+                          aria-pressed="<%= ing.low_stock? %>"
+                          data-stock-status="low">
+                    <%= t("ai_chat_sessions.pantry.status_low_short") %>
+                  </button>
+                  <button type="button"
+                          class="pantry-toggle-btn is-out <%= "is-selected" if ing.out_of_stock? %>"
+                          aria-pressed="<%= ing.out_of_stock? %>"
+                          data-stock-status="out_of_stock">
+                    <%= t("ai_chat_sessions.pantry.status_out_of_stock") %>
+                  </button>
+                </div>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
+    </div>
+
+    <div id="settings-pantry-filter-empty" class="pantry-empty-state settings-pantry-filter-empty" hidden>
+      <p class="pantry-empty-subtitle"><%= t("settings.pantry.filter_empty") %></p>
+      <button type="button" id="settings-pantry-clear-filter" class="btn-utility-pill">
+        <%= t("settings.pantry.clear_filter") %>
+      </button>
+    </div>
+  <% end %>
+
+  <% if @out_of_stock_staples.any? %>
+    <details class="pantry-staples-details">
+      <summary class="pantry-staples-summary">
+        <span>
+          <%= t("settings.pantry.out_of_stock_staples_title") %>
+          <span class="pantry-count-pill"><%= @out_of_stock_staples.size %></span>
+        </span>
+        <span class="pantry-staples-chevron" aria-hidden="true">▾</span>
+      </summary>
+      <div class="pantry-staples-body">
+        <p class="settings-field-hint pantry-staples-hint"><%= t("settings.pantry.out_of_stock_staples_hint") %></p>
+        <div class="pantry-items-list">
+          <% @out_of_stock_staples.each do |ing| %>
+            <div class="pantry-inventory-row pantry-staple-out-row"
+                 data-ingredient-id="<%= ing.id %>"
+                 data-update-url="<%= pantry_ingredient_path(ing) %>"
+                 data-stock-status="<%= ing.stock_status %>"
+                 data-staple-out="true">
+              <div class="pantry-inv-main">
+                <span class="pantry-inv-name"><%= ing.name %></span>
+                <div class="pantry-inv-badges">
+                  <span class="pantry-qty-badge"><%= shopping_section_emoji(ing.supermarket_section) %> <%= ing.supermarket_section %></span>
+                </div>
+              </div>
+              <div class="pantry-status-toggles" role="group" aria-label="<%= ing.name %>">
+                <button type="button"
+                        class="pantry-toggle-btn is-in-stock"
+                        aria-pressed="false"
+                        data-stock-status="in_stock">
+                  <%= t("ai_chat_sessions.pantry.status_in_stock") %>
+                </button>
+                <button type="button"
+                        class="pantry-toggle-btn is-low"
+                        aria-pressed="false"
+                        data-stock-status="low">
+                  <%= t("ai_chat_sessions.pantry.status_low_short") %>
+                </button>
+                <button type="button"
+                        class="pantry-toggle-btn is-out is-selected"
+                        aria-pressed="true"
+                        data-stock-status="out_of_stock">
+                  <%= t("ai_chat_sessions.pantry.status_out_of_stock") %>
+                </button>
+              </div>
+            </div>
+          <% end %>
+        </div>
+      </div>
+    </details>
+  <% end %>
+</div>
+
+<script>
+  (function() {
+    const panel = document.getElementById("settings-pantry-panel");
+    if (!panel) return;
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+    const errorBanner = document.getElementById("settings-pantry-error");
+    const searchInput = document.getElementById("settings-pantry-search");
+    const sectionsContainer = document.getElementById("settings-pantry-sections");
+    const filterEmptyEl = document.getElementById("settings-pantry-filter-empty");
+    const clearFilterBtn = document.getElementById("settings-pantry-clear-filter");
+    const metricButtons = Array.from(panel.querySelectorAll(".pantry-metric-card[data-pantry-filter]"));
+    let activeFilter = null;
+
+    function normalizeText(value) {
+      return (value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    }
+
+    function showError(message) {
+      if (!errorBanner) return;
+      errorBanner.textContent = message;
+      errorBanner.hidden = false;
+    }
+
+    function clearError() {
+      if (!errorBanner) return;
+      errorBanner.hidden = true;
+      errorBanner.textContent = "";
+    }
+
+    function syncMetrics() {
+      if (!sectionsContainer) return;
+      const rows = Array.from(sectionsContainer.querySelectorAll(".pantry-inventory-row"));
+      const counts = {
+        in_stock: rows.filter(function(r) { return r.dataset.stockStatus === "in_stock"; }).length,
+        low: rows.filter(function(r) { return r.dataset.stockStatus === "low"; }).length,
+        stale: rows.filter(function(r) { return r.dataset.stale === "true"; }).length
+      };
+      Object.keys(counts).forEach(function(key) {
+        const el = panel.querySelector('[data-metric-count="' + key + '"]');
+        if (el) el.textContent = String(counts[key]);
+      });
+    }
+
+    function applyFilters() {
+      if (!sectionsContainer) return;
+      const query = normalizeText(searchInput ? searchInput.value : "");
+      let visibleTotal = 0;
+
+      sectionsContainer.querySelectorAll(".pantry-section-group").forEach(function(group) {
+        let visibleInGroup = 0;
+        group.querySelectorAll(".pantry-inventory-row").forEach(function(row) {
+          const matchesQuery = !query || normalizeText(row.dataset.searchText).includes(query);
+          let matchesMetric = true;
+          if (activeFilter === "in_stock") {
+            matchesMetric = row.dataset.stockStatus === "in_stock";
+          } else if (activeFilter === "low") {
+            matchesMetric = row.dataset.stockStatus === "low";
+          } else if (activeFilter === "stale") {
+            matchesMetric = row.dataset.stale === "true";
+          }
+          const visible = matchesQuery && matchesMetric;
+          row.hidden = !visible;
+          if (visible) {
+            visibleInGroup += 1;
+            visibleTotal += 1;
+          }
+        });
+
+        group.hidden = visibleInGroup === 0;
+        const countEl = group.querySelector("[data-section-count]");
+        if (countEl) countEl.textContent = String(visibleInGroup);
+      });
+
+      if (filterEmptyEl) {
+        filterEmptyEl.hidden = visibleTotal > 0;
+      }
+    }
+
+    metricButtons.forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        if (!sectionsContainer || btn.disabled) return;
+        const nextFilter = btn.dataset.pantryFilter;
+        activeFilter = activeFilter === nextFilter ? null : nextFilter;
+        metricButtons.forEach(function(other) {
+          const isSelected = other.dataset.pantryFilter === activeFilter;
+          other.classList.toggle("is-active", isSelected);
+          other.setAttribute("aria-pressed", isSelected ? "true" : "false");
+        });
+        applyFilters();
+      });
+    });
+
+    if (searchInput) {
+      searchInput.addEventListener("input", applyFilters);
+    }
+
+    if (clearFilterBtn) {
+      clearFilterBtn.addEventListener("click", function() {
+        activeFilter = null;
+        if (searchInput) searchInput.value = "";
+        metricButtons.forEach(function(btn) {
+          btn.classList.remove("is-active");
+          btn.setAttribute("aria-pressed", "false");
+        });
+        applyFilters();
+      });
+    }
+
+    panel.querySelectorAll(".pantry-inventory-row").forEach(function(row) {
+      const updateUrl = row.dataset.updateUrl;
+      const rowButtons = Array.from(row.querySelectorAll(".pantry-toggle-btn"));
+      const isOutStapleRow = row.dataset.stapleOut === "true";
+
+      rowButtons.forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          const targetStatus = btn.dataset.stockStatus;
+          if (isOutStapleRow && targetStatus === "out_of_stock") return;
+          if (!isOutStapleRow && row.dataset.stockStatus === targetStatus && row.dataset.stale !== "true") return;
+
+          let reloading = false;
+          clearError();
+          row.classList.add("is-saving");
+          rowButtons.forEach(function(b) { b.disabled = true; });
+
+          fetch(updateUrl, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+              "X-CSRF-Token": csrfToken
+            },
+            body: JSON.stringify({ ingredient: { stock_status: targetStatus } })
+          })
+            .then(function(res) {
+              if (!res.ok) throw new Error("Failed");
+              return res.json();
+            })
+            .then(function(data) {
+              if (data.stock_status === "out_of_stock" || isOutStapleRow) {
+                reloading = true;
+                window.location.reload();
+                return;
+              }
+
+              row.dataset.stockStatus = data.stock_status;
+              row.dataset.stale = data.stale_perishable ? "true" : "false";
+              rowButtons.forEach(function(other) {
+                const selected = other.dataset.stockStatus === data.stock_status;
+                other.classList.toggle("is-selected", selected);
+                other.setAttribute("aria-pressed", selected ? "true" : "false");
+              });
+
+              const staleBadge = row.querySelector(".pantry-stale-badge");
+              if (staleBadge && !data.stale_perishable) {
+                staleBadge.remove();
+                const clearBtn = panel.querySelector(".btn-pantry-clear-stale");
+                if (clearBtn) {
+                  const nextCount = Math.max(0, Number(clearBtn.dataset.staleCount || 0) - 1);
+                  clearBtn.dataset.staleCount = String(nextCount);
+                  if (nextCount === 0) {
+                    const staleBar = clearBtn.closest(".pantry-stale-bar");
+                    if (staleBar) staleBar.hidden = true;
+                  } else {
+                    if (clearBtn.dataset.labelTemplate) {
+                      clearBtn.textContent = clearBtn.dataset.labelTemplate.replace("__COUNT__", String(nextCount));
+                    }
+                    if (clearBtn.dataset.confirmTemplate) {
+                      clearBtn.setAttribute("data-confirm", clearBtn.dataset.confirmTemplate.replace("__COUNT__", String(nextCount)));
+                    }
+                  }
+                }
+              }
+
+              syncMetrics();
+              applyFilters();
+            })
+            .catch(function() {
+              showError("<%= j t("ai_chat_sessions.pantry.inventory_update_error") %>");
+            })
+            .finally(function() {
+              if (reloading) return;
+              row.classList.remove("is-saving");
+              rowButtons.forEach(function(b) { b.disabled = false; });
+            });
+        });
+      });
+    });
+  })();
+</script>

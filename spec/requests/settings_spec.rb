@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe "Settings & Integrations", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   describe "Navigation consolidation" do
     it "shows exactly 4 owner navbar links (Calendario, Compras, Chat IA, Configuración) and moves Platos into Settings" do
       get root_path
@@ -29,8 +31,100 @@ RSpec.describe "Settings & Integrations", type: :request do
       expect(response).to have_http_status(:success)
       expect(response.body).to include(I18n.t("settings.show.title"))
       expect(response.body).to include(I18n.t("settings.diet.title"))
+      expect(response.body).to include(I18n.t("settings.show.tabs.pantry"))
       expect(response.body).to include(I18n.t("settings.show.tabs.dishes"))
       expect(response.body).not_to include(I18n.t("settings.show.tabs.history"))
+    end
+
+    it "renders the Pantry index tab grouped by market section with metrics, 1-tap controls, and collapsed out-of-stock staples" do
+      travel_to Time.zone.local(2026, 12, 7, 10, 0, 0) do
+        Ingredient.create!(
+          name: "Plátano maduro", supermarket_section: "Verdulería",
+          pantry_staple: false, stock_status: "in_stock",
+          stock_quantity: "4 unidades", stock_updated_at: 8.days.ago
+        )
+        Ingredient.create!(
+          name: "Pechuga de pollo", supermarket_section: "Carnicería",
+          pantry_staple: false, stock_status: "in_stock",
+          stock_quantity: "1 kg", stock_updated_at: 1.day.ago
+        )
+        Ingredient.create!(
+          name: "Aceite de oliva", supermarket_section: "Despensa",
+          pantry_staple: true, stock_status: "low",
+          stock_updated_at: 10.days.ago
+        )
+        Ingredient.create!(
+          name: "Harina PAN", supermarket_section: "Víveres",
+          pantry_staple: true, stock_status: "out_of_stock"
+        )
+        Ingredient.create!(
+          name: "Cilantro agotado", supermarket_section: "Verdulería",
+          pantry_staple: false, stock_status: "out_of_stock"
+        )
+
+        get settings_path(tab: "pantry")
+        expect(response).to have_http_status(:success)
+
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css("#settings-pantry-panel")).to be_present
+        expect(response.body).to include(I18n.t("settings.pantry.title"))
+        expect(response.body).to include("Plátano maduro")
+        expect(response.body).to include("4 unidades")
+        expect(response.body).to include("Pechuga de pollo")
+        expect(response.body).to include("1 kg")
+        expect(response.body).to include("Aceite de oliva")
+        expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.stale_badge", days: 8))
+        expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.clear_stale_button", count: 1))
+        expect(response.body).to include("Harina PAN")
+        expect(response.body).not_to include("Cilantro agotado")
+
+        section_headers = doc.css(".pantry-section-group .pantry-section-header").map(&:text)
+        expect(section_headers.map { |text| text.include?("Verdulería") }.index(true)).to be < section_headers.map { |text| text.include?("Carnicería") }.index(true)
+        expect(section_headers.map { |text| text.include?("Carnicería") }.index(true)).to be < section_headers.map { |text| text.include?("Despensa") }.index(true)
+
+        staples_details = doc.at_css("details.pantry-staples-details")
+        expect(staples_details).to be_present
+        expect(staples_details["open"]).to be_nil
+        expect(staples_details.text).to include(I18n.t("settings.pantry.out_of_stock_staples_title"))
+        expect(staples_details.text).to include("Harina PAN")
+
+        expect(doc.at_css('[data-metric-count="in_stock"]').text.strip).to eq("2")
+        expect(doc.at_css('[data-metric-count="low"]').text.strip).to eq("1")
+        expect(doc.at_css('[data-metric-count="stale"]').text.strip).to eq("1")
+        expect(doc.css(".pantry-metric-card[disabled]")).to be_empty
+
+        clear_stale_form = doc.at_css("form[action='#{pantry_clear_stale_path}']")
+        expect(clear_stale_form).to be_present
+        expect(clear_stale_form.at_css("input[name='return_to'][value='settings']")).to be_present
+        expect(clear_stale_form.at_css("button.btn-pantry-clear-stale")["data-confirm-template"]).to include("__COUNT__")
+      end
+    end
+
+    it "renders a clear Spanish empty state when tab=pantry has no active inventory items" do
+      Ingredient.create!(
+        name: "Arroz blanco", supermarket_section: "Víveres",
+        pantry_staple: true, stock_status: "out_of_stock"
+      )
+
+      get settings_path(tab: "pantry")
+      expect(response).to have_http_status(:success)
+      doc = Nokogiri::HTML(response.body)
+      expect(response.body).to include(I18n.t("settings.pantry.empty_title"))
+      expect(response.body).to include(I18n.t("settings.pantry.empty_subtitle"))
+      expect(response.body).to include(ai_chat_path(mode: "pantry"))
+      expect(response.body).to include(ingredients_path)
+      expect(response.body).to include("Arroz blanco")
+      expect(doc.css(".pantry-metric-card[disabled]").size).to eq(3)
+    end
+
+    it "omits the out-of-stock staples block when there are no pantry ingredients at all" do
+      get settings_path(tab: "pantry")
+      expect(response).to have_http_status(:success)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css(".settings-pantry-empty")).to be_present
+      expect(doc.at_css("details.pantry-staples-details")).to be_nil
+      expect(doc.css(".pantry-metric-card[disabled]").size).to eq(3)
     end
 
     it "renders the Dishes catalog tab with Ingredientes and Add New Dish actions when tab=dishes" do

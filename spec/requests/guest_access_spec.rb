@@ -109,6 +109,9 @@ RSpec.describe "Guest Read-Only Access, Day/Week Toggle & Caracas Time Zone", ty
       get settings_path
       expect(response).to redirect_to(new_session_path)
 
+      get settings_path(tab: "pantry")
+      expect(response).to redirect_to(new_session_path)
+
       get ai_chat_path
       expect(response).to redirect_to(new_session_path)
 
