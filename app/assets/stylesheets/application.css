@@ -5196,6 +5196,7 @@ html {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  max-width: 100%;
   padding: 0.14rem 0.55rem;
   border-radius: 999px;
   background: var(--color-body);
@@ -5204,6 +5205,8 @@ html {
   font-family: inherit;
   font-size: 0.72rem;
   font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -5300,6 +5303,7 @@ html {
 .pantry-qty-input:focus-visible,
 .pantry-qty-action-btn:focus-visible,
 .pantry-mode-btn:focus-visible,
+.chat-history-close-btn:focus-visible,
 .pantry-status-radio-pill:focus-within {
   outline: 2px solid var(--blue-high);
   outline-offset: 2px;

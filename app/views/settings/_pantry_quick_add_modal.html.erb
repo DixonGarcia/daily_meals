@@ -37,6 +37,7 @@
                 role="tab"
                 class="pantry-mode-btn <%= "is-active" if default_mode == "existing" %>"
                 aria-selected="<%= default_mode == "existing" %>"
+                aria-controls="pantry-mode-existing-fields"
                 data-entry-mode="existing"
                 <%= "disabled" unless has_catalog %>>
           <%= t("settings.pantry.quick_add.mode_existing") %>
@@ -45,12 +46,13 @@
                 role="tab"
                 class="pantry-mode-btn <%= "is-active" if default_mode == "new" %>"
                 aria-selected="<%= default_mode == "new" %>"
+                aria-controls="pantry-mode-new-fields"
                 data-entry-mode="new">
           <%= t("settings.pantry.quick_add.mode_new") %>
         </button>
       </div>
 
-      <div id="pantry-mode-existing-fields" class="pantry-modal-section" <%= "hidden" unless default_mode == "existing" %>>
+      <div id="pantry-mode-existing-fields" role="tabpanel" class="pantry-modal-section" <%= "hidden" unless default_mode == "existing" %>>
         <div class="form-group pantry-modal-field">
           <label for="pantry-entry-ingredient-id" class="form-label">
             <%= t("settings.pantry.quick_add.ingredient_label") %>
@@ -85,7 +87,7 @@
         </div>
       </div>
 
-      <div id="pantry-mode-new-fields" class="pantry-modal-section" <%= "hidden" unless default_mode == "new" %>>
+      <div id="pantry-mode-new-fields" role="tabpanel" class="pantry-modal-section" <%= "hidden" unless default_mode == "new" %>>
         <% unless has_catalog %>
           <p class="settings-field-hint pantry-modal-hint"><%= t("settings.pantry.quick_add.catalog_empty_hint") %></p>
         <% end %>

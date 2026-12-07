@@ -101,6 +101,43 @@ RSpec.describe PantryManualEntryService do
       }.not_to change(Ingredient, :count)
     end
 
+    it "raises ValidationError when mode is invalid" do
+      expect {
+        described_class.new(
+          mode: "invalid_mode",
+          ingredient_id: chicken.id,
+          stock_status: "in_stock"
+        ).call!
+      }.to raise_error(PantryManualEntryService::ValidationError, I18n.t("pantry.manual_entry.invalid_mode"))
+    end
+
+    it "recovers gracefully when concurrent creation triggers ActiveRecord::RecordNotUnique" do
+      allow(Ingredient).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique, "duplicate key")
+      allow(Ingredient).to receive(:where).and_call_original
+      first_lookup = true
+      allow(Ingredient).to receive(:where).with("LOWER(name) = ?", "pechuga de pollo").and_wrap_original do |original, *args|
+        if first_lookup
+          first_lookup = false
+          Ingredient.none
+        else
+          original.call(*args)
+        end
+      end
+
+      ingredient = described_class.new(
+        mode: "new",
+        name: "Pechuga de pollo",
+        supermarket_section: "Carnicería",
+        pantry_staple: false,
+        stock_status: "in_stock",
+        stock_quantity: "500 g"
+      ).call!
+
+      expect(ingredient.id).to eq(chicken.id)
+      expect(ingredient.reload.stock_status).to eq("in_stock")
+      expect(ingredient.stock_quantity).to eq("500 g")
+    end
+
     it "raises ValidationError when stock_status is not in_stock or low" do
       expect {
         described_class.new(

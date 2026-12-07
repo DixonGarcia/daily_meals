@@ -4,6 +4,9 @@ class PantryManualEntryService
   # Raised when manual pantry entry input fails domain validation.
   class ValidationError < StandardError; end
 
+  # Permitted manual entry modes.
+  ALLOWED_MODES = %w[existing new].freeze
+
   # Stock statuses permitted when manually adding an ingredient to the pantry.
   ALLOWED_STATUSES = %w[in_stock low].freeze
 
@@ -32,6 +35,7 @@ class PantryManualEntryService
   # @raise [PantryManualEntryService::ValidationError] if mode, target ingredient, section, or status is invalid.
   # @raise [ActiveRecord::RecordInvalid] if ActiveRecord validations (e.g. stock_quantity length) fail.
   def call!
+    validate_mode!
     validate_status!
 
     ActiveRecord::Base.transaction do
@@ -42,6 +46,16 @@ class PantryManualEntryService
   end
 
   private
+
+  # Ensures the requested entry mode is explicitly supported.
+  #
+  # @return [void]
+  # @raise [ValidationError]
+  def validate_mode!
+    return if ALLOWED_MODES.include?(@mode)
+
+    raise ValidationError, I18n.t("pantry.manual_entry.invalid_mode")
+  end
 
   # Ensures the requested stock status is allowed for active pantry entries.
   #
@@ -87,10 +101,14 @@ class PantryManualEntryService
     existing = Ingredient.where("LOWER(name) = ?", @name.downcase).first
     return existing if existing
 
-    Ingredient.create!(
-      name: @name,
-      supermarket_section: @supermarket_section,
-      pantry_staple: @pantry_staple
-    )
+    ActiveRecord::Base.transaction(requires_new: true) do
+      Ingredient.create!(
+        name: @name,
+        supermarket_section: @supermarket_section,
+        pantry_staple: @pantry_staple
+      )
+    end
+  rescue ActiveRecord::RecordNotUnique
+    Ingredient.where("LOWER(name) = ?", @name.downcase).first!
   end
 end

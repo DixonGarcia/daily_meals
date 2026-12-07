@@ -59,14 +59,6 @@ class Pantry::IngredientsController < ApplicationController
     ingredient = Ingredient.find(params.expect(:id))
     pantry_params = params.expect(ingredient: [ :stock_status, :stock_quantity ])
 
-    if pantry_params.empty?
-      respond_to do |format|
-        format.json { render json: { error: t("pantry.ingredients.empty_update") }, status: :unprocessable_content }
-        format.html { redirect_to pantry_redirect_path, alert: t("pantry.ingredients.empty_update") }
-      end
-      return
-    end
-
     target_status = pantry_params.key?(:stock_status) ? pantry_params[:stock_status] : ingredient.stock_status
     quantity_arg = pantry_params.key?(:stock_quantity) ? pantry_params[:stock_quantity] : :keep
     ingredient.update_stock!(status: target_status, quantity: quantity_arg)

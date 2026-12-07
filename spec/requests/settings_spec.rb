@@ -138,6 +138,8 @@ RSpec.describe "Settings & Integrations", type: :request do
       expect(doc.at_css(".settings-pantry-empty")).to be_present
       expect(doc.at_css("details.pantry-staples-details")).to be_nil
       expect(doc.css(".pantry-metric-card[disabled]").size).to eq(3)
+      expect(doc.at_css("#pantry-entry-mode")["value"]).to eq("new")
+      expect(doc.at_css("[data-entry-mode='existing']")["disabled"]).not_to be_nil
     end
 
     it "renders the Dishes catalog tab with Ingredientes and Add New Dish actions when tab=dishes" do

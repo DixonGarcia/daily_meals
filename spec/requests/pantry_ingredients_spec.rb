@@ -118,6 +118,19 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       post pantry_ingredients_path,
            params: {
              pantry_entry: {
+               mode: "bogus",
+               ingredient_id: chicken.id,
+               stock_status: "in_stock"
+             }
+           },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(I18n.t("pantry.manual_entry.invalid_mode"))
+
+      post pantry_ingredients_path,
+           params: {
+             pantry_entry: {
                mode: "existing",
                ingredient_id: chicken.id,
                stock_status: "out_of_stock"
@@ -129,7 +142,7 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       expect(JSON.parse(response.body)["error"]).to eq(I18n.t("pantry.manual_entry.invalid_status"))
     end
 
-    it "redirects back to /settings?tab=pantry on HTML requests when return_to=settings" do
+    it "redirects back to /settings?tab=pantry on HTML requests when return_to=settings and ignores unsafe return_to" do
       post pantry_ingredients_path,
            params: {
              return_to: "settings",
@@ -144,6 +157,30 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       expect(response).to redirect_to(settings_path(tab: "pantry"))
       expect(chicken.reload.stock_status).to eq("in_stock")
       expect(chicken.stock_quantity).to eq("2 bandejas")
+
+      post pantry_ingredients_path,
+           params: {
+             return_to: "settings",
+             pantry_entry: {
+               mode: "new",
+               name: "",
+               supermarket_section: "Verdulería",
+               stock_status: "in_stock"
+             }
+           }
+      expect(response).to redirect_to(settings_path(tab: "pantry"))
+      expect(flash[:alert]).to eq(I18n.t("pantry.manual_entry.name_required"))
+
+      post pantry_ingredients_path,
+           params: {
+             return_to: "https://evil.example/phish",
+             pantry_entry: {
+               mode: "existing",
+               ingredient_id: chicken.id,
+               stock_status: "low"
+             }
+           }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry", tab: "inventory"))
     end
   end
 
@@ -198,13 +235,25 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       expect(rice.reload.stock_quantity).to be_nil
     end
 
-    it "rejects stock_quantity over 120 characters with unprocessable_content" do
+    it "rejects stock_quantity over 120 characters with a Spanish unprocessable_content error" do
       patch pantry_ingredient_path(plantain),
             params: { ingredient: { stock_quantity: "x" * 121 } },
             as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
+      error_msg = JSON.parse(response.body)["error"]
+      expect(error_msg).to include(I18n.t("activerecord.attributes.ingredient.stock_quantity"))
+      expect(error_msg).to include(I18n.t("errors.messages.too_long.other", count: 120))
       expect(plantain.reload.stock_quantity).to eq("4 unidades")
+    end
+
+    it "rejects unpermitted ingredient update payloads with bad_request and mutates nothing" do
+      patch pantry_ingredient_path(plantain),
+            params: { ingredient: { name: "Intento no permitido" } },
+            as: :json
+
+      expect(response).to have_http_status(:bad_request)
+      expect(plantain.reload.name).to eq("Plátano maduro")
     end
 
     it "rejects invalid stock_status with unprocessable_content" do

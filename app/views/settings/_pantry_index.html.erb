@@ -143,7 +143,7 @@
                                 data-qty-clear
                                 <%= "hidden" if ing.stock_quantity.blank? %>
                                 aria-label="<%= t("settings.pantry.quantity.clear_aria") %>">
-                          <%= t("settings.pantry.quantity.clear_aria") %>
+                          <%= t("settings.pantry.quantity.clear_button") %>
                         </button>
                         <button type="button"
                                 class="pantry-qty-action-btn is-cancel"
@@ -358,9 +358,47 @@
       });
     }
 
+    const inventoryErrorMessage = "<%= j t("ai_chat_sessions.pantry.inventory_update_error") %>";
     const addPillLabel = "<%= j t("settings.pantry.quantity.add_pill") %>";
     const qtyErrorMessage = "<%= j t("settings.pantry.quantity.update_error") %>";
     const quickAddErrorFallback = "<%= j t("settings.pantry.quick_add.generic_error") %>";
+    const quickAddSelect = document.getElementById("pantry-entry-ingredient-id");
+
+    function parseJsonResponse(res, fallbackMessage, onRedirect) {
+      if (res.redirected) {
+        if (typeof onRedirect === "function") onRedirect();
+        window.location.assign(res.url);
+        return new Promise(function() {});
+      }
+
+      const contentType = res.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
+      if (!res.ok) {
+        if (!isJson) throw new Error(fallbackMessage);
+        return res.json().catch(function() { return {}; }).then(function(body) {
+          throw new Error(body.error || fallbackMessage);
+        });
+      }
+
+      if (!isJson) throw new Error(fallbackMessage);
+      return res.json();
+    }
+
+    function syncQuickAddOption(ingredientId, data) {
+      if (!quickAddSelect || !ingredientId || !data) return;
+      const targetId = String(ingredientId);
+      const option = Array.from(quickAddSelect.options).find(function(opt) {
+        return opt.value === targetId;
+      });
+      if (!option) return;
+
+      if (typeof data.stock_status === "string") {
+        option.dataset.stockStatus = data.stock_status;
+      }
+      if (Object.prototype.hasOwnProperty.call(data, "stock_quantity")) {
+        option.dataset.stockQuantity = data.stock_quantity || "";
+      }
+    }
 
     function handleStaleState(row, data) {
       row.dataset.stale = data.stale_perishable ? "true" : "false";
@@ -390,17 +428,31 @@
       const updateUrl = row.dataset.updateUrl;
       const rowButtons = Array.from(row.querySelectorAll(".pantry-toggle-btn"));
       const isOutStapleRow = row.dataset.stapleOut === "true";
+      const qtyTrigger = row.querySelector("[data-qty-edit-trigger]");
+      const qtyEditor = row.querySelector("[data-qty-editor]");
+      const qtyInput = qtyEditor ? qtyEditor.querySelector(".pantry-qty-input") : null;
+      const qtySaveBtn = qtyEditor ? qtyEditor.querySelector("[data-qty-save]") : null;
+      const qtyClearBtn = qtyEditor ? qtyEditor.querySelector("[data-qty-clear]") : null;
+      const qtyCancelBtn = qtyEditor ? qtyEditor.querySelector("[data-qty-cancel]") : null;
+      const allRowControls = rowButtons.concat([qtyTrigger, qtyInput, qtySaveBtn, qtyClearBtn, qtyCancelBtn]).filter(Boolean);
+      let rowSaving = false;
+
+      function setRowSaving(saving) {
+        rowSaving = saving;
+        row.classList.toggle("is-saving", saving);
+        allRowControls.forEach(function(el) { el.disabled = saving; });
+      }
 
       rowButtons.forEach(function(btn) {
         btn.addEventListener("click", function() {
+          if (rowSaving) return;
           const targetStatus = btn.dataset.stockStatus;
           if (isOutStapleRow && targetStatus === "out_of_stock") return;
           if (!isOutStapleRow && row.dataset.stockStatus === targetStatus && row.dataset.stale !== "true") return;
 
           let reloading = false;
           clearError();
-          row.classList.add("is-saving");
-          rowButtons.forEach(function(b) { b.disabled = true; });
+          setRowSaving(true);
 
           fetch(updateUrl, {
             method: "PATCH",
@@ -412,8 +464,7 @@
             body: JSON.stringify({ ingredient: { stock_status: targetStatus } })
           })
             .then(function(res) {
-              if (!res.ok) throw new Error("Failed");
-              return res.json();
+              return parseJsonResponse(res, inventoryErrorMessage, function() { reloading = true; });
             })
             .then(function(data) {
               if (data.stock_status === "out_of_stock" || isOutStapleRow) {
@@ -429,31 +480,24 @@
                 other.setAttribute("aria-pressed", selected ? "true" : "false");
               });
 
+              syncQuickAddOption(row.dataset.ingredientId, data);
               handleStaleState(row, data);
               syncMetrics();
               applyFilters();
             })
-            .catch(function() {
-              showError("<%= j t("ai_chat_sessions.pantry.inventory_update_error") %>");
+            .catch(function(err) {
+              showError(err && err.message ? err.message : inventoryErrorMessage);
             })
             .finally(function() {
               if (reloading) return;
-              row.classList.remove("is-saving");
-              rowButtons.forEach(function(b) { b.disabled = false; });
+              setRowSaving(false);
             });
         });
       });
 
-      const qtyTrigger = row.querySelector("[data-qty-edit-trigger]");
-      const qtyEditor = row.querySelector("[data-qty-editor]");
-      if (qtyTrigger && qtyEditor) {
-        const qtyInput = qtyEditor.querySelector(".pantry-qty-input");
-        const qtySaveBtn = qtyEditor.querySelector("[data-qty-save]");
-        const qtyClearBtn = qtyEditor.querySelector("[data-qty-clear]");
-        const qtyCancelBtn = qtyEditor.querySelector("[data-qty-cancel]");
-        const editorControls = [qtyInput, qtySaveBtn, qtyClearBtn, qtyCancelBtn].filter(Boolean);
-
+      if (qtyTrigger && qtyEditor && qtyInput && qtySaveBtn && qtyCancelBtn) {
         function openQtyEditor() {
+          if (rowSaving) return;
           clearError();
           qtyInput.value = qtyTrigger.dataset.currentQty || "";
           qtyTrigger.hidden = true;
@@ -462,15 +506,23 @@
           qtyInput.select();
         }
 
-        function closeQtyEditor() {
+        function closeQtyEditor(restoreFocus) {
           qtyEditor.hidden = true;
           qtyTrigger.hidden = false;
+          if (restoreFocus) qtyTrigger.focus();
         }
 
         function persistQuantity(nextValue) {
+          if (rowSaving) return;
+          const currentQty = qtyTrigger.dataset.currentQty || "";
+          if (nextValue === currentQty && row.dataset.stale !== "true") {
+            closeQtyEditor(true);
+            return;
+          }
+
+          let navigating = false;
           clearError();
-          row.classList.add("is-saving");
-          editorControls.forEach(function(el) { el.disabled = true; });
+          setRowSaving(true);
 
           fetch(updateUrl, {
             method: "PATCH",
@@ -482,10 +534,7 @@
             body: JSON.stringify({ ingredient: { stock_quantity: nextValue } })
           })
             .then(function(res) {
-              return res.json().catch(function() { return {}; }).then(function(body) {
-                if (!res.ok) throw new Error(body.error || qtyErrorMessage);
-                return body;
-              });
+              return parseJsonResponse(res, qtyErrorMessage, function() { navigating = true; });
             })
             .then(function(data) {
               const updatedQty = data.stock_quantity || "";
@@ -495,17 +544,18 @@
               qtyInput.value = updatedQty;
               if (qtyClearBtn) qtyClearBtn.hidden = !updatedQty;
 
+              syncQuickAddOption(row.dataset.ingredientId, data);
               handleStaleState(row, data);
               syncMetrics();
               applyFilters();
-              closeQtyEditor();
+              closeQtyEditor(true);
             })
             .catch(function(err) {
               showError(err && err.message ? err.message : qtyErrorMessage);
             })
             .finally(function() {
-              row.classList.remove("is-saving");
-              editorControls.forEach(function(el) { el.disabled = false; });
+              if (navigating) return;
+              setRowSaving(false);
             });
         }
 
@@ -520,7 +570,7 @@
         }
         qtyCancelBtn.addEventListener("click", function() {
           qtyInput.value = qtyTrigger.dataset.currentQty || "";
-          closeQtyEditor();
+          closeQtyEditor(true);
         });
         qtyInput.addEventListener("keydown", function(event) {
           if (event.key === "Enter") {
@@ -529,7 +579,7 @@
           } else if (event.key === "Escape") {
             event.preventDefault();
             qtyInput.value = qtyTrigger.dataset.currentQty || "";
-            closeQtyEditor();
+            closeQtyEditor(true);
           }
         });
       }
@@ -541,7 +591,7 @@
       const modeInput = document.getElementById("pantry-entry-mode");
       const existingFields = document.getElementById("pantry-mode-existing-fields");
       const newFields = document.getElementById("pantry-mode-new-fields");
-      const ingredientSelect = document.getElementById("pantry-entry-ingredient-id");
+      const ingredientSelect = quickAddSelect;
       const nameInput = document.getElementById("pantry-entry-name");
       const stapleCheckbox = document.getElementById("pantry-entry-staple");
       const quantityInput = document.getElementById("pantry-entry-quantity");
@@ -551,6 +601,7 @@
       const modeButtons = Array.from(modal.querySelectorAll("[data-entry-mode]"));
       const statusRadios = Array.from(quickAddForm.querySelectorAll('input[name="pantry_entry[stock_status]"]'));
       let lastTrigger = null;
+      let isSubmitting = false;
 
       function clearModalError() {
         if (!modalError) return;
@@ -562,6 +613,12 @@
         if (!modalError) return;
         modalError.textContent = message;
         modalError.hidden = false;
+      }
+
+      function setStatusRadio(value) {
+        statusRadios.forEach(function(radio) {
+          radio.checked = radio.value === value;
+        });
       }
 
       function syncQuantityAvailability() {
@@ -582,6 +639,22 @@
         }
       }
 
+      function syncExistingSelectionFields() {
+        const selectedOpt = ingredientSelect && ingredientSelect.selectedOptions[0];
+        syncQuantityAvailability();
+        if (!selectedOpt || !selectedOpt.value) {
+          setStatusRadio("in_stock");
+          if (quantityInput) quantityInput.value = "";
+          return;
+        }
+
+        const currentStatus = selectedOpt.dataset.stockStatus;
+        setStatusRadio(currentStatus === "low" ? "low" : "in_stock");
+        if (quantityInput && !quantityInput.disabled) {
+          quantityInput.value = selectedOpt.dataset.stockQuantity || "";
+        }
+      }
+
       function setEntryMode(mode) {
         modeInput.value = mode;
         modeButtons.forEach(function(btn) {
@@ -592,19 +665,30 @@
         if (existingFields) existingFields.hidden = mode !== "existing";
         if (newFields) newFields.hidden = mode !== "new";
         clearModalError();
-        syncQuantityAvailability();
+        if (mode === "existing") {
+          syncExistingSelectionFields();
+        } else {
+          if (quantityInput) quantityInput.value = "";
+          setStatusRadio("in_stock");
+          syncQuantityAvailability();
+        }
       }
 
       function openModal(trigger) {
         lastTrigger = trigger || null;
         clearModalError();
-        syncQuantityAvailability();
+        if (modeInput.value === "existing") {
+          syncExistingSelectionFields();
+        } else {
+          syncQuantityAvailability();
+        }
         modal.hidden = false;
         const focusTarget = modeInput.value === "existing" ? ingredientSelect : nameInput;
         if (focusTarget) focusTarget.focus();
       }
 
       function closeModal() {
+        if (isSubmitting) return;
         modal.hidden = true;
         if (lastTrigger && typeof lastTrigger.focus === "function") {
           lastTrigger.focus();
@@ -627,27 +711,13 @@
 
       modeButtons.forEach(function(btn) {
         btn.addEventListener("click", function() {
-          if (btn.disabled) return;
+          if (btn.disabled || isSubmitting) return;
           setEntryMode(btn.dataset.entryMode);
         });
       });
 
       if (ingredientSelect) {
-        ingredientSelect.addEventListener("change", function() {
-          const selectedOpt = ingredientSelect.selectedOptions[0];
-          syncQuantityAvailability();
-          if (!selectedOpt || !selectedOpt.value) return;
-
-          const currentStatus = selectedOpt.dataset.stockStatus;
-          const targetRadioValue = currentStatus === "low" ? "low" : "in_stock";
-          statusRadios.forEach(function(radio) {
-            radio.checked = radio.value === targetRadioValue;
-          });
-
-          if (quantityInput && !quantityInput.disabled) {
-            quantityInput.value = selectedOpt.dataset.stockQuantity || "";
-          }
-        });
+        ingredientSelect.addEventListener("change", syncExistingSelectionFields);
       }
 
       if (stapleCheckbox) {
@@ -656,7 +726,9 @@
 
       quickAddForm.addEventListener("submit", function(event) {
         event.preventDefault();
+        if (isSubmitting) return;
         clearModalError();
+        isSubmitting = true;
 
         const formData = new FormData(quickAddForm);
         const payload = {
@@ -686,15 +758,13 @@
           body: JSON.stringify(payload)
         })
           .then(function(res) {
-            return res.json().catch(function() { return {}; }).then(function(body) {
-              if (!res.ok) throw new Error(body.error || quickAddErrorFallback);
-              return body;
-            });
+            return parseJsonResponse(res, quickAddErrorFallback);
           })
           .then(function() {
             window.location.reload();
           })
           .catch(function(err) {
+            isSubmitting = false;
             showModalError(err && err.message ? err.message : quickAddErrorFallback);
             if (submitBtn) {
               submitBtn.disabled = false;
