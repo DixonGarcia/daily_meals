@@ -20,21 +20,24 @@
     <button type="button"
             class="pantry-metric-card is-in-stock"
             data-pantry-filter="in_stock"
-            aria-pressed="false">
+            aria-pressed="false"
+            <%= "disabled" if @pantry_sections.empty? %>>
       <span class="pantry-metric-count" data-metric-count="in_stock"><%= @pantry_in_stock_count %></span>
       <span class="pantry-metric-label"><%= t("settings.pantry.metric_in_stock") %></span>
     </button>
     <button type="button"
             class="pantry-metric-card is-low"
             data-pantry-filter="low"
-            aria-pressed="false">
+            aria-pressed="false"
+            <%= "disabled" if @pantry_sections.empty? %>>
       <span class="pantry-metric-count" data-metric-count="low"><%= @pantry_low_stock_count %></span>
       <span class="pantry-metric-label"><%= t("settings.pantry.metric_low_stock") %></span>
     </button>
     <button type="button"
             class="pantry-metric-card is-stale"
             data-pantry-filter="stale"
-            aria-pressed="false">
+            aria-pressed="false"
+            <%= "disabled" if @pantry_sections.empty? %>>
       <span class="pantry-metric-count" data-metric-count="stale"><%= @pantry_stale_count %></span>
       <span class="pantry-metric-label"><%= t("settings.pantry.metric_stale") %></span>
     </button>
@@ -61,6 +64,7 @@
                     form_class: "pantry-clear-stale-form",
                     data: {
                       confirm: t("ai_chat_sessions.pantry.clear_stale_confirm", count: @pantry_stale_count),
+                      confirm_template: t("ai_chat_sessions.pantry.clear_stale_confirm", count: "__COUNT__"),
                       stale_count: @pantry_stale_count,
                       label_template: t("ai_chat_sessions.pantry.clear_stale_button", count: "__COUNT__")
                     } %>
@@ -280,6 +284,7 @@
 
     metricButtons.forEach(function(btn) {
       btn.addEventListener("click", function() {
+        if (!sectionsContainer || btn.disabled) return;
         const nextFilter = btn.dataset.pantryFilter;
         activeFilter = activeFilter === nextFilter ? null : nextFilter;
         metricButtons.forEach(function(other) {
@@ -315,6 +320,10 @@
       rowButtons.forEach(function(btn) {
         btn.addEventListener("click", function() {
           const targetStatus = btn.dataset.stockStatus;
+          if (isOutStapleRow && targetStatus === "out_of_stock") return;
+          if (!isOutStapleRow && row.dataset.stockStatus === targetStatus && row.dataset.stale !== "true") return;
+
+          let reloading = false;
           clearError();
           row.classList.add("is-saving");
           rowButtons.forEach(function(b) { b.disabled = true; });
@@ -334,6 +343,7 @@
             })
             .then(function(data) {
               if (data.stock_status === "out_of_stock" || isOutStapleRow) {
+                reloading = true;
                 window.location.reload();
                 return;
               }
@@ -356,8 +366,13 @@
                   if (nextCount === 0) {
                     const staleBar = clearBtn.closest(".pantry-stale-bar");
                     if (staleBar) staleBar.hidden = true;
-                  } else if (clearBtn.dataset.labelTemplate) {
-                    clearBtn.textContent = clearBtn.dataset.labelTemplate.replace("__COUNT__", String(nextCount));
+                  } else {
+                    if (clearBtn.dataset.labelTemplate) {
+                      clearBtn.textContent = clearBtn.dataset.labelTemplate.replace("__COUNT__", String(nextCount));
+                    }
+                    if (clearBtn.dataset.confirmTemplate) {
+                      clearBtn.setAttribute("data-confirm", clearBtn.dataset.confirmTemplate.replace("__COUNT__", String(nextCount)));
+                    }
                   }
                 }
               }
@@ -369,6 +384,7 @@
               showError("<%= j t("ai_chat_sessions.pantry.inventory_update_error") %>");
             })
             .finally(function() {
+              if (reloading) return;
               row.classList.remove("is-saving");
               rowButtons.forEach(function(b) { b.disabled = false; });
             });

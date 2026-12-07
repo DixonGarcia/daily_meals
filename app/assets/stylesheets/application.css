@@ -4985,6 +4985,7 @@ html {
   border: 1px solid #e0e2e5;
   color: var(--color-secondary);
   text-decoration: none;
+  font-family: inherit;
   font-size: 0.8rem;
   font-weight: 500;
   cursor: pointer;
@@ -5030,13 +5031,19 @@ html {
   background: var(--color-body-alt);
   border: 1px solid var(--color-border);
   color: var(--color-secondary);
+  font-family: inherit;
   text-align: left;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.pantry-metric-card:hover {
+.pantry-metric-card:hover:not(:disabled) {
   border-color: var(--color-primary);
+}
+
+.pantry-metric-card:disabled {
+  cursor: default;
+  opacity: 0.78;
 }
 
 .pantry-metric-card.is-active {
@@ -5097,6 +5104,13 @@ html {
   flex-direction: column;
   align-items: center;
   gap: 0.55rem;
+}
+
+.pantry-stale-bar[hidden],
+.pantry-inventory-row[hidden],
+.settings-pantry-filter-empty[hidden],
+.settings-pantry-error[hidden] {
+  display: none;
 }
 
 .pantry-empty-actions {

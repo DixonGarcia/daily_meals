@@ -88,9 +88,15 @@ RSpec.describe "Settings & Integrations", type: :request do
         expect(staples_details.text).to include(I18n.t("settings.pantry.out_of_stock_staples_title"))
         expect(staples_details.text).to include("Harina PAN")
 
+        expect(doc.at_css('[data-metric-count="in_stock"]').text.strip).to eq("2")
+        expect(doc.at_css('[data-metric-count="low"]').text.strip).to eq("1")
+        expect(doc.at_css('[data-metric-count="stale"]').text.strip).to eq("1")
+        expect(doc.css(".pantry-metric-card[disabled]")).to be_empty
+
         clear_stale_form = doc.at_css("form[action='#{pantry_clear_stale_path}']")
         expect(clear_stale_form).to be_present
         expect(clear_stale_form.at_css("input[name='return_to'][value='settings']")).to be_present
+        expect(clear_stale_form.at_css("button.btn-pantry-clear-stale")["data-confirm-template"]).to include("__COUNT__")
       end
     end
 
@@ -102,11 +108,23 @@ RSpec.describe "Settings & Integrations", type: :request do
 
       get settings_path(tab: "pantry")
       expect(response).to have_http_status(:success)
+      doc = Nokogiri::HTML(response.body)
       expect(response.body).to include(I18n.t("settings.pantry.empty_title"))
       expect(response.body).to include(I18n.t("settings.pantry.empty_subtitle"))
       expect(response.body).to include(ai_chat_path(mode: "pantry"))
       expect(response.body).to include(ingredients_path)
       expect(response.body).to include("Arroz blanco")
+      expect(doc.css(".pantry-metric-card[disabled]").size).to eq(3)
+    end
+
+    it "omits the out-of-stock staples block when there are no pantry ingredients at all" do
+      get settings_path(tab: "pantry")
+      expect(response).to have_http_status(:success)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css(".settings-pantry-empty")).to be_present
+      expect(doc.at_css("details.pantry-staples-details")).to be_nil
+      expect(doc.css(".pantry-metric-card[disabled]").size).to eq(3)
     end
 
     it "renders the Dishes catalog tab with Ingredientes and Add New Dish actions when tab=dishes" do
