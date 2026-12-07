@@ -50,12 +50,16 @@ class SettingsController < ApplicationController
     end
   end
 
-  # Loads active household pantry items and out-of-stock pantry staples in a single query.
+  # Loads active household pantry items, out-of-stock staples, and Quick Add catalog groups in a single query.
   #
   # @return [void]
   def load_pantry_index
-    pantry_records = Ingredient.for_pantry_index.order(:name).to_a
-    active_items, @out_of_stock_staples = pantry_records.partition(&:available_at_home?)
+    all_ingredients = Ingredient.order(:name).to_a
+    active_items, out_of_stock_items = all_ingredients.partition(&:available_at_home?)
+    @out_of_stock_staples = out_of_stock_items.select(&:pantry_staple?)
+    @pantry_catalog_out_of_stock = out_of_stock_items
+    @pantry_catalog_in_pantry = active_items
+
     grouped = active_items.group_by(&:supermarket_section)
     ordered_keys = grouped.keys.sort_by { |section| Ingredient::SECTIONS.index(section) || Ingredient::SECTIONS.length }
 

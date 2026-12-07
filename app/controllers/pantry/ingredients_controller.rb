@@ -1,16 +1,75 @@
-# Owner-only endpoints for 1-tap household pantry inventory updates,
-# stale perishable cleanup, and bulk restocking from checked shopping list items.
+# Owner-only endpoints for manual pantry entry, 1-tap household pantry inventory updates,
+# inline quantity editing, stale perishable cleanup, and bulk restocking from checked shopping list items.
 class Pantry::IngredientsController < ApplicationController
+  # POST /pantry/ingredients
+  # Adds an existing catalog ingredient or creates a new ingredient and sets its active pantry stock.
+  #
+  # @return [void]
+  def create
+    entry_params = params.expect(
+      pantry_entry: [ :mode, :ingredient_id, :name, :supermarket_section, :pantry_staple, :stock_status, :stock_quantity ]
+    )
+
+    ingredient = PantryManualEntryService.new(
+      mode: entry_params[:mode],
+      ingredient_id: entry_params[:ingredient_id],
+      name: entry_params[:name],
+      supermarket_section: entry_params[:supermarket_section],
+      pantry_staple: entry_params[:pantry_staple],
+      stock_status: entry_params[:stock_status],
+      stock_quantity: entry_params[:stock_quantity]
+    ).call!
+
+    respond_to do |format|
+      format.json do
+        render json: {
+          id: ingredient.id,
+          name: ingredient.name,
+          supermarket_section: ingredient.supermarket_section,
+          pantry_staple: ingredient.pantry_staple?,
+          stock_status: ingredient.stock_status,
+          stock_quantity: ingredient.stock_quantity,
+          stale_perishable: ingredient.stale_perishable?,
+          stock_updated_at: ingredient.stock_updated_at&.iso8601,
+          message: t("pantry.ingredients.added", name: ingredient.name)
+        }, status: :created
+      end
+      format.html do
+        redirect_to pantry_redirect_path,
+                    notice: t("pantry.ingredients.added", name: ingredient.name)
+      end
+    end
+  rescue PantryManualEntryService::ValidationError => e
+    respond_to do |format|
+      format.json { render json: { error: e.message }, status: :unprocessable_content }
+      format.html { redirect_to pantry_redirect_path, alert: e.message }
+    end
+  rescue ActiveRecord::RecordInvalid => e
+    respond_to do |format|
+      format.json { render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_content }
+      format.html { redirect_to pantry_redirect_path, alert: e.record.errors.full_messages.to_sentence }
+    end
+  end
+
   # PATCH /pantry/ingredients/:id
-  # Updates a single ingredient's stock_status (and optional stock_quantity).
+  # Updates a single ingredient's stock_status and/or inline stock_quantity without overwriting omitted fields.
   #
   # @return [void]
   def update
     ingredient = Ingredient.find(params.expect(:id))
     pantry_params = params.expect(ingredient: [ :stock_status, :stock_quantity ])
 
+    if pantry_params.empty?
+      respond_to do |format|
+        format.json { render json: { error: t("pantry.ingredients.empty_update") }, status: :unprocessable_content }
+        format.html { redirect_to pantry_redirect_path, alert: t("pantry.ingredients.empty_update") }
+      end
+      return
+    end
+
+    target_status = pantry_params.key?(:stock_status) ? pantry_params[:stock_status] : ingredient.stock_status
     quantity_arg = pantry_params.key?(:stock_quantity) ? pantry_params[:stock_quantity] : :keep
-    ingredient.update_stock!(status: pantry_params[:stock_status], quantity: quantity_arg)
+    ingredient.update_stock!(status: target_status, quantity: quantity_arg)
 
     respond_to do |format|
       format.json do
@@ -18,7 +77,8 @@ class Pantry::IngredientsController < ApplicationController
           id: ingredient.id,
           stock_status: ingredient.stock_status,
           stock_quantity: ingredient.stock_quantity,
-          stale_perishable: ingredient.stale_perishable?
+          stale_perishable: ingredient.stale_perishable?,
+          stock_updated_at: ingredient.stock_updated_at&.iso8601
         }, status: :ok
       end
       format.html do

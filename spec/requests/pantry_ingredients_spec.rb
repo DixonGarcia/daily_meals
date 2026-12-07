@@ -31,6 +31,122 @@ RSpec.describe "Pantry::Ingredients", type: :request do
     )
   end
 
+  describe "POST /pantry/ingredients" do
+    it "adds an existing fresh ingredient via JSON with status and quantity" do
+      travel_to Time.zone.local(2026, 12, 7, 15, 0, 0) do
+        post pantry_ingredients_path,
+             params: {
+               pantry_entry: {
+                 mode: "existing",
+                 ingredient_id: chicken.id,
+                 stock_status: "in_stock",
+                 stock_quantity: "1.5 kg"
+               }
+             },
+             as: :json
+
+        expect(response).to have_http_status(:created)
+        body = JSON.parse(response.body)
+        expect(body["id"]).to eq(chicken.id)
+        expect(body["stock_status"]).to eq("in_stock")
+        expect(body["stock_quantity"]).to eq("1.5 kg")
+        expect(chicken.reload.stock_status).to eq("in_stock")
+        expect(chicken.stock_quantity).to eq("1.5 kg")
+        expect(chicken.stock_updated_at).to eq(Time.current)
+      end
+    end
+
+    it "creates a new ingredient via JSON and enforces the pantry_staple quantity rule" do
+      expect {
+        post pantry_ingredients_path,
+             params: {
+               pantry_entry: {
+                 mode: "new",
+                 name: "Lentejas",
+                 supermarket_section: "Víveres",
+                 pantry_staple: "1",
+                 stock_status: "in_stock",
+                 stock_quantity: "1 kg"
+               }
+             },
+             as: :json
+      }.to change(Ingredient, :count).by(1)
+
+      expect(response).to have_http_status(:created)
+      body = JSON.parse(response.body)
+      expect(body["name"]).to eq("Lentejas")
+      expect(body["pantry_staple"]).to be(true)
+      expect(body["stock_quantity"]).to be_nil
+    end
+
+    it "deduplicates case-insensitively on new mode without creating duplicates" do
+      expect {
+        post pantry_ingredients_path,
+             params: {
+               pantry_entry: {
+                 mode: "new",
+                 name: "pechuga de pollo",
+                 supermarket_section: "Carnicería",
+                 pantry_staple: "0",
+                 stock_status: "low",
+                 stock_quantity: "300 g"
+               }
+             },
+             as: :json
+      }.not_to change(Ingredient, :count)
+
+      expect(response).to have_http_status(:created)
+      expect(chicken.reload.stock_status).to eq("low")
+      expect(chicken.stock_quantity).to eq("300 g")
+    end
+
+    it "returns unprocessable_content on invalid Quick Add payloads" do
+      post pantry_ingredients_path,
+           params: {
+             pantry_entry: {
+               mode: "new",
+               name: "",
+               supermarket_section: "Verdulería",
+               stock_status: "in_stock"
+             }
+           },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(I18n.t("pantry.manual_entry.name_required"))
+
+      post pantry_ingredients_path,
+           params: {
+             pantry_entry: {
+               mode: "existing",
+               ingredient_id: chicken.id,
+               stock_status: "out_of_stock"
+             }
+           },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(I18n.t("pantry.manual_entry.invalid_status"))
+    end
+
+    it "redirects back to /settings?tab=pantry on HTML requests when return_to=settings" do
+      post pantry_ingredients_path,
+           params: {
+             return_to: "settings",
+             pantry_entry: {
+               mode: "existing",
+               ingredient_id: chicken.id,
+               stock_status: "in_stock",
+               stock_quantity: "2 bandejas"
+             }
+           }
+
+      expect(response).to redirect_to(settings_path(tab: "pantry"))
+      expect(chicken.reload.stock_status).to eq("in_stock")
+      expect(chicken.stock_quantity).to eq("2 bandejas")
+    end
+  end
+
   describe "PATCH /pantry/ingredients/:id" do
     it "updates stock_status via JSON and returns updated state" do
       patch pantry_ingredient_path(chicken),
@@ -42,6 +158,53 @@ RSpec.describe "Pantry::Ingredients", type: :request do
       expect(body["stock_status"]).to eq("in_stock")
       expect(body["stock_quantity"]).to eq("1 kg")
       expect(chicken.reload.stock_status).to eq("in_stock")
+    end
+
+    it "updates or clears stock_quantity inline without overwriting stock_status and refreshes stale timestamp" do
+      travel_to Time.zone.local(2026, 12, 7, 16, 0, 0) do
+        expect(plantain.stale_perishable?).to be(true)
+
+        patch pantry_ingredient_path(plantain),
+              params: { ingredient: { stock_quantity: "2 unidades" } },
+              as: :json
+
+        expect(response).to have_http_status(:ok)
+        body = JSON.parse(response.body)
+        expect(body["stock_status"]).to eq("in_stock")
+        expect(body["stock_quantity"]).to eq("2 unidades")
+        expect(body["stale_perishable"]).to be(false)
+        expect(plantain.reload.stock_status).to eq("in_stock")
+        expect(plantain.stock_quantity).to eq("2 unidades")
+        expect(plantain.stock_updated_at).to eq(Time.current)
+
+        patch pantry_ingredient_path(plantain),
+              params: { ingredient: { stock_quantity: "" } },
+              as: :json
+
+        expect(response).to have_http_status(:ok)
+        expect(JSON.parse(response.body)["stock_quantity"]).to be_nil
+        expect(plantain.reload.stock_status).to eq("in_stock")
+        expect(plantain.stock_quantity).to be_nil
+      end
+    end
+
+    it "keeps stock_quantity nil for pantry staples on inline quantity PATCH" do
+      patch pantry_ingredient_path(rice),
+            params: { ingredient: { stock_quantity: "3 kg" } },
+            as: :json
+
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body)["stock_quantity"]).to be_nil
+      expect(rice.reload.stock_quantity).to be_nil
+    end
+
+    it "rejects stock_quantity over 120 characters with unprocessable_content" do
+      patch pantry_ingredient_path(plantain),
+            params: { ingredient: { stock_quantity: "x" * 121 } },
+            as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(plantain.reload.stock_quantity).to eq("4 unidades")
     end
 
     it "rejects invalid stock_status with unprocessable_content" do
@@ -132,9 +295,26 @@ RSpec.describe "Pantry::Ingredients", type: :request do
 
   describe "Guest access protection", unauthenticated: true do
     it "redirects unauthenticated requests to login and mutates zero records" do
+      expect {
+        post pantry_ingredients_path,
+             params: {
+               pantry_entry: {
+                 mode: "new",
+                 name: "Aguacate intruso",
+                 supermarket_section: "Verdulería",
+                 stock_status: "in_stock"
+               }
+             }
+      }.not_to change(Ingredient, :count)
+      expect(response).to redirect_to(new_session_path)
+
       patch pantry_ingredient_path(chicken), params: { ingredient: { stock_status: "in_stock" } }
       expect(response).to redirect_to(new_session_path)
       expect(chicken.reload.stock_status).to eq("out_of_stock")
+
+      patch pantry_ingredient_path(plantain), params: { ingredient: { stock_quantity: "99 kg" } }
+      expect(response).to redirect_to(new_session_path)
+      expect(plantain.reload.stock_quantity).to eq("4 unidades")
 
       post pantry_clear_stale_path
       expect(response).to redirect_to(new_session_path)

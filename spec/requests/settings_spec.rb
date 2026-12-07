@@ -76,7 +76,20 @@ RSpec.describe "Settings & Integrations", type: :request do
         expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.stale_badge", days: 8))
         expect(response.body).to include(I18n.t("ai_chat_sessions.pantry.clear_stale_button", count: 1))
         expect(response.body).to include("Harina PAN")
-        expect(response.body).not_to include("Cilantro agotado")
+        expect(doc.at_css("#settings-pantry-sections").text).not_to include("Cilantro agotado")
+
+        expect(doc.at_css("#pantry-quick-add-open-btn")).to be_present
+        modal = doc.at_css("#pantry-quick-add-modal")
+        expect(modal).to be_present
+        expect(modal.at_css("optgroup[label='#{I18n.t("settings.pantry.quick_add.group_out_of_stock")}']").text).to include("Cilantro agotado")
+        expect(modal.at_css("optgroup[label='#{I18n.t("settings.pantry.quick_add.group_in_pantry")}']").text).to include("Pechuga de pollo")
+
+        fresh_rows = doc.css("#settings-pantry-sections .pantry-inventory-row[data-pantry-staple='false']")
+        staple_rows = doc.css("#settings-pantry-sections .pantry-inventory-row[data-pantry-staple='true']")
+        expect(fresh_rows.size).to eq(2)
+        expect(fresh_rows.all? { |row| row.at_css(".pantry-qty-pill").present? }).to be(true)
+        expect(staple_rows.size).to eq(1)
+        expect(staple_rows.first.at_css(".pantry-qty-pill")).to be_nil
 
         section_headers = doc.css(".pantry-section-group .pantry-section-header").map(&:text)
         expect(section_headers.map { |text| text.include?("Verdulería") }.index(true)).to be < section_headers.map { |text| text.include?("Carnicería") }.index(true)

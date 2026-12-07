@@ -5189,3 +5189,323 @@ html {
     flex: 1 1 auto;
   }
 }
+
+/* FEAT-21: Pantry Quick Add Modal & Inline Quantity Pill */
+.pantry-qty-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-body);
+  border: 1px solid #e0e2e5;
+  color: var(--color-secondary);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pantry-qty-pill:hover {
+  border-color: var(--color-primary);
+  background: #f5fae8;
+}
+
+.pantry-qty-pill.is-empty {
+  border-style: dashed;
+  color: var(--color-subtitle);
+  background: transparent;
+}
+
+.pantry-qty-pill.is-empty:hover {
+  color: var(--color-secondary);
+  border-color: var(--color-primary);
+  background: #f5fae8;
+}
+
+.pantry-qty-pill[hidden],
+.pantry-qty-editor[hidden],
+.pantry-qty-action-btn[hidden],
+.pantry-modal[hidden],
+.pantry-modal-section[hidden],
+.pantry-modal-error[hidden],
+.pantry-staple-qty-hint[hidden] {
+  display: none;
+}
+
+.pantry-qty-editor {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+
+.pantry-qty-input {
+  width: 9.5rem;
+  max-width: 100%;
+  padding: 0.22rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 400;
+}
+
+.pantry-qty-action-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0.15rem 0.45rem;
+  border-radius: 8px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pantry-qty-action-btn.is-save {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+
+.pantry-qty-action-btn.is-save:hover {
+  background: #8ab01c;
+  border-color: #8ab01c;
+}
+
+.pantry-qty-action-btn.is-clear {
+  color: var(--color-subtitle);
+}
+
+.pantry-qty-action-btn.is-clear:hover,
+.pantry-qty-action-btn.is-cancel:hover {
+  border-color: var(--color-secondary);
+  color: var(--color-secondary);
+}
+
+.pantry-qty-pill:focus-visible,
+.pantry-qty-input:focus-visible,
+.pantry-qty-action-btn:focus-visible,
+.pantry-mode-btn:focus-visible,
+.pantry-status-radio-pill:focus-within {
+  outline: 2px solid var(--blue-high);
+  outline-offset: 2px;
+}
+
+.pantry-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.pantry-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 20, 20, 0.45);
+}
+
+.pantry-modal-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 480px;
+  max-height: 88dvh;
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pantry-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pantry-modal-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.pantry-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.pantry-modal-error {
+  margin: 0;
+}
+
+.pantry-mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.22rem;
+  border-radius: 12px;
+  background: #f1f3f5;
+}
+
+.pantry-mode-btn {
+  appearance: none;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-subtitle);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.48rem 0.6rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pantry-mode-btn.is-active {
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.pantry-mode-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pantry-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pantry-modal-field {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.pantry-modal-hint,
+.pantry-staple-qty-hint {
+  margin: 0;
+}
+
+.pantry-staple-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--color-secondary);
+  cursor: pointer;
+}
+
+.pantry-status-radio-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.pantry-status-radio-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pantry-status-radio-pill input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pantry-status-radio-pill.is-in-stock:has(input:checked) {
+  background: #f5fae8;
+  border-color: var(--color-primary);
+  font-weight: 600;
+}
+
+.pantry-status-radio-pill.is-low:has(input:checked) {
+  background: #fff8e6;
+  border-color: #f5d07a;
+  font-weight: 600;
+}
+
+.pantry-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.pantry-modal-submit {
+  width: auto;
+  padding: 0.5rem 1rem;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 640px) {
+  .pantry-modal {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .pantry-modal-card {
+    max-width: 100%;
+    max-height: 90dvh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: none;
+  }
+
+  .pantry-qty-input {
+    width: 7.5rem;
+  }
+
+  .pantry-modal-footer {
+    justify-content: stretch;
+  }
+
+  .pantry-modal-footer .btn-utility-pill,
+  .pantry-modal-footer .pantry-modal-submit {
+    flex: 1 1 0;
+    text-align: center;
+  }
+}
