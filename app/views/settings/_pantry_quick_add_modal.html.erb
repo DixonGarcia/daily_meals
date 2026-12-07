@@ -1,0 +1,170 @@
+<% has_catalog = @pantry_catalog_out_of_stock.any? || @pantry_catalog_in_pantry.any? %>
+<% default_mode = has_catalog ? "existing" : "new" %>
+
+<div id="pantry-quick-add-modal"
+     class="pantry-modal"
+     data-default-mode="<%= default_mode %>"
+     hidden
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="pantry-quick-add-title">
+  <div class="pantry-modal-backdrop" data-close-pantry-modal></div>
+  <div class="pantry-modal-card">
+    <div class="pantry-modal-header">
+      <h3 id="pantry-quick-add-title" class="pantry-modal-title">
+        <%= t("settings.pantry.quick_add.title") %>
+      </h3>
+      <button type="button"
+              id="pantry-quick-add-close-btn"
+              class="chat-history-close-btn"
+              data-close-pantry-modal
+              aria-label="<%= t("settings.pantry.quick_add.close_aria") %>">
+        ×
+      </button>
+    </div>
+
+    <%= form_with url: pantry_ingredients_path,
+                  method: :post,
+                  local: true,
+                  id: "pantry-quick-add-form",
+                  class: "pantry-modal-form" do %>
+      <%= hidden_field_tag :return_to, "settings" %>
+      <%= hidden_field_tag "pantry_entry[mode]", default_mode, id: "pantry-entry-mode" %>
+
+      <div id="pantry-quick-add-error" class="flash flash-alert pantry-modal-error" role="alert" hidden></div>
+
+      <div class="pantry-mode-toggle" role="tablist" aria-label="<%= t("settings.pantry.quick_add.mode_aria") %>">
+        <button type="button"
+                role="tab"
+                class="pantry-mode-btn <%= "is-active" if default_mode == "existing" %>"
+                aria-selected="<%= default_mode == "existing" %>"
+                aria-controls="pantry-mode-existing-fields"
+                data-entry-mode="existing"
+                <%= "disabled" unless has_catalog %>>
+          <%= t("settings.pantry.quick_add.mode_existing") %>
+        </button>
+        <button type="button"
+                role="tab"
+                class="pantry-mode-btn <%= "is-active" if default_mode == "new" %>"
+                aria-selected="<%= default_mode == "new" %>"
+                aria-controls="pantry-mode-new-fields"
+                data-entry-mode="new">
+          <%= t("settings.pantry.quick_add.mode_new") %>
+        </button>
+      </div>
+
+      <div id="pantry-mode-existing-fields" role="tabpanel" class="pantry-modal-section" <%= "hidden" unless default_mode == "existing" %>>
+        <div class="form-group pantry-modal-field">
+          <label for="pantry-entry-ingredient-id" class="form-label">
+            <%= t("settings.pantry.quick_add.ingredient_label") %>
+          </label>
+          <select id="pantry-entry-ingredient-id" name="pantry_entry[ingredient_id]" class="form-input">
+            <option value=""><%= t("settings.pantry.quick_add.ingredient_prompt") %></option>
+            <% if @pantry_catalog_out_of_stock.any? %>
+              <optgroup label="<%= t("settings.pantry.quick_add.group_out_of_stock") %>">
+                <% @pantry_catalog_out_of_stock.each do |ing| %>
+                  <option value="<%= ing.id %>"
+                          data-pantry-staple="<%= ing.pantry_staple? %>"
+                          data-stock-status="<%= ing.stock_status %>"
+                          data-stock-quantity="<%= ing.stock_quantity.to_s %>">
+                    <%= ing.name %> (<%= ing.supermarket_section %>)
+                  </option>
+                <% end %>
+              </optgroup>
+            <% end %>
+            <% if @pantry_catalog_in_pantry.any? %>
+              <optgroup label="<%= t("settings.pantry.quick_add.group_in_pantry") %>">
+                <% @pantry_catalog_in_pantry.each do |ing| %>
+                  <option value="<%= ing.id %>"
+                          data-pantry-staple="<%= ing.pantry_staple? %>"
+                          data-stock-status="<%= ing.stock_status %>"
+                          data-stock-quantity="<%= ing.stock_quantity.to_s %>">
+                    <%= ing.name %> (<%= ing.supermarket_section %>)
+                  </option>
+                <% end %>
+              </optgroup>
+            <% end %>
+          </select>
+        </div>
+      </div>
+
+      <div id="pantry-mode-new-fields" role="tabpanel" class="pantry-modal-section" <%= "hidden" unless default_mode == "new" %>>
+        <% unless has_catalog %>
+          <p class="settings-field-hint pantry-modal-hint"><%= t("settings.pantry.quick_add.catalog_empty_hint") %></p>
+        <% end %>
+
+        <div class="form-group pantry-modal-field">
+          <label for="pantry-entry-name" class="form-label">
+            <%= t("settings.pantry.quick_add.name_label") %>
+          </label>
+          <input type="text"
+                 id="pantry-entry-name"
+                 name="pantry_entry[name]"
+                 class="form-input"
+                 autocomplete="off"
+                 placeholder="<%= t("settings.pantry.quick_add.name_placeholder") %>">
+        </div>
+
+        <div class="form-group pantry-modal-field">
+          <label for="pantry-entry-section" class="form-label">
+            <%= t("settings.pantry.quick_add.section_label") %>
+          </label>
+          <select id="pantry-entry-section" name="pantry_entry[supermarket_section]" class="form-input">
+            <% Ingredient::SECTIONS.each do |section| %>
+              <option value="<%= section %>"><%= shopping_section_emoji(section) %> <%= section %></option>
+            <% end %>
+          </select>
+        </div>
+
+        <label class="pantry-staple-checkbox-row" for="pantry-entry-staple">
+          <input type="hidden" name="pantry_entry[pantry_staple]" value="0">
+          <input type="checkbox" id="pantry-entry-staple" name="pantry_entry[pantry_staple]" value="1">
+          <span><%= t("settings.pantry.quick_add.staple_label") %></span>
+        </label>
+      </div>
+
+      <div class="form-group pantry-modal-field">
+        <span class="form-label"><%= t("settings.pantry.quick_add.status_label") %></span>
+        <div class="pantry-status-radio-group">
+          <label class="pantry-status-radio-pill is-in-stock">
+            <input type="radio" name="pantry_entry[stock_status]" value="in_stock" checked>
+            <span><%= t("ai_chat_sessions.pantry.status_in_stock") %></span>
+          </label>
+          <label class="pantry-status-radio-pill is-low">
+            <input type="radio" name="pantry_entry[stock_status]" value="low">
+            <span><%= t("ai_chat_sessions.pantry.status_low") %></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="form-group pantry-modal-field">
+        <label for="pantry-entry-quantity" class="form-label">
+          <%= t("settings.pantry.quick_add.quantity_label") %>
+        </label>
+        <input type="text"
+               id="pantry-entry-quantity"
+               name="pantry_entry[stock_quantity]"
+               maxlength="120"
+               class="form-input"
+               autocomplete="off"
+               placeholder="<%= t("settings.pantry.quick_add.quantity_placeholder") %>">
+        <p id="pantry-entry-staple-hint" class="settings-field-hint pantry-staple-qty-hint" hidden>
+          <%= t("settings.pantry.quick_add.staple_quantity_hint") %>
+        </p>
+      </div>
+
+      <div class="pantry-modal-footer">
+        <button type="button" class="btn-utility-pill" data-close-pantry-modal>
+          <%= t("settings.pantry.quick_add.cancel") %>
+        </button>
+        <button type="submit"
+                id="pantry-quick-add-submit"
+                class="btn-action pantry-modal-submit"
+                data-default-label="<%= t("settings.pantry.quick_add.submit") %>"
+                data-saving-label="<%= t("settings.pantry.quick_add.saving") %>">
+          <%= t("settings.pantry.quick_add.submit") %>
+        </button>
+      </div>
+    <% end %>
+  </div>
+</div>

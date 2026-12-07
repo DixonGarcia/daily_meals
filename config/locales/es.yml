@@ -1,4 +1,28 @@
 es:
+  support:
+    array:
+      words_connector: ", "
+      two_words_connector: " y "
+      last_word_connector: " y "
+  activerecord:
+    errors:
+      messages:
+        record_invalid: "La validación falló: %{errors}"
+    attributes:
+      ingredient:
+        name: "Nombre"
+        supermarket_section: "Sección del mercado"
+        stock_status: "Estado en casa"
+        stock_quantity: "Cantidad"
+  errors:
+    format: "%{attribute} %{message}"
+    messages:
+      blank: "no puede estar en blanco"
+      taken: "ya está registrado"
+      inclusion: "no es un valor válido"
+      too_long:
+        one: "supera el máximo de 1 carácter"
+        other: "supera el máximo de %{count} caracteres"
   planning_week:
     short_months: [ "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic" ]
   meal_plans:
@@ -388,11 +412,18 @@ es:
       already_at_home_summary: "🏠 Ya tienes en casa (%{count})"
   pantry:
     ingredients:
+      added: "%{name} agregado a tu despensa."
       updated: "Estado de %{name} actualizado."
       stale_cleared:
         one: "Se marcó 1 fresco viejo como agotado."
         other: "Se marcaron %{count} frescos viejos como agotados."
       no_stale: "No hay ingredientes frescos vencidos para limpiar."
+    manual_entry:
+      invalid_mode: "Selecciona si quieres usar el catálogo o crear un ingrediente nuevo."
+      ingredient_required: "Selecciona un ingrediente del catálogo para agregar."
+      name_required: "Escribe el nombre del nuevo ingrediente."
+      invalid_section: "Selecciona una sección de supermercado válida."
+      invalid_status: "El estado inicial debe ser Hay o Queda poco."
     restock:
       button: "📥 Pasar marcados a Despensa"
       empty_selection: "Marca primero los ingredientes que compraste."
@@ -447,11 +478,45 @@ es:
       search_aria: "Buscar en la despensa"
       staple_badge: "Básico"
       empty_title: "Tu despensa está vacía por ahora"
-      empty_subtitle: "Registra tus compras con voz o texto en el Chat IA o revisa tu catálogo de ingredientes."
+      empty_subtitle: "Agrega ingredientes manualmente, regístralos por voz o texto en el Chat IA o revisa tu catálogo."
       filter_empty: "Ningún ingrediente coincide con tu búsqueda o filtro actual."
       clear_filter: "Mostrar todo"
       out_of_stock_staples_title: "Básicos de despensa agotados"
       out_of_stock_staples_hint: "Básicos de compra quincenal o mensual marcados como agotados. Toca Hay o Poco para reponerlos."
+      quick_add:
+        open_button: "+ Agregar a despensa"
+        title: "Agregar a despensa"
+        close_aria: "Cerrar formulario de agregar a despensa"
+        mode_aria: "Origen del ingrediente"
+        mode_existing: "Del catálogo"
+        mode_new: "Nuevo ingrediente"
+        ingredient_label: "Ingrediente del catálogo"
+        ingredient_prompt: "Selecciona un ingrediente..."
+        group_out_of_stock: "Fuera de despensa"
+        group_in_pantry: "Ya en despensa"
+        catalog_empty_hint: "Aún no tienes ingredientes en tu catálogo. Crea el primero abajo."
+        name_label: "Nombre del ingrediente"
+        name_placeholder: "Ej. Pechuga de pollo, Aguacate..."
+        section_label: "Sección del mercado"
+        staple_label: "Es básico de despensa (compra quincenal/mensual)"
+        status_label: "Estado en casa"
+        quantity_label: "Cantidad (opcional)"
+        quantity_placeholder: "Ej. 1 kg, 3 unidades"
+        staple_quantity_hint: "Los básicos de despensa se controlan solo por estado (Hay / Poco / Agotado)."
+        cancel: "Cancelar"
+        submit: "Guardar en despensa"
+        saving: "Guardando..."
+        generic_error: "No se pudo guardar el ingrediente. Revisa los datos e intenta de nuevo."
+      quantity:
+        add_pill: "+ Cantidad"
+        edit_aria: "Editar cantidad de %{name}"
+        input_placeholder: "Ej. 1 kg, 3 unidades"
+        input_aria: "Cantidad para %{name}"
+        save_aria: "Guardar cantidad"
+        clear_button: "Limpiar"
+        clear_aria: "Limpiar cantidad"
+        cancel_aria: "Cancelar edición de cantidad"
+        update_error: "No se pudo guardar la cantidad. Verifica tu conexión e intenta de nuevo."
   sessions:
     new:
       badge: "🔒 Uso Personal Protegido"

@@ -54,7 +54,7 @@ Rails.application.routes.draw do
   end
 
   namespace :pantry do
-    resources :ingredients, only: [ :update ], controller: "ingredients"
+    resources :ingredients, only: [ :create, :update ], controller: "ingredients"
     post :clear_stale, to: "ingredients#clear_stale"
     post :restock_from_shopping, to: "ingredients#restock_from_shopping"
   end
