@@ -67,6 +67,8 @@ Rails.application.routes.draw do
   resources :api_keys, only: [ :index, :create, :destroy, :update ]
   get "settings", to: "settings#show"
   patch "settings/household", to: "settings#update_household", as: :update_household_settings
+  patch "settings/agent", to: "settings#update_agent", as: :update_agent_settings
+  post "settings/agent/enqueue", to: "settings#enqueue_agent", as: :enqueue_agent_settings
 
   namespace :api, defaults: { format: :json } do
     namespace :v1 do

@@ -1,0 +1,134 @@
+<div class="settings-agent-stack">
+  <!-- Autonomous Friday Schedule & Toggle -->
+  <section class="card settings-panel settings-agent-card">
+    <div class="settings-agent-header">
+      <div>
+        <h3 class="section-subtitle settings-panel-title"><%= t("settings.agent.title") %></h3>
+        <p class="settings-subtitle settings-panel-intro"><%= t("settings.agent.subtitle") %></p>
+      </div>
+      <span class="settings-agent-pill <%= @household_setting.auto_plan_enabled? ? 'is-enabled' : 'is-paused' %>">
+        <%= @household_setting.auto_plan_enabled? ? t("settings.agent.status_enabled") : t("settings.agent.status_paused") %>
+      </span>
+    </div>
+
+    <div class="settings-agent-schedule-row">
+      <div class="settings-agent-schedule-meta">
+        <span class="settings-agent-meta-label"><%= t("settings.agent.schedule_label") %></span>
+        <span class="settings-agent-meta-value"><%= t("settings.agent.schedule_value") %></span>
+      </div>
+
+      <%= form_with model: @household_setting, url: update_agent_settings_path, method: :patch, local: true, class: "settings-agent-toggle-form" do |f| %>
+        <%= f.hidden_field :auto_plan_enabled, value: @household_setting.auto_plan_enabled? ? "0" : "1" %>
+        <button type="submit" class="<%= @household_setting.auto_plan_enabled? ? 'btn-neutral' : 'btn-lime' %> settings-agent-toggle-btn">
+          <%= @household_setting.auto_plan_enabled? ? t("settings.agent.pause_button") : t("settings.agent.enable_button") %>
+        </button>
+      <% end %>
+    </div>
+  </section>
+
+  <!-- Live Quota Guard for Upcoming Week -->
+  <section class="card settings-panel settings-agent-card">
+    <div class="settings-agent-header">
+      <div>
+        <h3 class="section-subtitle settings-panel-title">
+          <%= t("settings.agent.guard_title", range: @upcoming_week.formatted_range, key: @upcoming_week.key) %>
+        </h3>
+        <p class="settings-subtitle settings-panel-intro">
+          <% if @guard_result.allowed? %>
+            <%= t("settings.agent.guard_ready_copy") %>
+          <% else %>
+            <%= t("agent_runs.skip_reasons.#{@guard_result.skip_reason}") %>
+          <% end %>
+        </p>
+      </div>
+      <span class="settings-agent-pill <%= @guard_result.allowed? ? 'is-enabled' : 'is-blocked' %>">
+        <%= @guard_result.allowed? ? t("settings.agent.guard_ready_badge") : t("settings.agent.guard_blocked_badge") %>
+      </span>
+    </div>
+
+    <div class="settings-agent-actions">
+      <%= form_with url: enqueue_agent_settings_path, method: :post, local: true do %>
+        <button type="submit" class="btn-action">
+          <%= t("settings.agent.enqueue_button") %>
+        </button>
+      <% end %>
+      <a href="<%= agent_runs_path %>" class="btn-neutral">
+        <%= t("settings.agent.open_inspector_link") %>
+      </a>
+    </div>
+  </section>
+
+  <!-- Filterable Run & Skip History -->
+  <section class="card settings-panel settings-agent-card">
+    <div class="settings-agent-header">
+      <h3 class="section-subtitle settings-panel-title"><%= t("settings.agent.history_title") %></h3>
+    </div>
+
+    <div class="settings-agent-filters" role="group" aria-label="<%= t("settings.agent.history_filters_aria") %>">
+      <% SettingsController::AGENT_STATUS_FILTERS.each do |filter| %>
+        <a href="<%= settings_path(tab: "agent", status: filter) %>"
+           class="settings-agent-filter-pill <%= 'active' if @agent_status_filter == filter %>">
+          <%= t("settings.agent.filters.#{filter}") %>
+        </a>
+      <% end %>
+    </div>
+
+    <% if @recent_agent_runs.empty? %>
+      <p class="agent-empty-copy"><%= t("settings.agent.history_empty") %></p>
+    <% else %>
+      <div class="agent-runs-list">
+        <% @recent_agent_runs.each do |run| %>
+          <a href="<%= agent_run_path(run) %>" class="agent-run-row">
+            <div class="agent-run-row-main">
+              <div class="agent-run-row-top">
+                <span class="agent-run-week"><%= run.target_week.formatted_range %> (<%= run.target_week_key %>)</span>
+                <span class="agent-trigger-pill is-<%= run.trigger %>"><%= t("agent_runs.triggers.#{run.trigger}") %></span>
+                <span class="agent-status-badge is-<%= run.status %>"><%= t("agent_runs.statuses.#{run.status}") %></span>
+              </div>
+              <% if run.skipped? && run.skip_reason.present? %>
+                <p class="agent-run-row-rationale"><%= t("agent_runs.skip_reasons.#{run.skip_reason}") %></p>
+              <% elsif run.rationale.present? %>
+                <p class="agent-run-row-rationale"><%= truncate(run.rationale, length: 140) %></p>
+              <% elsif run.error_message.present? %>
+                <p class="agent-run-row-error"><%= truncate(run.error_message, length: 140) %></p>
+              <% end %>
+            </div>
+            <div class="agent-run-row-meta">
+              <span><%= t("agent_runs.show.tokens_count", count: run.total_tokens) %></span>
+              <span class="agent-row-arrow" aria-hidden="true">→</span>
+            </div>
+          </a>
+        <% end %>
+      </div>
+    <% end %>
+  </section>
+
+  <!-- Latest Eval Harness Summary -->
+  <section class="card settings-panel settings-agent-card">
+    <h3 class="section-subtitle settings-panel-title"><%= t("settings.agent.eval_title") %></h3>
+    <% if @latest_eval_report.present? %>
+      <div class="settings-agent-eval-grid">
+        <div class="settings-agent-eval-kpi">
+          <span class="settings-agent-meta-label"><%= t("settings.agent.eval_pass_rate") %></span>
+          <span class="settings-agent-eval-value">
+            <%= (@latest_eval_report["pass_rate"].to_f * 100).round %>% (<%= @latest_eval_report["passed_scenarios"] %>/<%= @latest_eval_report["total_scenarios"] %>)
+          </span>
+        </div>
+        <div class="settings-agent-eval-kpi">
+          <span class="settings-agent-meta-label"><%= t("settings.agent.eval_tool_accuracy") %></span>
+          <span class="settings-agent-eval-value"><%= (@latest_eval_report["avg_tool_usage_accuracy"].to_f * 100).round %>%</span>
+        </div>
+        <div class="settings-agent-eval-kpi">
+          <span class="settings-agent-meta-label"><%= t("settings.agent.eval_constraints") %></span>
+          <span class="settings-agent-eval-value"><%= (@latest_eval_report["avg_constraint_pass_rate"].to_f * 100).round %>%</span>
+        </div>
+        <div class="settings-agent-eval-kpi">
+          <span class="settings-agent-meta-label"><%= t("settings.agent.eval_self_correction") %></span>
+          <span class="settings-agent-eval-value"><%= (@latest_eval_report["self_correction_rate"].to_f * 100).round %>%</span>
+        </div>
+      </div>
+    <% else %>
+      <p class="settings-subtitle settings-panel-intro"><%= t("settings.agent.eval_empty") %></p>
+    <% end %>
+  </section>
+</div>

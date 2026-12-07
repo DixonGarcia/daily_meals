@@ -88,7 +88,12 @@
     <% if authenticated? && @pending_agent_run.present? %>
       <div class="agent-pending-banner" role="status">
         <div class="agent-pending-copy">
-          <span class="agent-pending-title"><%= t("agent_runs.banner.title", range: @pending_agent_run.target_week.formatted_range) %></span>
+          <span class="agent-pending-title">
+            <%= t("agent_runs.banner.title", range: @pending_agent_run.target_week.formatted_range) %>
+            <% if @pending_agent_run.scheduled? %>
+              <span class="agent-origin-badge"><%= t("agent_runs.banner.scheduled_badge") %></span>
+            <% end %>
+          </span>
           <span class="agent-pending-sub"><%= t("agent_runs.banner.subtitle") %></span>
         </div>
         <a href="<%= agent_run_path(@pending_agent_run) %>" class="btn-action agent-pending-cta">

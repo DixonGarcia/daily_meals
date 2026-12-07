@@ -35,6 +35,9 @@ rescue ActiveRecord::PendingMigrationError => e
   abort e.to_s.strip
 end
 RSpec.configure do |config|
+  # Exclude live Gemini eval specs by default unless LIVE_EVAL=1 is explicitly set
+  config.filter_run_excluding :live_eval unless ENV["LIVE_EVAL"] == "1"
+
   # Ensure a deterministic master password is set during the test suite
   ENV["APP_ACCESS_PASSWORD"] = "test-owner-secret-2026"
 

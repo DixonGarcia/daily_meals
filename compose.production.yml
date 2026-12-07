@@ -36,6 +36,22 @@ services:
       retries: 12
       start_period: 25s
 
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["./bin/jobs"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    env_file:
+      - .env.production
+    networks:
+      - internal
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

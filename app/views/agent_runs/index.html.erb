@@ -86,6 +86,7 @@
             <div class="agent-run-row-main">
               <div class="agent-run-row-top">
                 <span class="agent-run-week"><%= run.target_week.formatted_range %> (<%= run.target_week_key %>)</span>
+                <span class="agent-trigger-pill is-<%= run.trigger %>"><%= t("agent_runs.triggers.#{run.trigger}") %></span>
                 <span class="agent-status-badge is-<%= run.status %>"><%= t("agent_runs.statuses.#{run.status}") %></span>
                 <% if @self_corrected_run_ids.include?(run.id) %>
                   <span class="agent-self-fix-pill"><%= t("agent_runs.show.self_correction_badge") %></span>

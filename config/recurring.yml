@@ -1,0 +1,14 @@
+# Recurring background jobs managed by Solid Queue (zero Redis, PostgreSQL-backed).
+# All household planning schedules use explicit America/Caracas (UTC-4) time zone
+# so execution never drifts on the Helsinki (UTC/EET) VPS.
+production:
+  weekly_planner_draft:
+    class: WeeklyPlannerJob
+    queue: default
+    schedule: every friday at 4pm America/Caracas
+    description: "Automatically prepares next week's meal plan draft every Friday afternoon (Caracas time) when the week is still unplanned."
+
+  clear_solid_queue_finished_jobs:
+    command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
+    schedule: every hour at minute 12
+    description: "Prunes completed Solid Queue jobs in small batches to keep PostgreSQL storage lean."

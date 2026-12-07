@@ -1,7 +1,14 @@
-# Consolidates secondary configuration views (Household Diet Profile, Pantry Index, Dishes Catalog, and API Integrations).
+# Consolidates secondary configuration views (Household Diet Profile, Pantry Index, Dishes Catalog, Autonomous Agent, and API Integrations).
 class SettingsController < ApplicationController
   # Allowed tab identifiers for /settings.
-  VALID_TABS = %w[diet pantry dishes integrations].freeze
+  VALID_TABS = %w[diet pantry dishes agent integrations].freeze
+
+  # Allowed status filter values on the Settings Agent tab.
+  AGENT_STATUS_FILTERS = %w[all awaiting_approval approved skipped failed].freeze
+
+  rate_limit to: 5, within: 5.minutes, only: :enqueue_agent, with: -> {
+    redirect_to settings_path(tab: "agent"), alert: t("agent_runs.controller.rate_limited")
+  }
 
   # GET /settings
   # Renders the consolidated settings view with the requested active tab.
@@ -29,6 +36,40 @@ class SettingsController < ApplicationController
     end
   end
 
+  # PATCH /settings/agent
+  # Toggles the Friday scheduled weekly planner autonomy flag (`auto_plan_enabled`).
+  #
+  # @return [void]
+  def update_agent
+    @household_setting = HouseholdSetting.current
+    @household_setting.update!(agent_setting_params)
+
+    notice_key = @household_setting.auto_plan_enabled? ? "settings.agent.enabled_notice" : "settings.agent.paused_notice"
+    redirect_to settings_path(tab: "agent"), notice: t(notice_key)
+  end
+
+  # POST /settings/agent/enqueue
+  # Enqueues WeeklyPlannerJob for PlanningWeek.upcoming if the quota guard permits it.
+  #
+  # @return [void]
+  def enqueue_agent
+    upcoming_week = PlanningWeek.upcoming
+    guard_result = Agents::ScheduledRunGuard.new.check(
+      target_week: upcoming_week,
+      recover_stale: true,
+      ignore_auto_plan_toggle: true
+    )
+
+    if guard_result.blocked?
+      return redirect_to settings_path(tab: "agent"),
+                         alert: t("agent_runs.skip_reasons.#{guard_result.skip_reason}")
+    end
+
+    WeeklyPlannerJob.perform_later(week_key: upcoming_week.key, force_when_disabled: true)
+    redirect_to settings_path(tab: "agent"),
+                notice: t("settings.agent.enqueued_notice", range: upcoming_week.formatted_range)
+  end
+
   private
 
   # Loads only the collections required by the active settings tab.
@@ -43,6 +84,8 @@ class SettingsController < ApplicationController
       load_pantry_index
     when "dishes"
       @dishes = Dish.includes(:ingredients).order(:name)
+    when "agent"
+      load_agent_tab
     when "integrations"
       @api_keys = ApiKey.order(created_at: :desc)
       @api_key = ApiKey.new
@@ -69,10 +112,35 @@ class SettingsController < ApplicationController
     @pantry_stale_count = active_items.count(&:stale_perishable?)
   end
 
+  # Loads autonomous schedule configuration, live quota guard for PlanningWeek.upcoming,
+  # filterable run history, and the latest offline/live Eval Harness report.
+  #
+  # @return [void]
+  def load_agent_tab
+    @household_setting = HouseholdSetting.current
+    @upcoming_week = PlanningWeek.upcoming
+    @guard_result = Agents::ScheduledRunGuard.new.check(target_week: @upcoming_week)
+
+    requested_status = params[:status].to_s
+    @agent_status_filter = AGENT_STATUS_FILTERS.include?(requested_status) ? requested_status : "all"
+
+    scope = AgentRun.recent
+    scope = scope.where(status: @agent_status_filter) unless @agent_status_filter == "all"
+    @recent_agent_runs = scope.limit(20).to_a
+    @latest_eval_report = Agents::Evals::SuiteRunner.load_latest_report
+  end
+
   # Permits strong parameters for HouseholdSetting using Rails 8 params.expect.
   #
   # @return [ActionController::Parameters]
   def household_setting_params
     params.expect(household_setting: [ :servings_multiplier, :diet_guidelines ])
+  end
+
+  # Permits strong parameters for toggling scheduled agent autonomy using Rails 8 params.expect.
+  #
+  # @return [ActionController::Parameters]
+  def agent_setting_params
+    params.expect(household_setting: [ :auto_plan_enabled ])
   end
 end
