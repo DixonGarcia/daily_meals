@@ -317,10 +317,11 @@ class GeminiClient
   # @param contents [Array<Hash>] Gemini v1beta contents array (user, model, and functionResponse turns).
   # @param tool_declarations [Array<Hash>] Function declarations following Gemini's OpenAPI subset schema.
   # @param temperature [Float] Sampling temperature (defaults to 0.3 for deterministic tool use).
+  # @param read_timeout [Integer] Per-attempt HTTP read timeout in seconds (defaults to 45).
   # @return [Hash] Hash containing :model, :text, :function_calls, :raw_model_content, and :usage.
   # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
   # @raise [ApiError] if the HTTP request fails or returns an empty/malformed candidate.
-  def generate_with_tools(system_instruction:, contents:, tool_declarations:, temperature: 0.3)
+  def generate_with_tools(system_instruction:, contents:, tool_declarations:, temperature: 0.3, read_timeout: 45)
     payload = {
       systemInstruction: {
         parts: [ { text: system_instruction.to_s } ]
@@ -332,7 +333,7 @@ class GeminiClient
       }
     }
 
-    raw_body, used_model = execute_raw_request(payload.to_json)
+    raw_body, used_model = execute_raw_request(payload.to_json, read_timeout: read_timeout)
     parse_tool_response(raw_body, used_model)
   end
 
@@ -341,8 +342,9 @@ class GeminiClient
   # Executes a raw generateContent request with profile-aware model fallback and returns [raw_body, model].
   #
   # @param payload_json [String]
+  # @param read_timeout [Integer]
   # @return [Array(String, String)]
-  def execute_raw_request(payload_json)
+  def execute_raw_request(payload_json, read_timeout: 45)
     raise ConfigurationError, "GEMINI_API_KEY is missing" if @api_key.blank?
 
     fallback_chain = @profile == :lite ? LITE_FALLBACK_MODELS : MENU_FALLBACK_MODELS
@@ -352,7 +354,7 @@ class GeminiClient
     used_model = @model
     candidate_models.each do |candidate|
       used_model = candidate
-      response = post_generate_content(candidate, payload_json)
+      response = post_generate_content(candidate, payload_json, read_timeout: read_timeout)
       break unless RETRYABLE_STATUS_CODES.include?(response.code.to_s)
     end
 
@@ -361,7 +363,8 @@ class GeminiClient
     end
 
     [ response.body, used_model ]
-  rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED => e
+  rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED,
+         Errno::ECONNRESET, EOFError, OpenSSL::SSL::SSLError => e
     raise ApiError, e.message
   end
 
@@ -424,13 +427,14 @@ class GeminiClient
   #
   # @param target_model [String]
   # @param payload_json [String]
+  # @param read_timeout [Integer]
   # @return [Net::HTTPResponse]
-  def post_generate_content(target_model, payload_json)
+  def post_generate_content(target_model, payload_json, read_timeout: 45)
     uri = URI.parse("#{API_BASE_URL}/#{target_model}:generateContent")
     http = Net::HTTP.new(uri.host, uri.port)
     http.use_ssl = true
-    http.open_timeout = 10
-    http.read_timeout = 45
+    http.open_timeout = [ 10, read_timeout.to_i ].min.clamp(1, 10)
+    http.read_timeout = read_timeout.to_i.clamp(1, 45)
 
     request = Net::HTTP::Post.new(uri.request_uri)
     request["Content-Type"] = "application/json"

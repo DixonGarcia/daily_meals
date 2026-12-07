@@ -113,14 +113,77 @@ RSpec.describe Agents::Runner do
     expect(run.error_message).to be_present
   end
 
-  it "marks the run as failed gracefully on GeminiClient::ApiError" do
+  it "marks the run as failed gracefully on GeminiClient::ApiError while preserving prior turn metrics" do
     adapter = instance_double(Agents::GeminiAdapter, provider_name: "gemini")
-    allow(adapter).to receive(:chat_with_tools).and_raise(GeminiClient::ApiError, "Gemini API returned HTTP 503")
+    turn_1 = {
+      model: "gemini-2.5-flash",
+      text: "",
+      function_calls: [ { name: "get_pantry_inventory", args: {}, thought_signature: nil } ],
+      raw_model_content: { "role" => "model", "parts" => [ { "functionCall" => { "name" => "get_pantry_inventory", "args" => {} } } ] },
+      usage: { input_tokens: 220, output_tokens: 45 }
+    }
+    call_count = 0
+    allow(adapter).to receive(:chat_with_tools) do
+      call_count += 1
+      raise GeminiClient::ApiError, "Gemini API returned HTTP 503" if call_count > 1
+
+      turn_1
+    end
 
     run = described_class.new(adapter: adapter).run!(target_week: target_week)
 
     expect(run.status).to eq("failed")
     expect(run.error_message).to include("503")
+    expect(run.llm_model).to eq("gemini-2.5-flash")
+    expect(run.input_tokens).to eq(220)
+    expect(run.output_tokens).to eq(45)
     expect(run.duration_ms).to be >= 0
+  end
+
+  it "preserves self_correction tracking across intermediate read tools and sanitizes unexpected StandardError" do
+    adapter = instance_double(Agents::GeminiAdapter, provider_name: "gemini")
+    turn_1 = {
+      model: "gemini-2.5-flash",
+      text: "",
+      function_calls: [
+        { name: "validate_plan", args: { "proposed_plan" => [ { "day" => "Monday", "lunch_dish_id" => 999_999 } ] }, thought_signature: nil }
+      ],
+      raw_model_content: { "role" => "model", "parts" => [ { "functionCall" => { "name" => "validate_plan", "args" => {} } } ] },
+      usage: { input_tokens: 100, output_tokens: 30 }
+    }
+    turn_2 = {
+      model: "gemini-2.5-flash",
+      text: "",
+      function_calls: [
+        { name: "get_pantry_inventory", args: {}, thought_signature: nil }
+      ],
+      raw_model_content: { "role" => "model", "parts" => [ { "functionCall" => { "name" => "get_pantry_inventory", "args" => {} } } ] },
+      usage: { input_tokens: 110, output_tokens: 25 }
+    }
+    turn_3 = {
+      model: "gemini-2.5-flash",
+      text: "",
+      function_calls: [
+        {
+          name: "save_weekly_draft",
+          args: { "week" => target_week.key, "plan" => valid_plan_entries, "rationale" => "Corregido." },
+          thought_signature: nil
+        }
+      ],
+      raw_model_content: { "role" => "model", "parts" => [ { "functionCall" => { "name" => "save_weekly_draft", "args" => {} } } ] },
+      usage: { input_tokens: 150, output_tokens: 40 }
+    }
+    allow(adapter).to receive(:chat_with_tools).and_return(turn_1, turn_2, turn_3)
+
+    run = described_class.new(adapter: adapter).run!(target_week: target_week)
+    expect(run.awaiting_approval?).to be true
+    expect(run.agent_steps.find_by(tool_name: "save_weekly_draft").self_correction?).to be true
+
+    failing_adapter = instance_double(Agents::GeminiAdapter, provider_name: "gemini")
+    allow(failing_adapter).to receive(:chat_with_tools).and_raise(RuntimeError, "internal SQL leak")
+    failed_run = described_class.new(adapter: failing_adapter).run!(target_week: target_week)
+    expect(failed_run.failed?).to be true
+    expect(failed_run.error_message).to eq(I18n.t("agent_runs.errors.unexpected"))
+    expect(failed_run.error_message).not_to include("SQL leak")
   end
 end

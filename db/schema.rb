@@ -37,7 +37,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_192804) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["created_at"], name: "index_agent_runs_on_created_at"
-    t.index ["status"], name: "index_agent_runs_on_status"
+    t.index ["status", "created_at"], name: "index_agent_runs_on_status_and_created_at"
     t.index ["target_week_key"], name: "index_agent_runs_on_target_week_key"
   end
 
@@ -54,7 +54,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_07_192804) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["agent_run_id", "step_number"], name: "index_agent_steps_on_agent_run_id_and_step_number", unique: true
-    t.index ["agent_run_id"], name: "index_agent_steps_on_agent_run_id"
   end
 
   create_table "ai_chat_messages", force: :cascade do |t|

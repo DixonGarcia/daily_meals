@@ -4,6 +4,8 @@
 <% reused_items = Array(shopping["reused_from_pantry"]) %>
 <% defrost_days = Array(stats["defrost_days"]) %>
 <% warnings = Array((@agent_run.validation_summary || {})["warnings"]) %>
+<% weekdays_only = @agent_run.effective_parameters["days_scope"] == "weekdays" %>
+<% visible_dates = weekdays_only ? @agent_run.target_week.dates.first(5) : @agent_run.target_week.dates %>
 
 <div class="agent-page agent-split-page">
   <!-- Header Bar -->
@@ -36,7 +38,7 @@
 
     <div class="agent-detail-header-actions">
       <% if @agent_run.approved? %>
-        <a href="<%= root_path(view: 'week', week: @agent_run.target_week_key) %>" class="btn-primary">
+        <a href="<%= root_path(view: 'week', week: @agent_run.target_week_key) %>" class="btn-action">
           <%= t("agent_runs.show.view_calendar_button") %>
         </a>
       <% end %>
@@ -74,9 +76,14 @@
         <div class="card agent-error-card" role="alert">
           <h2 class="agent-section-title"><%= t("agent_runs.show.failed_title") %></h2>
           <p class="agent-error-text"><%= @agent_run.error_message.presence || t("agent_runs.controller.run_failed") %></p>
-          <a href="<%= agent_runs_path(week: @agent_run.target_week_key) %>" class="btn-primary">
+          <a href="<%= agent_runs_path(week: @agent_run.target_week_key) %>" class="btn-action">
             <%= t("agent_runs.show.retry_button") %>
           </a>
+        </div>
+      <% elsif @agent_run.running? %>
+        <div class="card agent-summary-card" role="status">
+          <h2 class="agent-section-title"><%= t("agent_runs.show.running_title") %></h2>
+          <p class="agent-empty-copy"><%= t("agent_runs.show.running_copy") %></p>
         </div>
       <% else %>
         <!-- Rationale & KPI Summary Card -->
@@ -128,10 +135,12 @@
           <% end %>
         </div>
 
-        <!-- Editable Mon-Sun Draft Grid -->
+        <!-- Editable Draft Grid -->
         <div class="card agent-draft-card">
           <div class="agent-draft-card-header">
-            <h2 class="agent-section-title"><%= t("agent_runs.show.draft_title") %></h2>
+            <h2 class="agent-section-title">
+              <%= weekdays_only ? t("agent_runs.show.draft_title_weekdays") : t("agent_runs.show.draft_title") %>
+            </h2>
             <% if @agent_run.editable? %>
               <span class="agent-draft-hint"><%= t("agent_runs.show.draft_edit_hint") %></span>
             <% end %>
@@ -139,7 +148,7 @@
 
           <%= form_with url: approve_agent_run_path(@agent_run), method: :post, local: true, id: "agent-approve-form" do %>
             <div class="agent-draft-days">
-              <% @agent_run.target_week.dates.each do |date| %>
+              <% visible_dates.each do |date| %>
                 <% day_key = date.strftime("%A") %>
                 <% entry = @draft_by_day[day_key] || {} %>
                 <% lunch_id = entry["lunch_dish_id"] %>
@@ -189,7 +198,7 @@
 
             <% if @agent_run.editable? %>
               <div class="agent-approval-bar">
-                <button type="submit" class="btn-primary agent-approve-btn" id="agent-approve-submit-btn">
+                <button type="submit" class="btn-action agent-approve-btn" id="agent-approve-submit-btn">
                   <%= t("agent_runs.show.approve_button") %>
                 </button>
               </div>
@@ -201,6 +210,7 @@
               <%= button_to t("agent_runs.show.discard_button"),
                             discard_agent_run_path(@agent_run),
                             method: :delete,
+                            form_class: "agent-discard-form",
                             class: "btn-secondary agent-discard-btn",
                             data: { confirm: t("agent_runs.show.discard_confirm") } %>
             </div>

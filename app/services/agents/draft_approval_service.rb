@@ -10,15 +10,16 @@ module Agents
     # @param plan_overrides [Hash, nil] Optional map of weekday name => `{ lunch_dish_id:, dinner_dish_id: }`.
     # @return [Boolean] true if applied and marked approved; false otherwise.
     def approve!(agent_run:, plan_overrides: nil)
-      return false unless agent_run&.awaiting_approval?
+      return false unless agent_run
 
-      merged_entries = merge_overrides(agent_run, plan_overrides)
-      return false if merged_entries.empty?
+      success = false
+      agent_run.with_lock do
+        return false unless agent_run.awaiting_approval?
 
-      success = true
-      ActiveRecord::Base.transaction do
+        merged_entries = merge_overrides(agent_run, plan_overrides)
+        return false if merged_entries.empty?
+
         unless MealPlan.save_week!(agent_run.target_week, merged_entries)
-          success = false
           raise ActiveRecord::Rollback
         end
 
@@ -27,6 +28,7 @@ module Agents
           draft_plan: merged_entries,
           approved_at: Time.current
         )
+        success = true
       end
 
       success
@@ -39,12 +41,16 @@ module Agents
     # @param agent_run [AgentRun]
     # @return [Boolean]
     def discard!(agent_run:)
-      return false unless agent_run&.awaiting_approval?
+      return false unless agent_run
 
-      agent_run.update!(
-        status: "discarded",
-        discarded_at: Time.current
-      )
+      agent_run.with_lock do
+        return false unless agent_run.awaiting_approval?
+
+        agent_run.update!(
+          status: "discarded",
+          discarded_at: Time.current
+        )
+      end
       true
     end
 
@@ -57,6 +63,8 @@ module Agents
     # @return [Array<Hash>]
     def merge_overrides(agent_run, plan_overrides)
       week = agent_run.target_week
+      scoped_days = agent_run.effective_parameters["days_scope"] == "weekdays" ? MealPlan::DAYS_OF_WEEK.first(5) : MealPlan::DAYS_OF_WEEK
+
       base_by_day = Array(agent_run.draft_plan).each_with_object({}) do |item, hash|
         next unless item.is_a?(Hash)
 
@@ -78,6 +86,14 @@ module Agents
           next unless attrs.is_a?(Hash)
 
           str_attrs = attrs.stringify_keys
+          lunch_id = str_attrs.key?("lunch_dish_id") ? parse_dish_id(str_attrs["lunch_dish_id"]) : nil
+          dinner_id = str_attrs.key?("dinner_dish_id") ? parse_dish_id(str_attrs["dinner_dish_id"]) : nil
+
+          # Never overwrite out-of-scope days (e.g. Saturday/Sunday in weekdays mode) with empty slots
+          if !scoped_days.include?(day) && !base_by_day.key?(day) && lunch_id.nil? && dinner_id.nil?
+            next
+          end
+
           existing = base_by_day[day] || {
             "day" => day,
             "date" => week.date_for_weekday(day).iso8601,
@@ -85,8 +101,8 @@ module Agents
             "dinner_dish_id" => nil
           }
 
-          existing["lunch_dish_id"] = parse_dish_id(str_attrs["lunch_dish_id"]) if str_attrs.key?("lunch_dish_id")
-          existing["dinner_dish_id"] = parse_dish_id(str_attrs["dinner_dish_id"]) if str_attrs.key?("dinner_dish_id")
+          existing["lunch_dish_id"] = lunch_id if str_attrs.key?("lunch_dish_id")
+          existing["dinner_dish_id"] = dinner_id if str_attrs.key?("dinner_dish_id")
           base_by_day[day] = existing
         end
       end

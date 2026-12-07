@@ -127,4 +127,24 @@ RSpec.describe Agents::ToolRegistry do
     expect(agent_run.draft_plan.size).to eq(7)
     expect(agent_run.rationale).to include("pechuga de pollo")
   end
+
+  it "rejects save_weekly_draft when week mismatches target_week and handles malformed preview_shopping_list safely" do
+    wrong_week = registry.execute("save_weekly_draft", {
+      "week" => "2026-W52",
+      "plan" => [],
+      "rationale" => "Prueba"
+    })
+    expect(wrong_week[:status]).to eq("warning")
+    expect(wrong_week[:payload][:saved]).to be false
+
+    malformed = registry.execute("preview_shopping_list", {
+      "proposed_plan" => [ "invalid-entry", { "day" => "Monday", "lunch_dish_id" => dish_a.id } ]
+    })
+    expect(malformed[:status]).to eq("ok")
+    expect(malformed[:payload][:items_to_buy_count]).to eq(1)
+
+    unknown = registry.execute("nonexistent_tool", {})
+    expect(unknown[:status]).to eq("error")
+    expect(unknown[:summary]).to include("Herramienta no reconocida")
+  end
 end

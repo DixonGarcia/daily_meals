@@ -61,19 +61,22 @@ module Agents
         errors << "Unknown dish IDs (must come from search_dishes): #{unknown_ids.join(', ')}."
       end
 
+      excluded_terms = extract_excluded_terms(HouseholdSetting.current_or_default.diet_guidelines.to_s)
       valid_planned_dishes = planned_dish_ids.filter_map { |id| all_dishes[id] }
       if avoid_repetition
+        eligible_dishes = filter_diet_eligible_dishes(all_dishes.values, excluded_terms)
         check_repetitions(
           planned_dish_ids: planned_dish_ids,
           all_dishes: all_dishes,
+          eligible_dishes: eligible_dishes,
           required_slots: required_slots,
           errors: errors,
           warnings: warnings
         )
       end
 
-      check_diet_constraints(valid_planned_dishes, errors)
-      stats = compute_stats(entries, all_dishes)
+      check_diet_constraints(valid_planned_dishes, excluded_terms, errors)
+      stats = compute_stats(entries, all_dishes, include_lunch: include_lunch, include_dinner: include_dinner)
 
       {
         valid: errors.empty?,
@@ -85,25 +88,28 @@ module Agents
 
     private
 
-    # Normalizes raw entries from JSON tool arguments into symbolized hashes keyed by canonical day.
+    # Normalizes raw entries from JSON tool arguments into deduplicated symbolized hashes
+    # keyed by canonical weekday in Monday..Sunday order.
     #
     # @param raw_plan [Object]
     # @return [Array<Hash>]
     def normalize_entries(raw_plan)
       return [] unless raw_plan.is_a?(Array)
 
-      raw_plan.filter_map do |item|
+      by_day = raw_plan.each_with_object({}) do |item, hash|
         next unless item.is_a?(Hash)
 
         day = (item["day"] || item[:day]).to_s.strip
         next unless MealPlan::DAYS_OF_WEEK.include?(day)
 
-        {
+        hash[day] = {
           day: day,
           lunch_dish_id: parse_dish_id(item["lunch_dish_id"] || item[:lunch_dish_id]),
           dinner_dish_id: parse_dish_id(item["dinner_dish_id"] || item[:dinner_dish_id])
         }
       end
+
+      MealPlan::DAYS_OF_WEEK.filter_map { |day| by_day[day] }
     end
 
     # Parses an optional integer dish ID.
@@ -155,23 +161,27 @@ module Agents
     end
 
     # Checks within-week duplicates and recent cooked-meal repetitions.
-    # Applies an anti-deadlock guard when the dish catalog is too small to fill required slots uniquely.
+    # Applies an anti-deadlock guard when the eligible dish catalog is too small to fill required slots uniquely.
     #
     # @return [void]
-    def check_repetitions(planned_dish_ids:, all_dishes:, required_slots:, errors:, warnings:)
+    def check_repetitions(planned_dish_ids:, all_dishes:, eligible_dishes:, required_slots:, errors:, warnings:)
       recent_cooked_names = collect_recent_cooked_dish_names
-      non_recent_count = all_dishes.values.count { |dish| !recent_cooked_names.include?(dish.name.downcase) }
-      small_catalog_for_unique_week = all_dishes.size < required_slots
+      non_recent_count = eligible_dishes.count { |dish| !recent_cooked_names.include?(dish.name.downcase) }
+      small_catalog_for_unique_week = eligible_dishes.size < required_slots
       small_catalog_for_recent = non_recent_count < required_slots
 
       duplicate_ids = planned_dish_ids.tally.select { |_id, count| count > 1 }.keys
       if duplicate_ids.any?
         dup_names = duplicate_ids.filter_map { |id| all_dishes[id]&.name }.uniq
-        message = "Repeated dishes within the same week: #{dup_names.join(', ')}."
         if small_catalog_for_unique_week
-          warnings << "#{message} (Allowed because catalog has only #{all_dishes.size} dishes for #{required_slots} slots.)"
+          warnings << I18n.t(
+            "agent_runs.validation_warnings.repeated_within_week",
+            dishes: dup_names.join(", "),
+            catalog_size: eligible_dishes.size,
+            required_slots: required_slots
+          )
         else
-          errors << message
+          errors << "Repeated dishes within the same week: #{dup_names.join(', ')}."
         end
       end
 
@@ -184,11 +194,14 @@ module Agents
 
       return if repeated_recent.empty?
 
-      message = "Dishes already cooked in the last #{RECENT_WEEKS_LOOKBACK} weeks: #{repeated_recent.join(', ')}."
       if small_catalog_for_recent
-        warnings << "#{message} (Relaxed due to limited catalog size.)"
+        warnings << I18n.t(
+          "agent_runs.validation_warnings.repeated_recent",
+          dishes: repeated_recent.join(", "),
+          weeks: RECENT_WEEKS_LOOKBACK
+        )
       else
-        errors << message
+        errors << "Dishes already cooked in the last #{RECENT_WEEKS_LOOKBACK} weeks: #{repeated_recent.join(', ')}."
       end
     end
 
@@ -207,20 +220,31 @@ module Agents
       names
     end
 
+    # Returns dishes that do not violate any explicit negative dietary exclusions.
+    #
+    # @param dishes [Array<Dish>]
+    # @param excluded_terms [Array<String>]
+    # @return [Array<Dish>]
+    def filter_diet_eligible_dishes(dishes, excluded_terms)
+      return dishes if excluded_terms.empty?
+
+      dishes.reject do |dish|
+        searchable = normalized_dish_text(dish)
+        excluded_terms.any? { |term| searchable.include?(term) }
+      end
+    end
+
     # Checks dishes and their ingredients against explicit negative exclusions in HouseholdSetting#diet_guidelines.
     #
     # @param dishes [Array<Dish>]
+    # @param excluded_terms [Array<String>]
     # @param errors [Array<String>]
     # @return [void]
-    def check_diet_constraints(dishes, errors)
-      guidelines = HouseholdSetting.current_or_default.diet_guidelines.to_s
-      return if guidelines.blank?
-
-      excluded_terms = extract_excluded_terms(guidelines)
+    def check_diet_constraints(dishes, excluded_terms, errors)
       return if excluded_terms.empty?
 
       dishes.uniq(&:id).each do |dish|
-        searchable = ([ dish.name ] + dish.dish_ingredients.filter_map { |di| di.ingredient&.name }).join(" ").downcase
+        searchable = normalized_dish_text(dish)
         excluded_terms.each do |term|
           if searchable.include?(term)
             errors << "Dish '#{dish.name}' conflicts with diet guideline exclusion '#{term}'."
@@ -229,13 +253,24 @@ module Agents
       end
     end
 
-    # Extracts normalized single-word negative exclusion tokens from Spanish diet guidelines.
+    # Returns accent-insensitive lowercased searchable text for a dish and its ingredients.
+    #
+    # @param dish [Dish]
+    # @return [String]
+    def normalized_dish_text(dish)
+      raw = ([ dish.name ] + dish.dish_ingredients.filter_map { |di| di.ingredient&.name }).join(" ")
+      I18n.transliterate(raw).downcase
+    end
+
+    # Extracts accent-insensitive normalized single-word negative exclusion tokens from Spanish diet guidelines.
     #
     # @param guidelines [String]
     # @return [Array<String>]
     def extract_excluded_terms(guidelines)
+      return [] if guidelines.blank?
+
       guidelines.scan(NEGATIVE_CONSTRAINT_REGEX).flatten.filter_map do |raw_match|
-        token = raw_match.to_s.strip.split(/\s+/).first.to_s.downcase
+        token = I18n.transliterate(raw_match.to_s.strip.split(/\s+/).first.to_s).downcase
         next if token.length < 4 || CONSTRAINT_STOPWORDS.include?(token)
 
         token
@@ -245,14 +280,17 @@ module Agents
     # Computes observability stats: planned slots, pantry utilization, stale perishables used, and defrost alerts.
     #
     # @return [Hash]
-    def compute_stats(entries, all_dishes)
+    def compute_stats(entries, all_dishes, include_lunch: true, include_dinner: true)
       pantry_ingredient_ids = Set.new
       stale_ingredient_ids = Set.new
       defrost_days = []
       planned_slots = 0
 
       entries.each do |entry|
-        day_dishes = [ all_dishes[entry[:lunch_dish_id]], all_dishes[entry[:dinner_dish_id]] ].compact
+        day_dishes = []
+        day_dishes << all_dishes[entry[:lunch_dish_id]] if include_lunch && entry[:lunch_dish_id]
+        day_dishes << all_dishes[entry[:dinner_dish_id]] if include_dinner && entry[:dinner_dish_id]
+        day_dishes.compact!
         planned_slots += day_dishes.size
 
         day_defrost = []

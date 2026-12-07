@@ -26,7 +26,7 @@ class CreateAgentRuns < ActiveRecord::Migration[8.0]
       t.timestamps
     end
 
-    add_index :agent_runs, :status
+    add_index :agent_runs, [ :status, :created_at ]
     add_index :agent_runs, :target_week_key
     add_index :agent_runs, :created_at
   end

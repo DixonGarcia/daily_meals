@@ -23,6 +23,11 @@
             <option value="<%= @upcoming_week.key %>" <%= "selected" if @default_target_week == @upcoming_week %>>
               <%= t("agent_runs.index.week_option_upcoming", range: @upcoming_week.formatted_range, key: @upcoming_week.key) %>
             </option>
+            <% if @default_target_week != @current_week && @default_target_week != @upcoming_week %>
+              <option value="<%= @default_target_week.key %>" selected>
+                <%= t("agent_runs.index.week_option_custom", range: @default_target_week.formatted_range, key: @default_target_week.key) %>
+              </option>
+            <% end %>
           </select>
         </div>
 
@@ -60,7 +65,7 @@
       </div>
 
       <div class="agent-launch-actions">
-        <button type="submit" class="btn-primary agent-launch-btn" id="agent-launch-submit-btn">
+        <button type="submit" class="btn-action agent-launch-btn" id="agent-launch-submit-btn">
           <%= t("agent_runs.index.launch_button") %>
         </button>
         <span class="agent-launch-hint"><%= t("agent_runs.index.launch_hint") %></span>
@@ -82,7 +87,7 @@
               <div class="agent-run-row-top">
                 <span class="agent-run-week"><%= run.target_week.formatted_range %> (<%= run.target_week_key %>)</span>
                 <span class="agent-status-badge is-<%= run.status %>"><%= t("agent_runs.statuses.#{run.status}") %></span>
-                <% if run.self_corrected? %>
+                <% if @self_corrected_run_ids.include?(run.id) %>
                   <span class="agent-self-fix-pill"><%= t("agent_runs.show.self_correction_badge") %></span>
                 <% end %>
               </div>

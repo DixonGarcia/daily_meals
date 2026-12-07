@@ -104,9 +104,10 @@ RSpec.describe Agents::PlanValidator do
     result = described_class.new(target_week: target_week).validate(plan)
     expect(result[:valid]).to be true
     expect(result[:warnings]).not_to be_empty
+    expect(result[:warnings].first).to include("Platos repetidos")
   end
 
-  it "flags explicit negative dietary constraints from HouseholdSetting#diet_guidelines" do
+  it "flags explicit negative dietary constraints from HouseholdSetting#diet_guidelines (accent-insensitive)" do
     HouseholdSetting.current.update!(diet_guidelines: "Dieta ligera, sin cerdo y alta en proteína.")
 
     plan = build_full_week_plan(dishes[0, 13] + [ dishes[15] ])
@@ -114,5 +115,14 @@ RSpec.describe Agents::PlanValidator do
 
     expect(result[:valid]).to be false
     expect(result[:errors].join(" ").downcase).to include("cerdo")
+  end
+
+  it "deduplicates repeated day entries so slot stats stay accurate" do
+    plan = build_full_week_plan(dishes[0, 14])
+    plan << { "day" => "Monday", "lunch_dish_id" => dishes[0].id, "dinner_dish_id" => dishes[1].id }
+
+    result = described_class.new(target_week: target_week).validate(plan)
+    expect(result[:valid]).to be true
+    expect(result[:stats][:planned_slots]).to eq(14)
   end
 end

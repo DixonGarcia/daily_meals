@@ -40,6 +40,16 @@ RSpec.describe AgentRun, type: :model do
       expect(run).to be_valid
       expect(run.week_start_date).to eq(Date.new(2026, 12, 7))
     end
+
+    it "rejects mismatched week_start_date and overly long goal_prompt" do
+      mismatched = described_class.new(valid_attributes.merge(week_start_date: Date.new(2026, 12, 8)))
+      expect(mismatched).not_to be_valid
+      expect(mismatched.errors[:week_start_date]).to be_present
+
+      too_long = described_class.new(valid_attributes.merge(goal_prompt: "a" * 501))
+      expect(too_long).not_to be_valid
+      expect(too_long.errors[:goal_prompt]).to be_present
+    end
   end
 
   describe "helpers and scopes" do

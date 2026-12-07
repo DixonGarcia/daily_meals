@@ -120,6 +120,31 @@ RSpec.describe "AgentRuns", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("agent-pending-banner")
       expect(response.body).to include(agent_run_path(pending_run))
+      expect(response.body).not_to include("btn-primary agent-pending-cta")
+    end
+
+    it "renders weekdays-only rows for weekdays scope, custom week option on index, and running state on show" do
+      pending_run.update!(parameters: AgentRun::DEFAULT_PARAMETERS.merge("days_scope" => "weekdays"))
+      get agent_run_path(pending_run)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("agent_runs.show.draft_title_weekdays"))
+      expect(response.body).not_to include("plan_overrides[Saturday]")
+      expect(response.body).not_to include("btn-primary")
+
+      get agent_runs_path(week: "2027-W05")
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("2027-W05")
+      expect(response.body).not_to include("btn-primary")
+
+      running_run = AgentRun.create!(
+        trigger: "manual",
+        status: "running",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date
+      )
+      get agent_run_path(running_run)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("agent_runs.show.running_title"))
     end
   end
 

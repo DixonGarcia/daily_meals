@@ -22,12 +22,14 @@ module Agents
     # @param system_instruction [String]
     # @param contents [Array<Hash>]
     # @param tool_declarations [Array<Hash>]
+    # @param read_timeout [Integer] Per-attempt HTTP read timeout in seconds.
     # @return [Hash]
-    def chat_with_tools(system_instruction:, contents:, tool_declarations:)
+    def chat_with_tools(system_instruction:, contents:, tool_declarations:, read_timeout: 45)
       @client.generate_with_tools(
         system_instruction: system_instruction,
         contents: contents,
-        tool_declarations: tool_declarations
+        tool_declarations: tool_declarations,
+        read_timeout: read_timeout
       )
     end
   end

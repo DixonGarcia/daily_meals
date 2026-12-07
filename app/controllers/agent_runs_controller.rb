@@ -4,7 +4,7 @@ class AgentRunsController < ApplicationController
   before_action :set_agent_run, only: %i[show approve discard]
 
   rate_limit to: 5, within: 5.minutes, only: :create, with: -> {
-    redirect_to ai_chat_path, alert: t("agent_runs.controller.rate_limited")
+    redirect_to agent_runs_path, alert: t("agent_runs.controller.rate_limited")
   }
 
   # GET /agent_runs
@@ -12,7 +12,11 @@ class AgentRunsController < ApplicationController
   #
   # @return [void]
   def index
-    @agent_runs = AgentRun.recent.includes(:agent_steps).limit(20)
+    @agent_runs = AgentRun.recent.limit(20).to_a
+    @self_corrected_run_ids = AgentStep.where(agent_run_id: @agent_runs.map(&:id), self_correction: true)
+                                       .distinct
+                                       .pluck(:agent_run_id)
+                                       .to_set
     @current_week = PlanningWeek.current
     @upcoming_week = PlanningWeek.upcoming
     @default_target_week = PlanningWeek.parse_strict(params[:week]) || PlanningWeek.default_for_planning
@@ -24,9 +28,19 @@ class AgentRunsController < ApplicationController
   # @return [void]
   def show
     @agent_steps = @agent_run.agent_steps.to_a
-    @dishes = Dish.order(:name).to_a
-    @dishes_by_id = @dishes.index_by(&:id)
     @draft_by_day = Array(@agent_run.draft_plan).index_by { |entry| (entry["day"] || entry[:day]).to_s }
+
+    if @agent_run.editable?
+      @dishes = Dish.order(:name).to_a
+      @dishes_by_id = @dishes.index_by(&:id)
+    elsif @agent_run.approved? || @agent_run.discarded?
+      referenced_ids = @draft_by_day.values.flat_map { |e| [ e["lunch_dish_id"], e["dinner_dish_id"] ] }.compact.uniq
+      @dishes = []
+      @dishes_by_id = referenced_ids.any? ? Dish.where(id: referenced_ids).index_by(&:id) : {}
+    else
+      @dishes = []
+      @dishes_by_id = {}
+    end
   end
 
   # POST /agent_runs

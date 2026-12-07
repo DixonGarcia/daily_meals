@@ -46,6 +46,7 @@ class AgentRun < ApplicationRecord
   validates :provider, presence: true
   validates :target_week_key, presence: true
   validates :week_start_date, presence: true
+  validates :goal_prompt, length: { maximum: 500 }
   validate :validate_target_week_key_format
 
   scope :recent, -> { order(created_at: :desc, id: :desc) }
@@ -138,13 +139,20 @@ class AgentRun < ApplicationRecord
     self.week_start_date = parsed.start_date if parsed && week_start_date.blank?
   end
 
-  # Ensures target_week_key is a strictly valid ISO week key.
+  # Ensures target_week_key is a strictly valid ISO week key and matches week_start_date.
   #
   # @return [void]
   def validate_target_week_key_format
     return if target_week_key.blank?
-    return if PlanningWeek.parse_strict(target_week_key).present?
 
-    errors.add(:target_week_key, :invalid)
+    parsed = PlanningWeek.parse_strict(target_week_key)
+    unless parsed
+      errors.add(:target_week_key, :invalid)
+      return
+    end
+
+    if week_start_date.present? && week_start_date != parsed.start_date
+      errors.add(:week_start_date, :invalid)
+    end
   end
 end

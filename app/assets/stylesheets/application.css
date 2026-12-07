@@ -2601,7 +2601,8 @@ html {
   cursor: pointer;
 }
 
-.empty-week-ai-btn {
+.empty-week-ai-btn,
+.empty-week-agent-btn {
   padding: 0.5rem 0.9rem;
   border-radius: 9px;
   font-size: 0.85rem;
@@ -3919,22 +3920,23 @@ html {
 
   .empty-week-actions {
     width: 100%;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 0.45rem;
   }
 
   .empty-week-copy-form {
-    flex: 1;
+    flex: 1 1 100%;
   }
 
   .empty-week-copy-btn,
+  .empty-week-agent-btn,
   .empty-week-ai-btn {
-    flex: 1;
+    flex: 1 1 auto;
     text-align: center;
     justify-content: center;
     white-space: nowrap;
     font-size: 0.76rem;
-    padding: 0.48rem 0.5rem;
+    padding: 0.48rem 0.65rem;
   }
 
   /* Compact Week View save bar */
@@ -5253,6 +5255,7 @@ html {
 .agent-pending-cta {
   flex-shrink: 0;
   white-space: nowrap;
+  justify-content: center;
 }
 
 .agent-page {
@@ -5382,6 +5385,10 @@ html {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.75rem;
+}
+
+.agent-launch-btn {
+  justify-content: center;
 }
 
 .agent-launch-hint {
@@ -5766,6 +5773,7 @@ html {
 
 .agent-approve-btn {
   width: 100%;
+  justify-content: center;
 }
 
 .agent-discard-row {
@@ -5774,8 +5782,13 @@ html {
   justify-content: flex-end;
 }
 
+.agent-discard-form {
+  width: 100%;
+}
+
 .agent-discard-btn {
   width: 100%;
+  text-align: center;
 }
 
 /* Inspector Timeline */

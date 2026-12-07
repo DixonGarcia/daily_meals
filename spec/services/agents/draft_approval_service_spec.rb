@@ -62,6 +62,26 @@ RSpec.describe Agents::DraftApprovalService do
         expect(described_class.new.approve!(agent_run: agent_run)).to be false
       }.not_to change(MealPlan, :count)
     end
+
+    it "preserves existing weekend MealPlans when approving a weekdays-only draft with blank weekend overrides" do
+      saturday_date = target_week.date_for_weekday("Saturday")
+      sunday_date = target_week.date_for_weekday("Sunday")
+      MealPlan.create!(date: saturday_date, lunch_dish: dish_c, dinner_dish: dish_a)
+      MealPlan.create!(date: sunday_date, lunch_dish: dish_b, dinner_dish: dish_c)
+
+      agent_run.update!(parameters: AgentRun::DEFAULT_PARAMETERS.merge("days_scope" => "weekdays"))
+
+      overrides = {
+        "Monday" => { "lunch_dish_id" => dish_a.id.to_s, "dinner_dish_id" => dish_b.id.to_s },
+        "Saturday" => { "lunch_dish_id" => "", "dinner_dish_id" => "" },
+        "Sunday" => { "lunch_dish_id" => "", "dinner_dish_id" => "" }
+      }
+
+      expect(described_class.new.approve!(agent_run: agent_run, plan_overrides: overrides)).to be true
+
+      expect(MealPlan.find_by!(date: saturday_date).lunch_dish_id).to eq(dish_c.id)
+      expect(MealPlan.find_by!(date: sunday_date).dinner_dish_id).to eq(dish_c.id)
+    end
   end
 
   describe "#discard!" do

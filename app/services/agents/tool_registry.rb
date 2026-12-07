@@ -176,7 +176,7 @@ module Agents
       else
         {
           status: "error",
-          summary: "Unknown tool '#{tool_name}'.",
+          summary: I18n.t("agent_runs.tool_summaries.unknown_tool", tool: tool_name.to_s),
           payload: { error: "Unknown tool: #{tool_name}" }
         }
       end
@@ -208,7 +208,12 @@ module Agents
 
       {
         status: "ok",
-        summary: "#{in_stock.size} en casa, #{low.size} por agotarse, #{stale.size} frescos > 7 días.",
+        summary: I18n.t(
+          "agent_runs.tool_summaries.pantry_inventory",
+          in_stock: in_stock.size,
+          low: low.size,
+          stale: stale.size
+        ),
         payload: {
           in_stock: in_stock,
           low: low,
@@ -228,7 +233,11 @@ module Agents
 
       {
         status: "ok",
-        summary: "#{weeks.size} semanas con historial (#{total_days} días registrados).",
+        summary: I18n.t(
+          "agent_runs.tool_summaries.recent_meal_history",
+          weeks: weeks.size,
+          days: total_days
+        ),
         payload: {
           target_week: @target_week.key,
           weeks_checked: weeks_count,
@@ -242,7 +251,8 @@ module Agents
     # @return [Hash]
     def tool_get_diet_guidelines
       setting = HouseholdSetting.current_or_default
-      summary = setting.guidelines_present? ? "Porciones: #{setting.servings_multiplier} · Reglas de dieta activas." : "Porciones: #{setting.servings_multiplier} · Sin reglas de dieta."
+      summary_key = setting.guidelines_present? ? "diet_guidelines_active" : "diet_guidelines_empty"
+      summary = I18n.t("agent_runs.tool_summaries.#{summary_key}", servings: setting.servings_multiplier)
 
       {
         status: "ok",
@@ -300,7 +310,7 @@ module Agents
 
       {
         status: "ok",
-        summary: "#{serialized.size} platos encontrados en el catálogo.",
+        summary: I18n.t("agent_runs.tool_summaries.search_dishes", count: serialized.size),
         payload: {
           total_matching: dishes.size,
           dishes: serialized
@@ -318,7 +328,11 @@ module Agents
 
       {
         status: "ok",
-        summary: "#{preview[:items_to_buy_count]} por comprar · #{preview[:already_in_stock_count]} ya en despensa.",
+        summary: I18n.t(
+          "agent_runs.tool_summaries.preview_shopping_list",
+          to_buy: preview[:items_to_buy_count],
+          in_stock: preview[:already_in_stock_count]
+        ),
         payload: preview
       }
     end
@@ -335,9 +349,13 @@ module Agents
 
       status = result[:valid] ? "ok" : "warning"
       summary = if result[:valid]
-                  "Plan válido (#{result[:stats][:planned_slots]} comidas, #{result[:stats][:pantry_ingredients_used]} ingredientes de despensa)."
+                  I18n.t(
+                    "agent_runs.tool_summaries.validate_plan_valid",
+                    slots: result[:stats][:planned_slots],
+                    pantry: result[:stats][:pantry_ingredients_used]
+                  )
       else
-                  "#{result[:errors].size} errores detectados: #{result[:errors].first}"
+                  I18n.t("agent_runs.tool_summaries.validate_plan_invalid", count: result[:errors].size)
       end
 
       {
@@ -353,8 +371,21 @@ module Agents
     # @param args [Hash]
     # @return [Hash]
     def tool_save_weekly_draft(args)
+      requested_week = args["week"].to_s.strip
+      if requested_week.present? && requested_week != @target_week.key
+        return {
+          status: "warning",
+          summary: I18n.t("agent_runs.tool_summaries.save_draft_wrong_week", expected: @target_week.key),
+          payload: {
+            saved: false,
+            errors: [ "Target week mismatch: expected #{@target_week.key}, got #{requested_week}." ],
+            warnings: []
+          }
+        }
+      end
+
       raw_plan = Array(args["plan"])
-      rationale = args["rationale"].to_s.strip
+      rationale = args["rationale"].to_s.strip.truncate(2000)
 
       validation = PlanValidator.new(
         target_week: @target_week,
@@ -364,7 +395,7 @@ module Agents
       unless validation[:valid]
         return {
           status: "warning",
-          summary: "Borrador rechazado por validación (#{validation[:errors].size} errores).",
+          summary: I18n.t("agent_runs.tool_summaries.save_draft_rejected", count: validation[:errors].size),
           payload: {
             saved: false,
             errors: validation[:errors],
@@ -374,7 +405,7 @@ module Agents
       end
 
       normalized_plan = normalize_draft_plan(raw_plan)
-      shopping_preview = build_shopping_preview(raw_plan)
+      shopping_preview = build_shopping_preview(normalized_plan)
 
       @agent_run.update!(
         status: "awaiting_approval",
@@ -386,7 +417,11 @@ module Agents
 
       {
         status: "ok",
-        summary: "Borrador guardado para #{@target_week.key} (#{validation[:stats][:planned_slots]} comidas) en espera de aprobación.",
+        summary: I18n.t(
+          "agent_runs.tool_summaries.save_draft_saved",
+          week: @target_week.key,
+          slots: validation[:stats][:planned_slots]
+        ),
         payload: {
           saved: true,
           target_week: @target_week.key,
@@ -401,21 +436,17 @@ module Agents
     # @param raw_plan [Array<Hash>]
     # @return [Hash]
     def build_shopping_preview(raw_plan)
-      dish_ids = raw_plan.flat_map { |item| [ item["lunch_dish_id"] || item[:lunch_dish_id], item["dinner_dish_id"] || item[:dinner_dish_id] ] }
-                         .filter_map { |id| id.to_i.positive? ? id.to_i : nil }
-                         .uniq
+      normalized_entries = normalize_draft_plan(raw_plan)
+      dish_ids = normalized_entries.flat_map { |item| [ item["lunch_dish_id"], item["dinner_dish_id"] ] }.compact.uniq
       dishes_by_id = Dish.includes(dish_ingredients: :ingredient).where(id: dish_ids).index_by(&:id)
 
-      virtual_plans = raw_plan.filter_map do |item|
-        next unless item.is_a?(Hash)
-
-        day = (item["day"] || item[:day]).to_s.strip
-        date = @target_week.date_for_weekday(day)
+      virtual_plans = normalized_entries.filter_map do |item|
+        date = @target_week.date_for_weekday(item["day"])
         next unless date
 
         plan = MealPlan.new(date: date, lunch_cooked: true, dinner_cooked: true)
-        plan.lunch_dish = dishes_by_id[(item["lunch_dish_id"] || item[:lunch_dish_id]).to_i]
-        plan.dinner_dish = dishes_by_id[(item["dinner_dish_id"] || item[:dinner_dish_id]).to_i]
+        plan.lunch_dish = dishes_by_id[item["lunch_dish_id"]] if item["lunch_dish_id"]
+        plan.dinner_dish = dishes_by_id[item["dinner_dish_id"]] if item["dinner_dish_id"]
         plan
       end
 
@@ -440,26 +471,33 @@ module Agents
       }
     end
 
-    # Normalizes validated draft plan entries into canonical Monday..Sunday order with ISO dates.
+    # Normalizes validated draft plan entries into canonical scoped weekday order with ISO dates,
+    # filtering out disabled meal slots and out-of-scope days.
     #
     # @param raw_plan [Array<Hash>]
     # @return [Array<Hash>]
     def normalize_draft_plan(raw_plan)
-      by_day = raw_plan.each_with_object({}) do |item, hash|
+      params = @agent_run.effective_parameters
+      allowed_days = params["days_scope"].to_s == "weekdays" ? MealPlan::DAYS_OF_WEEK.first(5) : MealPlan::DAYS_OF_WEEK
+      bool = ActiveModel::Type::Boolean.new
+      include_lunch = bool.cast(params["include_lunch"]) != false
+      include_dinner = bool.cast(params["include_dinner"]) != false
+
+      by_day = Array(raw_plan).each_with_object({}) do |item, hash|
         next unless item.is_a?(Hash)
 
         day = (item["day"] || item[:day]).to_s.strip
-        next unless MealPlan::DAYS_OF_WEEK.include?(day)
+        next unless allowed_days.include?(day)
 
         hash[day] = {
           "day" => day,
           "date" => @target_week.date_for_weekday(day).iso8601,
-          "lunch_dish_id" => parse_optional_id(item["lunch_dish_id"] || item[:lunch_dish_id]),
-          "dinner_dish_id" => parse_optional_id(item["dinner_dish_id"] || item[:dinner_dish_id])
+          "lunch_dish_id" => include_lunch ? parse_optional_id(item["lunch_dish_id"] || item[:lunch_dish_id]) : nil,
+          "dinner_dish_id" => include_dinner ? parse_optional_id(item["dinner_dish_id"] || item[:dinner_dish_id]) : nil
         }
       end
 
-      MealPlan::DAYS_OF_WEEK.filter_map { |day| by_day[day] }
+      allowed_days.filter_map { |day| by_day[day] }
     end
 
     # Parses an optional positive integer dish ID.
