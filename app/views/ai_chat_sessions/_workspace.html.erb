@@ -36,6 +36,11 @@
         </a>
       </nav>
       <div class="copilot-session-actions">
+        <a href="<%= agent_runs_path(week: selected_target_key) %>"
+           class="btn-session-agent"
+           title="<%= t('ai_chat_sessions.agent_planner_title') %>">
+          <%= t('ai_chat_sessions.agent_planner_button') %>
+        </a>
         <a href="<%= settings_path(tab: 'diet') %>"
            class="btn-session-diet <%= 'btn-session-diet-empty' unless @household_setting.guidelines_present? %>"
            title="<%= @household_setting.guidelines_present? ? t('ai_chat_sessions.diet_profile_active', servings: @household_setting.servings_multiplier) : t('ai_chat_sessions.diet_profile_setup', servings: @household_setting.servings_multiplier) %>"

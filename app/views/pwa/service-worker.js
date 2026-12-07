@@ -2,7 +2,7 @@
 // Caches recently visited read-only household views (/, /shopping_list, /dishes) and static assets
 // so the menu and shopping list stay readable inside supermarkets or ferias with poor cell reception.
 
-const CACHE_NAME = "dailymeals-v5";
+const CACHE_NAME = "dailymeals-v6";
 const PRECACHE_URLS = [ "/", "/shopping_list", "/icon.png?v=2" ];
 
 self.addEventListener("install", (event) => {
@@ -32,6 +32,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/session") ||
     url.pathname.startsWith("/settings") ||
     url.pathname.startsWith("/ai_chat") ||
+    url.pathname.startsWith("/agent_runs") ||
     url.pathname.startsWith("/pantry")
   ) {
     return;

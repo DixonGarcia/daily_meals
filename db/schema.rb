@@ -10,9 +10,52 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_04_133644) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_07_192804) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
+
+  create_table "agent_runs", force: :cascade do |t|
+    t.string "trigger", default: "manual", null: false
+    t.string "status", default: "running", null: false
+    t.string "target_week_key", null: false
+    t.date "week_start_date", null: false
+    t.text "goal_prompt", default: "", null: false
+    t.jsonb "parameters", default: {}, null: false
+    t.string "provider", default: "gemini", null: false
+    t.string "llm_model"
+    t.integer "duration_ms"
+    t.integer "input_tokens", default: 0, null: false
+    t.integer "output_tokens", default: 0, null: false
+    t.integer "steps_count", default: 0, null: false
+    t.jsonb "draft_plan", default: [], null: false
+    t.text "rationale", default: "", null: false
+    t.jsonb "validation_summary", default: {}, null: false
+    t.jsonb "shopping_preview", default: {}, null: false
+    t.text "error_message"
+    t.datetime "approved_at"
+    t.datetime "discarded_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_agent_runs_on_created_at"
+    t.index ["status"], name: "index_agent_runs_on_status"
+    t.index ["target_week_key"], name: "index_agent_runs_on_target_week_key"
+  end
+
+  create_table "agent_steps", force: :cascade do |t|
+    t.bigint "agent_run_id", null: false
+    t.integer "step_number", null: false
+    t.string "tool_name", null: false
+    t.jsonb "arguments_json", default: {}, null: false
+    t.text "result_summary", default: "", null: false
+    t.jsonb "result_payload", default: {}, null: false
+    t.integer "duration_ms", default: 0, null: false
+    t.boolean "self_correction", default: false, null: false
+    t.string "status", default: "ok", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agent_run_id", "step_number"], name: "index_agent_steps_on_agent_run_id_and_step_number", unique: true
+    t.index ["agent_run_id"], name: "index_agent_steps_on_agent_run_id"
+  end
 
   create_table "ai_chat_messages", force: :cascade do |t|
     t.bigint "ai_chat_session_id", null: false
@@ -106,6 +149,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_04_133644) do
     t.index ["lunch_dish_id"], name: "index_meal_plans_on_lunch_dish_id"
   end
 
+  add_foreign_key "agent_steps", "agent_runs", on_delete: :cascade
   add_foreign_key "ai_chat_messages", "ai_chat_sessions", on_delete: :cascade
   add_foreign_key "dish_ingredients", "dishes"
   add_foreign_key "dish_ingredients", "ingredients"

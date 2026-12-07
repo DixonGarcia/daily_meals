@@ -309,20 +309,49 @@ class GeminiClient
     }
   end
 
+  # Sends a multi-turn function-calling request to Gemini v1beta using `tools` / `functionDeclarations`.
+  # Preserves the exact `candidates[0].content` (including `thoughtSignature` fields required by
+  # Gemini 2.5/3 reasoning models) so callers can append it verbatim into subsequent turns.
+  #
+  # @param system_instruction [String] System prompt guiding the agent's tool-calling behavior.
+  # @param contents [Array<Hash>] Gemini v1beta contents array (user, model, and functionResponse turns).
+  # @param tool_declarations [Array<Hash>] Function declarations following Gemini's OpenAPI subset schema.
+  # @param temperature [Float] Sampling temperature (defaults to 0.3 for deterministic tool use).
+  # @return [Hash] Hash containing :model, :text, :function_calls, :raw_model_content, and :usage.
+  # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
+  # @raise [ApiError] if the HTTP request fails or returns an empty/malformed candidate.
+  def generate_with_tools(system_instruction:, contents:, tool_declarations:, temperature: 0.3)
+    payload = {
+      systemInstruction: {
+        parts: [ { text: system_instruction.to_s } ]
+      },
+      contents: contents,
+      tools: [ { functionDeclarations: tool_declarations } ],
+      generationConfig: {
+        temperature: temperature
+      }
+    }
+
+    raw_body, used_model = execute_raw_request(payload.to_json)
+    parse_tool_response(raw_body, used_model)
+  end
+
   private
 
-  # Executes a structured generation request with profile-aware model fallback and returns the parsed JSON Hash.
+  # Executes a raw generateContent request with profile-aware model fallback and returns [raw_body, model].
   #
   # @param payload_json [String]
-  # @return [Hash]
-  def execute_structured_request(payload_json)
+  # @return [Array(String, String)]
+  def execute_raw_request(payload_json)
     raise ConfigurationError, "GEMINI_API_KEY is missing" if @api_key.blank?
 
     fallback_chain = @profile == :lite ? LITE_FALLBACK_MODELS : MENU_FALLBACK_MODELS
     candidate_models = ([ @model ] + fallback_chain).uniq
 
     response = nil
+    used_model = @model
     candidate_models.each do |candidate|
+      used_model = candidate
       response = post_generate_content(candidate, payload_json)
       break unless RETRYABLE_STATUS_CODES.include?(response.code.to_s)
     end
@@ -331,8 +360,63 @@ class GeminiClient
       raise ApiError, "Gemini API returned HTTP #{response.code}"
     end
 
-    parse_json_candidate(response.body)
+    [ response.body, used_model ]
   rescue JSON::ParserError, SocketError, Timeout::Error, Errno::ECONNREFUSED => e
+    raise ApiError, e.message
+  end
+
+  # Executes a structured generation request with profile-aware model fallback and returns the parsed JSON Hash.
+  #
+  # @param payload_json [String]
+  # @return [Hash]
+  def execute_structured_request(payload_json)
+    raw_body, = execute_raw_request(payload_json)
+    parse_json_candidate(raw_body)
+  rescue JSON::ParserError => e
+    raise ApiError, e.message
+  end
+
+  # Parses a Gemini v1beta function-calling response, extracting text parts, functionCall parts,
+  # preserved raw model content (with thoughtSignature), and token usage metadata.
+  #
+  # @param raw_body [String]
+  # @param used_model [String]
+  # @return [Hash]
+  def parse_tool_response(raw_body, used_model)
+    utf8_body = raw_body.to_s.dup.force_encoding(Encoding::UTF_8)
+    outer = JSON.parse(utf8_body)
+    content = outer.dig("candidates", 0, "content")
+    parts = Array(content&.dig("parts"))
+    raise ApiError, "Empty response candidate from Gemini" if parts.empty?
+
+    text_parts = []
+    function_calls = []
+
+    parts.each do |part|
+      if part["text"].present?
+        text_parts << part["text"].to_s
+      elsif part["functionCall"].is_a?(Hash)
+        call = part["functionCall"]
+        function_calls << {
+          name: call["name"].to_s,
+          args: call["args"].is_a?(Hash) ? call["args"] : {},
+          thought_signature: part["thoughtSignature"]
+        }
+      end
+    end
+
+    usage_meta = outer["usageMetadata"] || {}
+    {
+      model: used_model,
+      text: text_parts.join("\n").strip,
+      function_calls: function_calls,
+      raw_model_content: content,
+      usage: {
+        input_tokens: usage_meta["promptTokenCount"].to_i,
+        output_tokens: usage_meta["candidatesTokenCount"].to_i
+      }
+    }
+  rescue JSON::ParserError => e
     raise ApiError, e.message
   end
 

@@ -33,6 +33,13 @@ Rails.application.routes.draw do
 
   get "ai_chat", to: "ai_chat_sessions#show", as: :ai_chat
 
+  resources :agent_runs, only: [ :index, :show, :create ] do
+    member do
+      post :approve
+      delete :discard
+    end
+  end
+
   resources :ai_chat_sessions, only: [ :create, :destroy ] do
     member do
       patch :switch

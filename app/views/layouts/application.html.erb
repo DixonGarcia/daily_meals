@@ -37,7 +37,7 @@
           <a href="<%= root_path %>" class="nav-link <%= 'active' if controller_name == 'meal_plans' %>"><%= t('layout.calendar') %></a>
           <a href="<%= shopping_list_path %>" class="nav-link <%= 'active' if controller_name == 'shopping_lists' %>"><%= t('layout.shopping_list') %></a>
           <% if authenticated? %>
-            <a href="<%= ai_chat_path %>" class="nav-link <%= 'active' if %w[ai_chat_sessions ai_chat_messages].include?(controller_name) %>"><%= t('layout.ai_chat') %></a>
+            <a href="<%= ai_chat_path %>" class="nav-link <%= 'active' if %w[ai_chat_sessions ai_chat_messages agent_runs].include?(controller_name) %>"><%= t('layout.ai_chat') %></a>
             <a href="<%= settings_path %>" class="nav-link <%= 'active' if %w[settings api_keys dishes ingredients].include?(controller_name) %>"><%= t('layout.settings') %></a>
             <div class="nav-logout-wrapper">
               <%= button_to t('layout.logout'), session_path, method: :delete, class: "nav-logout-btn" %>

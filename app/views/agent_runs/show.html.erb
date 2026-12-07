@@ -1,0 +1,280 @@
+<% content_for :title, t("agent_runs.show.page_title", week: @agent_run.target_week_key) %>
+<% stats = (@agent_run.validation_summary || {})["stats"] || {} %>
+<% shopping = @agent_run.shopping_preview || {} %>
+<% reused_items = Array(shopping["reused_from_pantry"]) %>
+<% defrost_days = Array(stats["defrost_days"]) %>
+<% warnings = Array((@agent_run.validation_summary || {})["warnings"]) %>
+
+<div class="agent-page agent-split-page">
+  <!-- Header Bar -->
+  <header class="agent-detail-header">
+    <div class="agent-detail-heading">
+      <div class="agent-breadcrumb-row">
+        <a href="<%= agent_runs_path %>" class="agent-back-link"><%= t("agent_runs.shared.back_to_runs") %></a>
+        <span class="agent-status-badge is-<%= @agent_run.status %>"><%= t("agent_runs.statuses.#{@agent_run.status}") %></span>
+        <% if @agent_run.self_corrected? %>
+          <span class="agent-self-fix-pill"><%= t("agent_runs.show.self_correction_badge") %></span>
+        <% end %>
+      </div>
+      <h1 class="agent-page-title">
+        <%= t("agent_runs.show.title", range: @agent_run.target_week.formatted_range) %>
+      </h1>
+      <p class="agent-detail-meta">
+        <span><%= @agent_run.target_week_key %></span>
+        <span>·</span>
+        <span><%= @agent_run.llm_model.presence || @agent_run.provider %></span>
+        <% if @agent_run.duration_ms.present? %>
+          <span>·</span>
+          <span><%= format("%.1fs", @agent_run.duration_ms / 1000.0) %></span>
+        <% end %>
+        <% if @agent_run.total_tokens.positive? %>
+          <span>·</span>
+          <span><%= t("agent_runs.show.tokens_count", count: @agent_run.total_tokens) %></span>
+        <% end %>
+      </p>
+    </div>
+
+    <div class="agent-detail-header-actions">
+      <% if @agent_run.approved? %>
+        <a href="<%= root_path(view: 'week', week: @agent_run.target_week_key) %>" class="btn-primary">
+          <%= t("agent_runs.show.view_calendar_button") %>
+        </a>
+      <% end %>
+      <a href="<%= agent_runs_path(week: @agent_run.target_week_key) %>" class="btn-secondary">
+        <%= t("agent_runs.show.new_run_button") %>
+      </a>
+    </div>
+  </header>
+
+  <!-- Mobile Tab Bar (Variant 2: Draft | Inspector on <= 900px) -->
+  <div class="agent-mobile-tabs" role="tablist" aria-label="<%= t('agent_runs.show.mobile_tabs_aria') %>">
+    <button type="button"
+            class="agent-mobile-tab is-active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="agent-draft-panel"
+            data-agent-tab="draft">
+      <%= t("agent_runs.show.tab_draft") %>
+    </button>
+    <button type="button"
+            class="agent-mobile-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="agent-inspector-panel"
+            data-agent-tab="inspector">
+      <%= t("agent_runs.show.tab_inspector", count: @agent_steps.size) %>
+    </button>
+  </div>
+
+  <!-- Variant 2 Split Workspace: 60% Draft Left | 40% Inspector Right -->
+  <div class="agent-split-grid">
+    <!-- Left Column: Rationale, Metrics & Editable Draft -->
+    <section id="agent-draft-panel" class="agent-draft-column is-tab-active" role="tabpanel">
+      <% if @agent_run.failed? %>
+        <div class="card agent-error-card" role="alert">
+          <h2 class="agent-section-title"><%= t("agent_runs.show.failed_title") %></h2>
+          <p class="agent-error-text"><%= @agent_run.error_message.presence || t("agent_runs.controller.run_failed") %></p>
+          <a href="<%= agent_runs_path(week: @agent_run.target_week_key) %>" class="btn-primary">
+            <%= t("agent_runs.show.retry_button") %>
+          </a>
+        </div>
+      <% else %>
+        <!-- Rationale & KPI Summary Card -->
+        <div class="card agent-summary-card">
+          <div class="agent-kpi-strip">
+            <div class="agent-kpi-pill">
+              <span class="agent-kpi-value"><%= stats["planned_slots"].to_i %></span>
+              <span class="agent-kpi-label"><%= t("agent_runs.show.kpi_meals") %></span>
+            </div>
+            <div class="agent-kpi-pill is-lime">
+              <span class="agent-kpi-value"><%= shopping["already_in_stock_count"].to_i %></span>
+              <span class="agent-kpi-label"><%= t("agent_runs.show.kpi_pantry_reused") %></span>
+            </div>
+            <div class="agent-kpi-pill">
+              <span class="agent-kpi-value"><%= shopping["items_to_buy_count"].to_i %></span>
+              <span class="agent-kpi-label"><%= t("agent_runs.show.kpi_to_buy") %></span>
+            </div>
+          </div>
+
+          <% if @agent_run.rationale.present? %>
+            <div class="agent-rationale-box">
+              <div class="agent-rationale-label"><%= t("agent_runs.show.rationale_label") %></div>
+              <p class="agent-rationale-text"><%= @agent_run.rationale %></p>
+            </div>
+          <% end %>
+
+          <% if reused_items.any? %>
+            <div class="agent-pantry-chips">
+              <span class="agent-pantry-chips-label"><%= t("agent_runs.show.pantry_reused_label") %></span>
+              <% reused_items.first(10).each do |name| %>
+                <span class="agent-pantry-chip"><%= name %></span>
+              <% end %>
+            </div>
+          <% end %>
+
+          <% if defrost_days.any? %>
+            <div class="agent-defrost-note">
+              <strong><%= t("agent_runs.show.defrost_label") %></strong>
+              <%= defrost_days.map { |d| "#{t("days_of_week.#{d['day'].to_s.downcase}", default: d['day'])}: #{Array(d['items']).join(', ')}" }.join(" · ") %>
+            </div>
+          <% end %>
+
+          <% if warnings.any? %>
+            <div class="agent-warnings-box">
+              <% warnings.each do |warning| %>
+                <p class="agent-warning-item"><%= warning %></p>
+              <% end %>
+            </div>
+          <% end %>
+        </div>
+
+        <!-- Editable Mon-Sun Draft Grid -->
+        <div class="card agent-draft-card">
+          <div class="agent-draft-card-header">
+            <h2 class="agent-section-title"><%= t("agent_runs.show.draft_title") %></h2>
+            <% if @agent_run.editable? %>
+              <span class="agent-draft-hint"><%= t("agent_runs.show.draft_edit_hint") %></span>
+            <% end %>
+          </div>
+
+          <%= form_with url: approve_agent_run_path(@agent_run), method: :post, local: true, id: "agent-approve-form" do %>
+            <div class="agent-draft-days">
+              <% @agent_run.target_week.dates.each do |date| %>
+                <% day_key = date.strftime("%A") %>
+                <% entry = @draft_by_day[day_key] || {} %>
+                <% lunch_id = entry["lunch_dish_id"] %>
+                <% dinner_id = entry["dinner_dish_id"] %>
+                <div class="agent-draft-day-row">
+                  <div class="agent-draft-day-label">
+                    <span class="agent-day-name"><%= t("days_of_week.#{day_key.downcase}") %></span>
+                    <span class="agent-day-date"><%= date.day %> <%= t("planning_week.short_months")[date.month - 1] %></span>
+                  </div>
+
+                  <div class="agent-draft-slots">
+                    <div class="agent-draft-slot">
+                      <label class="agent-slot-label" for="plan_override_<%= day_key %>_lunch"><%= t("meal_plans.index.lunch") %></label>
+                      <% if @agent_run.editable? %>
+                        <select name="plan_overrides[<%= day_key %>][lunch_dish_id]"
+                                id="plan_override_<%= day_key %>_lunch"
+                                class="agent-select agent-slot-select">
+                          <option value=""><%= t("meal_plans.index.none") %></option>
+                          <% @dishes.each do |dish| %>
+                            <option value="<%= dish.id %>" <%= "selected" if dish.id == lunch_id.to_i %>><%= dish.name %></option>
+                          <% end %>
+                        </select>
+                      <% else %>
+                        <div class="agent-slot-readonly"><%= @dishes_by_id[lunch_id.to_i]&.name || t("meal_plans.index.none") %></div>
+                      <% end %>
+                    </div>
+
+                    <div class="agent-draft-slot">
+                      <label class="agent-slot-label" for="plan_override_<%= day_key %>_dinner"><%= t("meal_plans.index.dinner") %></label>
+                      <% if @agent_run.editable? %>
+                        <select name="plan_overrides[<%= day_key %>][dinner_dish_id]"
+                                id="plan_override_<%= day_key %>_dinner"
+                                class="agent-select agent-slot-select">
+                          <option value=""><%= t("meal_plans.index.none") %></option>
+                          <% @dishes.each do |dish| %>
+                            <option value="<%= dish.id %>" <%= "selected" if dish.id == dinner_id.to_i %>><%= dish.name %></option>
+                          <% end %>
+                        </select>
+                      <% else %>
+                        <div class="agent-slot-readonly"><%= @dishes_by_id[dinner_id.to_i]&.name || t("meal_plans.index.none") %></div>
+                      <% end %>
+                    </div>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+
+            <% if @agent_run.editable? %>
+              <div class="agent-approval-bar">
+                <button type="submit" class="btn-primary agent-approve-btn" id="agent-approve-submit-btn">
+                  <%= t("agent_runs.show.approve_button") %>
+                </button>
+              </div>
+            <% end %>
+          <% end %>
+
+          <% if @agent_run.editable? %>
+            <div class="agent-discard-row">
+              <%= button_to t("agent_runs.show.discard_button"),
+                            discard_agent_run_path(@agent_run),
+                            method: :delete,
+                            class: "btn-secondary agent-discard-btn",
+                            data: { confirm: t("agent_runs.show.discard_confirm") } %>
+            </div>
+          <% end %>
+        </div>
+      <% end %>
+    </section>
+
+    <!-- Right Column: Agent Run Inspector Timeline -->
+    <aside id="agent-inspector-panel" class="agent-inspector-column" role="tabpanel" aria-labelledby="agent-inspector-heading">
+      <div class="card agent-inspector-card">
+        <div class="agent-inspector-header">
+          <h2 id="agent-inspector-heading" class="agent-section-title"><%= t("agent_runs.show.inspector_title") %></h2>
+          <span class="agent-inspector-count"><%= t("agent_runs.shared.steps_count", count: @agent_steps.size) %></span>
+        </div>
+
+        <% if @agent_steps.empty? %>
+          <p class="agent-empty-copy"><%= t("agent_runs.show.inspector_empty") %></p>
+        <% else %>
+          <ol class="agent-timeline">
+            <% @agent_steps.each do |step| %>
+              <li class="agent-step-item is-<%= step.status %>">
+                <div class="agent-step-badge" aria-hidden="true"><%= step.step_number %></div>
+                <div class="agent-step-body">
+                  <div class="agent-step-top">
+                    <code class="agent-step-tool"><%= step.tool_name %></code>
+                    <span class="agent-step-latency"><%= step.duration_ms %> ms</span>
+                  </div>
+                  <% if step.self_correction? %>
+                    <span class="agent-self-fix-pill is-inline"><%= t("agent_runs.show.self_correction_step") %></span>
+                  <% end %>
+                  <p class="agent-step-summary"><%= step.result_summary %></p>
+                  <% if step.arguments_json.present? %>
+                    <details class="agent-step-details">
+                      <summary><%= t("agent_runs.show.step_arguments_toggle") %></summary>
+                      <pre class="agent-step-json"><%= JSON.pretty_generate(step.arguments_json) %></pre>
+                    </details>
+                  <% end %>
+                </div>
+              </li>
+            <% end %>
+          </ol>
+        <% end %>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+  (function() {
+    const tabs = document.querySelectorAll("[data-agent-tab]");
+    const draftPanel = document.getElementById("agent-draft-panel");
+    const inspectorPanel = document.getElementById("agent-inspector-panel");
+    if (tabs.length && draftPanel && inspectorPanel) {
+      tabs.forEach(function(tab) {
+        tab.addEventListener("click", function() {
+          const target = tab.getAttribute("data-agent-tab");
+          tabs.forEach(function(btn) {
+            const active = btn.getAttribute("data-agent-tab") === target;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          draftPanel.classList.toggle("is-tab-active", target === "draft");
+          inspectorPanel.classList.toggle("is-tab-active", target === "inspector");
+        });
+      });
+    }
+
+    const approveForm = document.getElementById("agent-approve-form");
+    const approveBtn = document.getElementById("agent-approve-submit-btn");
+    if (approveForm && approveBtn) {
+      approveForm.addEventListener("submit", function() {
+        approveBtn.disabled = true;
+      });
+    }
+  })();
+</script>

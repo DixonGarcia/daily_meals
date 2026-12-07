@@ -1,0 +1,119 @@
+<% content_for :title, t("agent_runs.index.page_title") %>
+
+<div class="agent-page">
+  <div class="agent-page-header">
+    <div>
+      <a href="<%= ai_chat_path %>" class="agent-back-link"><%= t("agent_runs.shared.back_to_ai_chat") %></a>
+      <h1 class="agent-page-title"><%= t("agent_runs.index.title") %></h1>
+      <p class="agent-page-subtitle"><%= t("agent_runs.index.subtitle") %></p>
+    </div>
+  </div>
+
+  <!-- On-Demand Autonomous Planner Trigger Card -->
+  <section class="card agent-launch-card" aria-labelledby="agent-launch-heading">
+    <h2 id="agent-launch-heading" class="agent-section-title"><%= t("agent_runs.index.launch_title") %></h2>
+    <%= form_with url: agent_runs_path, method: :post, local: true, class: "agent-launch-form", id: "agent-launch-form" do %>
+      <div class="agent-form-grid">
+        <div class="agent-field">
+          <label for="agent_run_target_week_key" class="agent-label"><%= t("agent_runs.index.target_week_label") %></label>
+          <select name="agent_run[target_week_key]" id="agent_run_target_week_key" class="agent-select">
+            <option value="<%= @current_week.key %>" <%= "selected" if @default_target_week == @current_week %>>
+              <%= t("agent_runs.index.week_option_current", range: @current_week.formatted_range, key: @current_week.key) %>
+            </option>
+            <option value="<%= @upcoming_week.key %>" <%= "selected" if @default_target_week == @upcoming_week %>>
+              <%= t("agent_runs.index.week_option_upcoming", range: @upcoming_week.formatted_range, key: @upcoming_week.key) %>
+            </option>
+          </select>
+        </div>
+
+        <div class="agent-field">
+          <label for="agent_run_days_scope" class="agent-label"><%= t("agent_runs.index.scope_label") %></label>
+          <select name="agent_run[days_scope]" id="agent_run_days_scope" class="agent-select">
+            <option value="full_week" selected><%= t("agent_runs.index.scope_full_week") %></option>
+            <option value="weekdays"><%= t("agent_runs.index.scope_weekdays") %></option>
+          </select>
+        </div>
+      </div>
+
+      <div class="agent-field">
+        <label for="agent_run_goal_prompt" class="agent-label"><%= t("agent_runs.index.goal_label") %></label>
+        <input type="text"
+               name="agent_run[goal_prompt]"
+               id="agent_run_goal_prompt"
+               class="agent-input"
+               maxlength="300"
+               placeholder="<%= t("agent_runs.index.goal_placeholder") %>">
+      </div>
+
+      <div class="agent-toggles-row">
+        <label class="agent-checkbox-pill">
+          <input type="hidden" name="agent_run[prioritize_pantry]" value="0">
+          <input type="checkbox" name="agent_run[prioritize_pantry]" value="1" checked>
+          <span><%= t("agent_runs.index.prioritize_pantry") %></span>
+        </label>
+
+        <label class="agent-checkbox-pill">
+          <input type="hidden" name="agent_run[avoid_repetition]" value="0">
+          <input type="checkbox" name="agent_run[avoid_repetition]" value="1" checked>
+          <span><%= t("agent_runs.index.avoid_repetition") %></span>
+        </label>
+      </div>
+
+      <div class="agent-launch-actions">
+        <button type="submit" class="btn-primary agent-launch-btn" id="agent-launch-submit-btn">
+          <%= t("agent_runs.index.launch_button") %>
+        </button>
+        <span class="agent-launch-hint"><%= t("agent_runs.index.launch_hint") %></span>
+      </div>
+    <% end %>
+  </section>
+
+  <!-- Recent Runs History -->
+  <section class="card agent-history-card" aria-labelledby="agent-history-heading">
+    <h2 id="agent-history-heading" class="agent-section-title"><%= t("agent_runs.index.history_title") %></h2>
+
+    <% if @agent_runs.empty? %>
+      <p class="agent-empty-copy"><%= t("agent_runs.index.history_empty") %></p>
+    <% else %>
+      <div class="agent-runs-list">
+        <% @agent_runs.each do |run| %>
+          <a href="<%= agent_run_path(run) %>" class="agent-run-row">
+            <div class="agent-run-row-main">
+              <div class="agent-run-row-top">
+                <span class="agent-run-week"><%= run.target_week.formatted_range %> (<%= run.target_week_key %>)</span>
+                <span class="agent-status-badge is-<%= run.status %>"><%= t("agent_runs.statuses.#{run.status}") %></span>
+                <% if run.self_corrected? %>
+                  <span class="agent-self-fix-pill"><%= t("agent_runs.show.self_correction_badge") %></span>
+                <% end %>
+              </div>
+              <% if run.rationale.present? %>
+                <p class="agent-run-row-rationale"><%= truncate(run.rationale, length: 140) %></p>
+              <% elsif run.error_message.present? %>
+                <p class="agent-run-row-error"><%= truncate(run.error_message, length: 140) %></p>
+              <% end %>
+            </div>
+            <div class="agent-run-row-meta">
+              <span><%= t("agent_runs.shared.steps_count", count: run.steps_count) %></span>
+              <% if run.duration_ms.present? %>
+                <span><%= format("%.1fs", run.duration_ms / 1000.0) %></span>
+              <% end %>
+              <span class="agent-row-arrow" aria-hidden="true">→</span>
+            </div>
+          </a>
+        <% end %>
+      </div>
+    <% end %>
+  </section>
+</div>
+
+<script>
+  (function() {
+    const form = document.getElementById("agent-launch-form");
+    const btn = document.getElementById("agent-launch-submit-btn");
+    if (!form || !btn) return;
+    form.addEventListener("submit", function() {
+      btn.disabled = true;
+      btn.textContent = "<%= j t('agent_runs.index.launching') %>";
+    });
+  })();
+</script>

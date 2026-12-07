@@ -291,4 +291,63 @@ RSpec.describe GeminiClient do
       expect(result[:changes].first["stock_status"]).to eq("in_stock")
     end
   end
+
+  describe "#generate_with_tools" do
+    it "sends functionDeclarations, preserves thoughtSignature in raw_model_content, and extracts usageMetadata" do
+      fake_body = {
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [
+                {
+                  functionCall: {
+                    name: "get_pantry_inventory",
+                    args: {}
+                  },
+                  thoughtSignature: "opaque-thought-sig-123"
+                }
+              ]
+            }
+          }
+        ],
+        usageMetadata: {
+          promptTokenCount: 410,
+          candidatesTokenCount: 55
+        }
+      }.to_json
+
+      fake_response = instance_double(Net::HTTPOK, body: fake_body, code: "200")
+      allow(fake_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
+
+      captured_request = nil
+      http_double = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http_double)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request) do |req|
+        captured_request = req
+        fake_response
+      end
+
+      client = described_class.new(api_key: "test-gemini-key", profile: :menu)
+      result = client.generate_with_tools(
+        system_instruction: "Agent system prompt",
+        contents: [ { role: "user", parts: [ { text: "Planifica la semana" } ] } ],
+        tool_declarations: [
+          { name: "get_pantry_inventory", description: "Read pantry", parameters: { type: "OBJECT", properties: {} } }
+        ]
+      )
+
+      sent_body = JSON.parse(captured_request.body)
+      expect(sent_body.dig("tools", 0, "functionDeclarations", 0, "name")).to eq("get_pantry_inventory")
+      expect(result[:model]).to eq(described_class::DEFAULT_MENU_MODEL)
+      expect(result[:function_calls].size).to eq(1)
+      expect(result[:function_calls].first[:name]).to eq("get_pantry_inventory")
+      expect(result[:function_calls].first[:thought_signature]).to eq("opaque-thought-sig-123")
+      expect(result[:raw_model_content].dig("parts", 0, "thoughtSignature")).to eq("opaque-thought-sig-123")
+      expect(result[:usage]).to eq({ input_tokens: 410, output_tokens: 55 })
+    end
+  end
 end

@@ -34,6 +34,7 @@ class MealPlansController < ApplicationController
                                MealPlan.in_week(@week.previous)
                                        .where("lunch_dish_id IS NOT NULL OR dinner_dish_id IS NOT NULL")
                                        .exists?
+    @pending_agent_run = AgentRun.awaiting_approval.recent.first
     @dishes = Dish.order(:name)
   end
 
