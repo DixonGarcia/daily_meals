@@ -678,6 +678,7 @@
       function openModal(trigger) {
         lastTrigger = trigger || null;
         clearModalError();
+        quickAddForm.reset();
         setEntryMode(defaultMode);
         modal.hidden = false;
         const focusTarget = modeInput.value === "existing" ? ingredientSelect : nameInput;
