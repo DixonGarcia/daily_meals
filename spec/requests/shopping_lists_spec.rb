@@ -245,6 +245,9 @@ RSpec.describe "ShoppingLists", type: :request do
         expect(workspace["data-sync-enabled"]).to eq("true")
         expect(workspace["data-checkoffs-url"]).to eq(shopping_list_checkoffs_path)
         expect(workspace["data-sync-url"]).to eq(sync_shopping_list_checkoffs_path)
+        expect(workspace["data-initial-etag"]).to eq(ShoppingListCheckoff.etag_for_week("2026-W50"))
+        expect(workspace["data-rendered-at"]).to be_present
+        expect(workspace["data-login-url"]).to be_nil
 
         initial = JSON.parse(workspace["data-initial-checkoffs"])
         expect(initial.dig("ing-#{chicken.id}", "checked")).to be(true)
@@ -267,6 +270,8 @@ RSpec.describe "ShoppingLists", type: :request do
         expect(workspace["data-sync-enabled"]).to eq("false")
         expect(workspace["data-checkoffs-url"]).to be_nil
         expect(workspace["data-sync-url"]).to be_nil
+        expect(workspace["data-initial-etag"]).to be_nil
+        expect(workspace["data-rendered-at"]).to be_nil
         expect(doc.at_css("#shopping-sync-pill").text).to include(I18n.t("shopping_lists.sync.local_only"))
       end
     end
@@ -275,7 +280,7 @@ RSpec.describe "ShoppingLists", type: :request do
       get pwa_service_worker_path(format: :js)
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include('url.pathname.startsWith("/shopping_list/checkoffs")')
+      expect(response.body).to include('url.pathname.includes("/shopping_list/checkoffs")')
     end
   end
 end

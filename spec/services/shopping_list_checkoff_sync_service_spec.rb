@@ -135,5 +135,88 @@ RSpec.describe ShoppingListCheckoffSyncService do
       expect(ShoppingListCheckoff.find_by!(week_key: "2026-W49", ingredient: chicken).checked).to be(true)
       expect(result_w50[:checkoffs]["ing-#{chicken.id}"][:checked]).to be(false)
     end
+
+    it "recovers from a concurrent insert raising ActiveRecord::RecordInvalid (:taken) using LWW" do
+      raced_record = ShoppingListCheckoff.create!(
+        week_key: "2026-W50",
+        ingredient: chicken,
+        checked: true,
+        client_updated_at: now - 30.seconds
+      )
+
+      # Simulate existing_by_id missing the row that another transaction committed right before create!
+      first_call = true
+      allow(ShoppingListCheckoff).to receive(:for_week).and_wrap_original do |original, *args|
+        if first_call
+          first_call = false
+          ShoppingListCheckoff.none
+        else
+          original.call(*args)
+        end
+      end
+
+      result = described_class.new(
+        week_key: "2026-W50",
+        changes: [
+          { ingredient_id: chicken.id, checked: false, client_updated_at: (now - 5.seconds).iso8601(3) }
+        ]
+      ).call!
+
+      expect(result[:applied_count]).to eq(1)
+      expect(result[:stale_count]).to eq(0)
+      expect(raced_record.reload.checked).to be(false)
+      expect(result[:checkoffs]["ing-#{chicken.id}"][:checked]).to be(false)
+    end
+
+    it "recovers from a concurrent insert raising ActiveRecord::RecordNotUnique using LWW" do
+      raced_record = ShoppingListCheckoff.create!(
+        week_key: "2026-W50",
+        ingredient: chicken,
+        checked: true,
+        client_updated_at: now - 5.seconds
+      )
+
+      first_call = true
+      allow(ShoppingListCheckoff).to receive(:for_week).and_wrap_original do |original, *args|
+        if first_call
+          first_call = false
+          ShoppingListCheckoff.none
+        else
+          original.call(*args)
+        end
+      end
+      allow(ShoppingListCheckoff).to receive(:create!).and_raise(ActiveRecord::RecordNotUnique, "duplicate key")
+
+      result = described_class.new(
+        week_key: "2026-W50",
+        changes: [
+          { ingredient_id: chicken.id, checked: false, client_updated_at: (now - 30.seconds).iso8601(3) }
+        ]
+      ).call!
+
+      expect(result[:applied_count]).to eq(0)
+      expect(result[:stale_count]).to eq(1)
+      expect(raced_record.reload.checked).to be(true)
+    end
+
+    it "gracefully ignores ActiveRecord::InvalidForeignKey when an ingredient is deleted mid-sync" do
+      allow(ShoppingListCheckoff).to receive(:create!).and_wrap_original do |original, **attrs|
+        raise ActiveRecord::InvalidForeignKey, "fk_violation" if attrs[:ingredient_id] == chicken.id
+
+        original.call(**attrs)
+      end
+
+      result = described_class.new(
+        week_key: "2026-W50",
+        changes: [
+          { ingredient_id: chicken.id, checked: true, client_updated_at: now.iso8601(3) },
+          { ingredient_id: potato.id, checked: true, client_updated_at: now.iso8601(3) }
+        ]
+      ).call!
+
+      expect(result[:applied_count]).to eq(1)
+      expect(result[:stale_count]).to eq(1)
+      expect(ShoppingListCheckoff.for_week("2026-W50").pluck(:ingredient_id)).to eq([ potato.id ])
+    end
   end
 end

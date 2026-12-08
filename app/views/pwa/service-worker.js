@@ -34,7 +34,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/ai_chat") ||
     url.pathname.startsWith("/agent_runs") ||
     url.pathname.startsWith("/pantry") ||
-    url.pathname.startsWith("/shopping_list/checkoffs")
+    url.pathname.includes("/shopping_list/checkoffs")
   ) {
     return;
   }

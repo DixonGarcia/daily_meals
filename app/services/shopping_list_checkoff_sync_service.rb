@@ -23,7 +23,7 @@ class ShoppingListCheckoffSyncService
 
   # Validates inputs, applies LWW mutations atomically, and returns the canonical week state.
   #
-  # @return [Hash] Sync summary containing :week_key, :applied_count, :stale_count, :checkoffs, :server_time, :etag_key.
+  # @return [Hash] Sync summary containing :week_key, :applied_count, :stale_count, :checkoffs, :server_time, :etag.
   # @raise [ValidationError] if week_key is invalid or changes exceed MAX_CHANGES_PER_SYNC.
   def call!
     week = PlanningWeek.parse_strict(@raw_week_key)
@@ -63,13 +63,15 @@ class ShoppingListCheckoffSyncService
       end
     end
 
+    snapshot = ShoppingListCheckoff.snapshot_for_week(week.key)
+
     {
       week_key: week.key,
       applied_count: applied_count,
       stale_count: stale_count,
-      checkoffs: ShoppingListCheckoff.serialized_for_week(week.key),
+      checkoffs: snapshot[:checkoffs],
       server_time: Time.current.utc.iso8601(3),
-      etag: ShoppingListCheckoff.etag_for_week(week.key)
+      etag: snapshot[:etag]
     }
   end
 
@@ -117,14 +119,15 @@ class ShoppingListCheckoffSyncService
     now
   end
 
-  # Applies a single LWW upsert, retrying once inside a savepoint if a concurrent insert wins the race.
+  # Applies a single LWW upsert, retrying safely if a concurrent insert wins the race
+  # or ignoring the change if the referenced ingredient was deleted concurrently.
   #
   # @param week_key [String]
   # @param ingredient_id [Integer]
   # @param existing [ShoppingListCheckoff, nil]
   # @param checked [Boolean]
   # @param client_updated_at [Time]
-  # @return [Boolean] true if applied, false if rejected as stale.
+  # @return [Boolean] true if applied, false if rejected as stale or ingredient disappeared.
   def upsert_checkoff!(week_key:, ingredient_id:, existing:, checked:, client_updated_at:)
     if existing
       return false if client_updated_at < existing.client_updated_at
@@ -143,7 +146,39 @@ class ShoppingListCheckoffSyncService
     end
     true
   rescue ActiveRecord::RecordNotUnique
-    raced = ShoppingListCheckoff.lock.find_by!(week_key: week_key, ingredient_id: ingredient_id)
+    resolve_raced_upsert!(
+      week_key: week_key,
+      ingredient_id: ingredient_id,
+      checked: checked,
+      client_updated_at: client_updated_at
+    )
+  rescue ActiveRecord::RecordInvalid => e
+    if e.record.errors.of_kind?(:ingredient_id, :taken)
+      resolve_raced_upsert!(
+        week_key: week_key,
+        ingredient_id: ingredient_id,
+        checked: checked,
+        client_updated_at: client_updated_at
+      )
+    elsif e.record.errors.of_kind?(:ingredient, :blank) || e.record.errors.of_kind?(:ingredient, :required)
+      false
+    else
+      raise
+    end
+  rescue ActiveRecord::InvalidForeignKey
+    false
+  end
+
+  # Locks and applies LWW semantics on a row inserted concurrently by another device.
+  #
+  # @param week_key [String]
+  # @param ingredient_id [Integer]
+  # @param checked [Boolean]
+  # @param client_updated_at [Time]
+  # @return [Boolean]
+  def resolve_raced_upsert!(week_key:, ingredient_id:, checked:, client_updated_at:)
+    raced = ShoppingListCheckoff.lock.find_by(week_key: week_key, ingredient_id: ingredient_id)
+    return false unless raced
     return false if client_updated_at < raced.client_updated_at
 
     raced.update!(checked: checked, client_updated_at: client_updated_at)

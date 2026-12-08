@@ -8,7 +8,8 @@
      <% if @sync_enabled %>
        data-checkoffs-url="<%= shopping_list_checkoffs_path %>"
        data-sync-url="<%= sync_shopping_list_checkoffs_path %>"
-       data-login-url="<%= new_session_path %>"
+       data-initial-etag="<%= @initial_etag %>"
+       data-rendered-at="<%= @rendered_at %>"
        data-initial-checkoffs="<%= @initial_checkoffs.to_json %>"
      <% end %>>
   <div class="card shopping-hero-card">
@@ -193,11 +194,16 @@
     const syncEnabled = workspace.dataset.syncEnabled === "true";
     const checkoffsUrl = workspace.dataset.checkoffsUrl || "";
     const syncUrl = workspace.dataset.syncUrl || "";
+    const initialEtag = workspace.dataset.initialEtag || null;
+    const renderedAt = workspace.dataset.renderedAt || null;
     const checkedStorageKey = "dailymeals_checked_" + weekKey;
     const queueStorageKey = "dailymeals_sync_queue_" + weekKey;
+    const metaStorageKey = "dailymeals_sync_meta_" + weekKey;
     const extrasStorageKey = "dailymeals_extras_" + weekKey;
     const POLL_INTERVAL_MS = 8000;
     const SYNC_DEBOUNCE_MS = 350;
+    const MAX_CHANGES_PER_SYNC = <%= ShoppingListCheckoffSyncService::MAX_CHANGES_PER_SYNC %>;
+    const RATE_LIMIT_BACKOFF_MS = 15000;
 
     const I18N = {
       progressTemplate: "<%= j t('shopping_lists.show.progress_label', done: '__DONE__', total: '__TOTAL__') %>",
@@ -250,14 +256,31 @@
     }
 
     let checkedMap = loadJSON(checkedStorageKey, {});
+    if (!checkedMap || typeof checkedMap !== "object" || Array.isArray(checkedMap)) {
+      checkedMap = {};
+    }
     let pendingQueue = syncEnabled ? loadJSON(queueStorageKey, {}) : {};
     if (!pendingQueue || typeof pendingQueue !== "object" || Array.isArray(pendingQueue)) {
       pendingQueue = {};
     }
+    let syncMeta = syncEnabled ? loadJSON(metaStorageKey, {}) : {};
+    if (!syncMeta || typeof syncMeta !== "object" || Array.isArray(syncMeta)) {
+      syncMeta = {};
+    }
+    if (!syncMeta.timestamps || typeof syncMeta.timestamps !== "object" || Array.isArray(syncMeta.timestamps)) {
+      syncMeta.timestamps = {};
+    }
     let extrasList = loadJSON(extrasStorageKey, []);
+    if (!Array.isArray(extrasList)) {
+      extrasList = [];
+    }
     let toastTimer = null;
     let syncDebounceTimer = null;
     let pollTimer = null;
+    let pollAbortController = null;
+    let syncGeneration = 0;
+    let lastLocalTimestampMs = 0;
+    let rateLimitUntil = 0;
     let isFlushing = false;
     let sessionExpired = false;
     let lastEtag = null;
@@ -274,8 +297,54 @@
       return Object.keys(pendingQueue).length;
     }
 
-    function applyServerCheckoffs(serverCheckoffs) {
+    function abortInFlightPoll() {
+      if (pollAbortController) {
+        pollAbortController.abort();
+        pollAbortController = null;
+      }
+    }
+
+    function nextClientTimestampIso(itemKey) {
+      const knownMs = Number(syncMeta.timestamps[itemKey]) || 0;
+      const nextMs = Math.max(Date.now(), knownMs + 1, lastLocalTimestampMs + 1);
+      lastLocalTimestampMs = nextMs;
+      return new Date(nextMs).toISOString();
+    }
+
+    function recordServerMetadata(serverCheckoffs, serverTime) {
+      if (!syncEnabled) return;
+      if (serverTime && (!syncMeta.lastServerSnapshotAt || serverTime >= syncMeta.lastServerSnapshotAt)) {
+        syncMeta.lastServerSnapshotAt = serverTime;
+      }
+      if (serverCheckoffs && typeof serverCheckoffs === "object") {
+        Object.keys(serverCheckoffs).forEach(function(key) {
+          const entry = serverCheckoffs[key];
+          if (!entry || !entry.client_updated_at) return;
+          const parsedMs = Date.parse(entry.client_updated_at);
+          if (!Number.isNaN(parsedMs)) {
+            const prevMs = Number(syncMeta.timestamps[key]) || 0;
+            if (parsedMs > prevMs) syncMeta.timestamps[key] = parsedMs;
+          }
+        });
+      }
+      saveJSON(metaStorageKey, syncMeta);
+    }
+
+    function overlayPendingQueueOntoCheckedMap() {
+      Object.keys(pendingQueue).forEach(function(key) {
+        const queued = pendingQueue[key];
+        if (queued && queued.checked) {
+          checkedMap[key] = true;
+        } else {
+          delete checkedMap[key];
+        }
+      });
+      saveJSON(checkedStorageKey, checkedMap);
+    }
+
+    function applyServerCheckoffs(serverCheckoffs, serverTime) {
       if (!serverCheckoffs || typeof serverCheckoffs !== "object") return;
+      recordServerMetadata(serverCheckoffs, serverTime);
       const nextChecked = {};
       Object.keys(serverCheckoffs).forEach(function(key) {
         const entry = serverCheckoffs[key];
@@ -283,16 +352,8 @@
           nextChecked[key] = true;
         }
       });
-      Object.keys(pendingQueue).forEach(function(key) {
-        const queued = pendingQueue[key];
-        if (queued && queued.checked) {
-          nextChecked[key] = true;
-        } else {
-          delete nextChecked[key];
-        }
-      });
       checkedMap = nextChecked;
-      saveJSON(checkedStorageKey, checkedMap);
+      overlayPendingQueueOntoCheckedMap();
     }
 
     function updateSyncUi() {
@@ -353,10 +414,12 @@
 
     function enqueueChange(itemKey, ingredientId, isChecked) {
       if (!syncEnabled || !ingredientId) return;
+      syncGeneration += 1;
+      abortInFlightPoll();
       pendingQueue[itemKey] = {
         ingredient_id: Number(ingredientId),
         checked: Boolean(isChecked),
-        client_updated_at: new Date().toISOString()
+        client_updated_at: nextClientTimestampIso(itemKey)
       };
       saveJSON(queueStorageKey, pendingQueue);
       syncState = navigator.onLine ? "syncing" : "offline";
@@ -364,12 +427,13 @@
       scheduleFlush();
     }
 
-    function scheduleFlush() {
+    function scheduleFlush(delayMs) {
       if (!syncEnabled || sessionExpired) return;
       clearTimeout(syncDebounceTimer);
+      const wait = typeof delayMs === "number" ? delayMs : SYNC_DEBOUNCE_MS;
       syncDebounceTimer = setTimeout(function() {
         flushSyncQueue();
-      }, SYNC_DEBOUNCE_MS);
+      }, wait);
     }
 
     function flushSyncQueue() {
@@ -385,14 +449,22 @@
         updateSyncUi();
         return;
       }
+      const nowMs = Date.now();
+      if (nowMs < rateLimitUntil) {
+        scheduleFlush(rateLimitUntil - nowMs);
+        return;
+      }
 
+      syncGeneration += 1;
+      abortInFlightPoll();
       isFlushing = true;
       syncState = "syncing";
       updateSyncUi();
 
+      const batchKeys = keys.slice(0, MAX_CHANGES_PER_SYNC);
       const snapshot = {};
       const changes = [];
-      keys.forEach(function(k) {
+      batchKeys.forEach(function(k) {
         const entry = pendingQueue[k];
         if (!entry) return;
         snapshot[k] = entry.client_updated_at;
@@ -411,10 +483,19 @@
         body: JSON.stringify({ week_key: weekKey, changes: changes })
       })
         .then(function(res) {
-          if (res.status === 401) {
+          const contentType = res.headers.get("Content-Type") || "";
+          const isJson = contentType.indexOf("application/json") !== -1;
+          if (res.status === 401 || (res.status === 422 && !isJson)) {
             sessionExpired = true;
             stopPolling();
-            return { status: 401, data: null, etag: null };
+            return { status: 401, ok: false, data: null, etag: null };
+          }
+          if (res.status === 429) {
+            const retryAfterSec = parseInt(res.headers.get("Retry-After") || "", 10);
+            const backoffMs = !Number.isNaN(retryAfterSec) && retryAfterSec > 0
+              ? retryAfterSec * 1000
+              : RATE_LIMIT_BACKOFF_MS;
+            return { status: 429, ok: false, data: null, etag: null, backoffMs: backoffMs };
           }
           const etag = res.headers.get("ETag");
           return res.json().then(function(data) {
@@ -429,6 +510,13 @@
             updateSyncUi();
             return;
           }
+          if (result.status === 429) {
+            rateLimitUntil = Date.now() + (result.backoffMs || RATE_LIMIT_BACKOFF_MS);
+            syncState = "syncing";
+            updateSyncUi();
+            scheduleFlush(result.backoffMs || RATE_LIMIT_BACKOFF_MS);
+            return;
+          }
           if (result.ok && result.data) {
             if (result.etag) lastEtag = result.etag;
             Object.keys(snapshot).forEach(function(k) {
@@ -437,7 +525,7 @@
               }
             });
             saveJSON(queueStorageKey, pendingQueue);
-            applyServerCheckoffs(result.data.checkoffs);
+            applyServerCheckoffs(result.data.checkoffs, result.data.server_time);
             renderAll();
             if (pendingQueueCount() > 0) {
               scheduleFlush();
@@ -459,20 +547,28 @@
 
     function pollServerCheckoffs() {
       if (!syncEnabled || sessionExpired || document.hidden || !navigator.onLine || isFlushing) return;
+      if (Date.now() < rateLimitUntil) return;
       if (pendingQueueCount() > 0) {
         flushSyncQueue();
         return;
       }
 
+      abortInFlightPoll();
+      const myGen = syncGeneration;
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      pollAbortController = controller;
+
       const headers = { "Accept": "application/json" };
       if (lastEtag) headers["If-None-Match"] = lastEtag;
 
       const separator = checkoffsUrl.indexOf("?") === -1 ? "?" : "&";
-      fetch(checkoffsUrl + separator + "week=" + encodeURIComponent(weekKey), {
-        method: "GET",
-        headers: headers
-      })
+      const fetchOptions = { method: "GET", headers: headers };
+      if (controller) fetchOptions.signal = controller.signal;
+
+      fetch(checkoffsUrl + separator + "week=" + encodeURIComponent(weekKey), fetchOptions)
         .then(function(res) {
+          if (pollAbortController === controller) pollAbortController = null;
+          if (myGen !== syncGeneration || isFlushing || pendingQueueCount() > 0) return null;
           if (res.status === 401) {
             sessionExpired = true;
             stopPolling();
@@ -486,17 +582,25 @@
           }
           if (!res.ok) return null;
           const etag = res.headers.get("ETag");
-          if (etag) lastEtag = etag;
-          return res.json();
+          return res.json().then(function(data) {
+            return { data: data, etag: etag };
+          }).catch(function() {
+            return null;
+          });
         })
-        .then(function(data) {
-          if (!data || !data.checkoffs) return;
-          applyServerCheckoffs(data.checkoffs);
+        .then(function(payload) {
+          if (!payload || !payload.data || !payload.data.checkoffs) return;
+          if (myGen !== syncGeneration || isFlushing || pendingQueueCount() > 0) return;
+          if (payload.etag) lastEtag = payload.etag;
+          applyServerCheckoffs(payload.data.checkoffs, payload.data.server_time);
           syncState = "synced";
           renderAll();
           updateSyncUi();
         })
-        .catch(function() {
+        .catch(function(err) {
+          if (pollAbortController === controller) pollAbortController = null;
+          if (err && err.name === "AbortError") return;
+          if (myGen !== syncGeneration) return;
           syncState = "offline";
           updateSyncUi();
         });
@@ -508,6 +612,7 @@
     }
 
     function stopPolling() {
+      abortInFlightPoll();
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
@@ -516,8 +621,12 @@
 
     if (syncEnabled) {
       const initialServerCheckoffs = parseInitialCheckoffs();
-      if (initialServerCheckoffs) {
-        applyServerCheckoffs(initialServerCheckoffs);
+      const isFreshRender = !syncMeta.lastServerSnapshotAt || (renderedAt && renderedAt >= syncMeta.lastServerSnapshotAt);
+      if (initialServerCheckoffs && isFreshRender) {
+        applyServerCheckoffs(initialServerCheckoffs, renderedAt);
+        if (initialEtag) lastEtag = initialEtag;
+      } else if (pendingQueueCount() > 0) {
+        overlayPendingQueueOntoCheckedMap();
       }
     }
 
@@ -800,7 +909,8 @@
     if (clearBtn) {
       clearBtn.addEventListener("click", function() {
         if (syncEnabled) {
-          const nowIso = new Date().toISOString();
+          syncGeneration += 1;
+          abortInFlightPoll();
           itemRows.forEach(function(row) {
             const key = row.dataset.itemKey;
             const ingId = row.dataset.ingredientId;
@@ -808,7 +918,17 @@
               pendingQueue[key] = {
                 ingredient_id: Number(ingId),
                 checked: false,
-                client_updated_at: nowIso
+                client_updated_at: nextClientTimestampIso(key)
+              };
+            }
+          });
+          Object.keys(pendingQueue).forEach(function(key) {
+            const queued = pendingQueue[key];
+            if (queued && queued.checked) {
+              pendingQueue[key] = {
+                ingredient_id: Number(queued.ingredient_id),
+                checked: false,
+                client_updated_at: nextClientTimestampIso(key)
               };
             }
           });

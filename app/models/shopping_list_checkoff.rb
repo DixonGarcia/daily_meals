@@ -17,34 +17,77 @@ class ShoppingListCheckoff < ApplicationRecord
   scope :for_week, ->(week_key) { where(week_key: week_key.to_s) }
   scope :checked_only, -> { where(checked: true) }
 
+  # Returns both the serialized check-off map and deterministic weak HTTP ETag in a single query,
+  # avoiding race windows between loading rows and computing the ETag.
+  #
+  # @param week_key [String] Canonical ISO week key (e.g. "2026-W50").
+  # @return [Hash] Hash with :checkoffs (Hash) and :etag (String).
+  def self.snapshot_for_week(week_key)
+    rows = for_week(week_key)
+      .order(:ingredient_id)
+      .pluck(:ingredient_id, :checked, :client_updated_at, :updated_at)
+
+    checkoffs = {}
+    checked_count = 0
+    max_updated_at = nil
+    max_client_updated_at = nil
+
+    rows.each do |ingredient_id, checked, client_updated_at, updated_at|
+      is_checked = checked ? true : false
+      checked_count += 1 if is_checked
+      max_updated_at = updated_at if updated_at && (max_updated_at.nil? || updated_at > max_updated_at)
+      if client_updated_at && (max_client_updated_at.nil? || client_updated_at > max_client_updated_at)
+        max_client_updated_at = client_updated_at
+      end
+
+      checkoffs["ing-#{ingredient_id}"] = {
+        checked: is_checked,
+        client_updated_at: client_updated_at.utc.iso8601(3)
+      }
+    end
+
+    etag_key = build_etag_key(
+      week_key: week_key,
+      count: rows.size,
+      checked_count: checked_count,
+      max_updated_at: max_updated_at,
+      max_client_updated_at: max_client_updated_at
+    )
+
+    {
+      checkoffs: checkoffs,
+      etag: format_weak_etag(etag_key)
+    }
+  end
+
   # Returns the serialized check-off map for a given ISO week keyed by "ing-<ingredient_id>".
   #
   # @param week_key [String] Canonical ISO week key (e.g. "2026-W50").
   # @return [Hash<String, Hash>] Map of "ing-<id>" => { checked: Boolean, client_updated_at: String }.
   def self.serialized_for_week(week_key)
-    for_week(week_key).order(:ingredient_id).each_with_object({}) do |row, map|
-      map["ing-#{row.ingredient_id}"] = {
-        checked: row.checked?,
-        client_updated_at: row.client_updated_at.utc.iso8601(3)
-      }
-    end
+    snapshot_for_week(week_key)[:checkoffs]
   end
 
   # Computes a lightweight cache/ETag key for a week's check-offs without loading every row.
   #
   # @param week_key [String] Canonical ISO week key (e.g. "2026-W50").
-  # @return [Array] Deterministic ETag components reflecting row count and latest timestamps.
+  # @return [Array] Deterministic ETag components reflecting row counts and latest timestamps.
   def self.etag_key_for_week(week_key)
-    count, max_updated_at, max_client_updated_at = for_week(week_key)
-      .pick(Arel.sql("COUNT(*)"), Arel.sql("MAX(updated_at)"), Arel.sql("MAX(client_updated_at)"))
+    count, checked_count, max_updated_at, max_client_updated_at = for_week(week_key)
+      .pick(
+        Arel.sql("COUNT(*)"),
+        Arel.sql("COUNT(*) FILTER (WHERE checked)"),
+        Arel.sql("MAX(updated_at)"),
+        Arel.sql("MAX(client_updated_at)")
+      )
 
-    [
-      "shopping_list_checkoffs",
-      week_key.to_s,
-      count.to_i,
-      max_updated_at&.utc&.iso8601(6),
-      max_client_updated_at&.utc&.iso8601(6)
-    ]
+    build_etag_key(
+      week_key: week_key,
+      count: count.to_i,
+      checked_count: checked_count.to_i,
+      max_updated_at: max_updated_at,
+      max_client_updated_at: max_client_updated_at
+    )
   end
 
   # Computes a deterministic weak HTTP ETag string for a week's check-offs.
@@ -52,9 +95,26 @@ class ShoppingListCheckoff < ApplicationRecord
   # @param week_key [String] Canonical ISO week key (e.g. "2026-W50").
   # @return [String] Weak ETag header value (e.g. 'W/"a1b2c3..."').
   def self.etag_for_week(week_key)
-    digest = Digest::SHA256.hexdigest(etag_key_for_week(week_key).to_json).slice(0, 32)
+    format_weak_etag(etag_key_for_week(week_key))
+  end
+
+  def self.build_etag_key(week_key:, count:, checked_count:, max_updated_at:, max_client_updated_at:)
+    [
+      "shopping_list_checkoffs",
+      week_key.to_s,
+      count,
+      checked_count,
+      max_updated_at&.utc&.iso8601(6),
+      max_client_updated_at&.utc&.iso8601(6)
+    ]
+  end
+  private_class_method :build_etag_key
+
+  def self.format_weak_etag(etag_key)
+    digest = Digest::SHA256.hexdigest(etag_key.to_json).slice(0, 32)
     %(W/"#{digest}")
   end
+  private_class_method :format_weak_etag
 
   private
 

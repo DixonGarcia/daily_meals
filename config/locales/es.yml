@@ -428,6 +428,7 @@ es:
       retry_button: "Reintentar"
       login_button: "Entrar"
       invalid_week: "Semana inválida para sincronizar la lista de compras."
+      invalid_payload: "Solicitud de sincronización inválida."
       too_many_changes: "Demasiados cambios en una sola sincronización (máximo %{max})."
       rate_limited: "Demasiadas solicitudes de sincronización seguidas. Espera un momento."
   pantry:

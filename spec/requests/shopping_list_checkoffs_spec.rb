@@ -38,6 +38,14 @@ RSpec.describe "ShoppingListCheckoffs", type: :request do
       expect(response).to have_http_status(:not_modified)
       expect(response.body).to be_empty
 
+      # Conditional GET with comma-separated If-None-Match list returns 304 Not Modified
+      get shopping_list_checkoffs_path(week: "2026-W50"), headers: {
+        "Accept" => "application/json",
+        "If-None-Match" => %("other-etag", #{etag})
+      }
+      expect(response).to have_http_status(:not_modified)
+      expect(response.body).to be_empty
+
       # Updating a check-off invalidates the ETag and returns 200 OK
       ShoppingListCheckoff.create!(
         week_key: "2026-W50",
@@ -61,6 +69,30 @@ RSpec.describe "ShoppingListCheckoffs", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(JSON.parse(response.body)["error"]).to be_present
+    end
+
+    it "returns 422 unprocessable_content with localized Spanish error when week_key is missing" do
+      post sync_shopping_list_checkoffs_path,
+           params: { changes: [] },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(I18n.t("shopping_lists.sync.invalid_payload"))
+    end
+
+    it "returns 422 unprocessable_content when changes exceed MAX_CHANGES_PER_SYNC" do
+      oversized = Array.new(ShoppingListCheckoffSyncService::MAX_CHANGES_PER_SYNC + 1) do
+        { ingredient_id: chicken.id, checked: true, client_updated_at: now.iso8601(3) }
+      end
+
+      post sync_shopping_list_checkoffs_path,
+           params: { week_key: "2026-W50", changes: oversized },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(
+        I18n.t("shopping_lists.sync.too_many_changes", max: ShoppingListCheckoffSyncService::MAX_CHANGES_PER_SYNC)
+      )
     end
 
     it "returns 401 unauthorized for unauthenticated JSON requests without writing to DB", :unauthenticated do
@@ -123,6 +155,30 @@ RSpec.describe "ShoppingListCheckoffs", type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(JSON.parse(response.body)["error"]).to be_present
+    end
+
+    it "returns 422 unprocessable_content with localized Spanish error when week_key is missing" do
+      post sync_shopping_list_checkoffs_path,
+           params: { changes: [] },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(I18n.t("shopping_lists.sync.invalid_payload"))
+    end
+
+    it "returns 422 unprocessable_content when changes exceed MAX_CHANGES_PER_SYNC" do
+      oversized = Array.new(ShoppingListCheckoffSyncService::MAX_CHANGES_PER_SYNC + 1) do
+        { ingredient_id: chicken.id, checked: true, client_updated_at: now.iso8601(3) }
+      end
+
+      post sync_shopping_list_checkoffs_path,
+           params: { week_key: "2026-W50", changes: oversized },
+           as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(JSON.parse(response.body)["error"]).to eq(
+        I18n.t("shopping_lists.sync.too_many_changes", max: ShoppingListCheckoffSyncService::MAX_CHANGES_PER_SYNC)
+      )
     end
 
     it "returns 401 unauthorized for unauthenticated JSON sync and writes zero DB rows", :unauthenticated do

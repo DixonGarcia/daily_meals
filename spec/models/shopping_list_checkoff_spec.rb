@@ -121,5 +121,22 @@ RSpec.describe ShoppingListCheckoff, type: :model do
       key_after = described_class.etag_key_for_week("2026-W50")
       expect(key_after).not_to eq(key_before)
     end
+
+    it "returns matching checkoffs and weak etag from snapshot_for_week in one query" do
+      snapshot = described_class.snapshot_for_week("2026-W50")
+
+      expect(snapshot[:checkoffs]).to eq(described_class.serialized_for_week("2026-W50"))
+      expect(snapshot[:etag]).to eq(described_class.etag_for_week("2026-W50"))
+    end
+
+    it "changes etag when checked state flips even if updated_at and client_updated_at are unchanged" do
+      record = described_class.find_by!(week_key: "2026-W50", ingredient: potato)
+      etag_before = described_class.etag_for_week("2026-W50")
+
+      record.update_columns(checked: true) # rubocop:disable Rails/SkipsModelValidations
+      etag_after = described_class.etag_for_week("2026-W50")
+
+      expect(etag_after).not_to eq(etag_before)
+    end
   end
 end
