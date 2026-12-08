@@ -79,6 +79,13 @@ RSpec.describe "Settings Agent Tab (Variant 2) & Scheduled Origin Banner", type:
       expect(HouseholdSetting.current.reload.auto_plan_enabled?).to be false
       expect(flash[:notice]).to eq(I18n.t("settings.agent.paused_notice"))
     end
+
+    it "returns unprocessable_content when auto_plan_enabled is blank instead of raising a DB error" do
+      patch update_agent_settings_path, params: { household_setting: { auto_plan_enabled: "" } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(HouseholdSetting.current.reload.auto_plan_enabled?).to be true
+    end
   end
 
   describe "POST /settings/agent/enqueue" do

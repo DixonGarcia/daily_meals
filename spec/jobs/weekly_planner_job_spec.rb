@@ -72,7 +72,7 @@ RSpec.describe WeeklyPlannerJob, type: :job do
     expect(result.target_week_key).to eq(custom_week.key)
   end
 
-  it "computes concurrency_key safely for default args, keyword args, and positional hash args" do
+  it "computes concurrency_key safely for default args, keyword args, positional hash args, and malformed week keys" do
     custom_week = upcoming_week.next
 
     expect(described_class.new.concurrency_key).to include("weekly_planner:#{upcoming_week.key}")
@@ -80,6 +80,8 @@ RSpec.describe WeeklyPlannerJob, type: :job do
       .to include("weekly_planner:#{custom_week.key}")
     expect(described_class.new({ "week_key" => custom_week.key }).concurrency_key)
       .to include("weekly_planner:#{custom_week.key}")
+    expect(described_class.new(week_key: "not-a-week").concurrency_key)
+      .to include("weekly_planner:#{upcoming_week.key}")
   end
 
   it "records a skipped already_running run with 0 LLM calls when the PostgreSQL advisory lock is already held" do

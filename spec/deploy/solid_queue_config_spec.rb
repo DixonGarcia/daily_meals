@@ -2,6 +2,7 @@ require "spec_helper"
 require "pathname"
 require "yaml"
 require "erb"
+require "fugit"
 
 RSpec.describe "FEAT-21B Solid Queue zero-Redis production configuration" do
   let(:root_dir) { Pathname.new(__dir__).join("../..").expand_path }
@@ -42,6 +43,11 @@ RSpec.describe "FEAT-21B Solid Queue zero-Redis production configuration" do
       task = recurring_config.dig("production", "weekly_planner_draft")
       expect(task["class"]).to eq("WeeklyPlannerJob")
       expect(task["schedule"]).to eq("every friday at 4pm America/Caracas")
+
+      parsed = Fugit.parse(task["schedule"])
+      expect(parsed).to be_a(Fugit::Cron)
+      expect(parsed.zone).to eq("America/Caracas")
+      expect(parsed.next_time).not_to be_nil
     end
 
     it "schedules periodic cleanup of finished Solid Queue jobs" do

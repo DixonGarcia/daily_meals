@@ -111,7 +111,7 @@
         <div class="settings-agent-eval-kpi">
           <span class="settings-agent-meta-label"><%= t("settings.agent.eval_pass_rate") %></span>
           <span class="settings-agent-eval-value">
-            <%= (@latest_eval_report["pass_rate"].to_f * 100).round %>% (<%= @latest_eval_report["passed_scenarios"] %>/<%= @latest_eval_report["total_scenarios"] %>)
+            <%= (@latest_eval_report["pass_rate"].to_f * 100).round %>% (<%= @latest_eval_report["passed_scenarios"].to_i %>/<%= @latest_eval_report["total_scenarios"].to_i %>)
           </span>
         </div>
         <div class="settings-agent-eval-kpi">

@@ -11,8 +11,9 @@ class WeeklyPlannerJob < ApplicationJob
   limits_concurrency to: 1,
                      key: lambda { |*args, **kwargs|
                        opts = args.first.is_a?(Hash) ? args.first : {}
-                       week_key = kwargs[:week_key] || opts[:week_key] || opts["week_key"]
-                       "weekly_planner:#{week_key.presence || PlanningWeek.upcoming.key}"
+                       raw_week_key = kwargs[:week_key] || opts[:week_key] || opts["week_key"]
+                       normalized_key = PlanningWeek.parse_strict(raw_week_key)&.key || PlanningWeek.upcoming.key
+                       "weekly_planner:#{normalized_key}"
                      },
                      duration: 10.minutes
 
@@ -72,7 +73,7 @@ class WeeklyPlannerJob < ApplicationJob
         if acquired
           begin
             unlock_sql = ActiveRecord::Base.sanitize_sql_array([ "SELECT pg_advisory_unlock(?)", lock_id ])
-            conn.execute(unlock_sql)
+            conn.select_value(unlock_sql)
           rescue ActiveRecord::ActiveRecordError => e
             Rails.logger.warn("[WeeklyPlannerJob] Failed to release advisory lock #{lock_id}: #{e.message}")
           end

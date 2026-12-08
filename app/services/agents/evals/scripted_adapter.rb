@@ -102,6 +102,10 @@ module Agents
 
       # Formats a Gemini-compatible adapter turn payload.
       #
+      # @param calls [Array<Hash>] Function call specifications (`{ name:, args: }`).
+      # @param text [String] Optional assistant text response when no function calls are emitted.
+      # @param input_tokens [Integer] Simulated prompt token count.
+      # @param output_tokens [Integer] Simulated candidate token count.
       # @return [Hash]
       def build_turn(calls:, text: "", input_tokens: 200, output_tokens: 60)
         raw_parts = calls.map { |c| { "functionCall" => { "name" => c[:name], "args" => c[:args] } } }

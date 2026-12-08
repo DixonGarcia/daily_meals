@@ -21,6 +21,7 @@ class HouseholdSetting < ApplicationRecord
               greater_than_or_equal_to: MIN_SERVINGS,
               less_than_or_equal_to: MAX_SERVINGS
             }
+  validates :auto_plan_enabled, inclusion: { in: [ true, false ] }
 
   # Returns the singleton HouseholdSetting record, creating it with sensible defaults if absent.
   #

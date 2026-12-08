@@ -25,6 +25,7 @@ module Agents
     # @param parameters [Hash] Optional planning parameters overriding AgentRun::DEFAULT_PARAMETERS.
     # @param trigger [String] Origin trigger ("manual" or "scheduled").
     # @return [AgentRun]
+    # @raise [ActiveRecord::RecordNotUnique] If another run is already actively running for target_week.
     def run!(target_week:, goal_prompt: "", parameters: {}, trigger: "manual")
       merged_params = normalize_parameters(parameters)
       started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -42,8 +43,11 @@ module Agents
 
       execute_loop!(agent_run, started_at, metrics)
       agent_run.reload
-    rescue ActiveRecord::RecordNotUnique
-      raise
+    rescue ActiveRecord::RecordNotUnique => e
+      raise if agent_run.nil?
+
+      Rails.logger.error("[Agents::Runner] #{e.class}: #{e.message}\n#{e.backtrace&.first(5)&.join("\n")}")
+      mark_failed!(agent_run, started_at, metrics, I18n.t("agent_runs.errors.unexpected"))
     rescue GeminiClient::ConfigurationError => e
       mark_failed!(agent_run, started_at, metrics, I18n.t("agent_runs.errors.missing_api_key", default: e.message))
     rescue GeminiClient::ApiError, Timeout::Error => e

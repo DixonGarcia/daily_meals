@@ -186,4 +186,14 @@ RSpec.describe Agents::Runner do
     expect(failed_run.error_message).to eq(I18n.t("agent_runs.errors.unexpected"))
     expect(failed_run.error_message).not_to include("SQL leak")
   end
+
+  it "marks the run as failed if ActiveRecord::RecordNotUnique occurs after AgentRun creation" do
+    adapter = instance_double(Agents::GeminiAdapter, provider_name: "gemini")
+    allow(adapter).to receive(:chat_with_tools).and_raise(ActiveRecord::RecordNotUnique, "duplicate step")
+
+    failed_run = described_class.new(adapter: adapter).run!(target_week: target_week)
+
+    expect(failed_run).to be_failed
+    expect(failed_run.error_message).to eq(I18n.t("agent_runs.errors.unexpected"))
+  end
 end

@@ -42,10 +42,15 @@ class SettingsController < ApplicationController
   # @return [void]
   def update_agent
     @household_setting = HouseholdSetting.current
-    @household_setting.update!(agent_setting_params)
 
-    notice_key = @household_setting.auto_plan_enabled? ? "settings.agent.enabled_notice" : "settings.agent.paused_notice"
-    redirect_to settings_path(tab: "agent"), notice: t(notice_key)
+    if @household_setting.update(agent_setting_params)
+      notice_key = @household_setting.auto_plan_enabled? ? "settings.agent.enabled_notice" : "settings.agent.paused_notice"
+      redirect_to settings_path(tab: "agent"), notice: t(notice_key)
+    else
+      @active_tab = "agent"
+      load_settings_collections(preserve_household: true)
+      render :show, status: :unprocessable_content
+    end
   end
 
   # POST /settings/agent/enqueue
@@ -85,7 +90,7 @@ class SettingsController < ApplicationController
     when "dishes"
       @dishes = Dish.includes(:ingredients).order(:name)
     when "agent"
-      load_agent_tab
+      load_agent_tab(preserve_household: preserve_household)
     when "integrations"
       @api_keys = ApiKey.order(created_at: :desc)
       @api_key = ApiKey.new
@@ -115,9 +120,10 @@ class SettingsController < ApplicationController
   # Loads autonomous schedule configuration, live quota guard for PlanningWeek.upcoming,
   # filterable run history, and the latest offline/live Eval Harness report.
   #
+  # @param preserve_household [Boolean] Keep @household_setting with validation errors when re-rendering.
   # @return [void]
-  def load_agent_tab
-    @household_setting = HouseholdSetting.current
+  def load_agent_tab(preserve_household: false)
+    @household_setting ||= HouseholdSetting.current unless preserve_household
     @upcoming_week = PlanningWeek.upcoming
     @guard_result = Agents::ScheduledRunGuard.new.check(target_week: @upcoming_week)
 

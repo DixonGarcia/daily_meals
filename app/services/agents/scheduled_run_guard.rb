@@ -69,6 +69,7 @@ module Agents
     # @param skip_reason [String] One of AgentRun::SKIP_REASONS.
     # @param trigger [String] Origin trigger ("scheduled" or "manual").
     # @return [AgentRun]
+    # @raise [ActiveRecord::RecordInvalid] If skip_reason or trigger fails validation.
     def record_skip!(target_week:, skip_reason:, trigger: "scheduled")
       AgentRun.create!(
         trigger: trigger,
