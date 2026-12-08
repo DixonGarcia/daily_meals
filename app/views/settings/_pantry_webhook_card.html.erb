@@ -1,0 +1,262 @@
+<% webhook_url = api_v1_pantry_url %>
+<% has_active_key = api_keys.any?(&:active) %>
+
+<section class="card settings-webhook-card" id="pantry-webhook-setup-card" data-webhook-url="<%= webhook_url %>">
+  <div class="settings-webhook-header">
+    <div>
+      <h3 class="settings-webhook-title"><%= t("settings.integrations.webhook_title") %></h3>
+      <p class="settings-subtitle"><%= t("settings.integrations.webhook_subtitle") %></p>
+    </div>
+    <% if has_active_key %>
+      <span class="settings-agent-pill is-enabled webhook-key-ready">
+        <%= t("settings.integrations.key_ready_badge") %>
+      </span>
+    <% else %>
+      <span class="settings-agent-pill is-paused">
+        <%= t("settings.integrations.key_missing_badge") %>
+      </span>
+    <% end %>
+  </div>
+
+  <% unless has_active_key %>
+    <div class="webhook-key-warning" role="status">
+      <%= t("settings.integrations.key_missing_warning") %>
+    </div>
+  <% end %>
+
+  <div class="settings-webhook-endpoint-block">
+    <span class="settings-agent-meta-label"><%= t("settings.integrations.endpoint_label") %></span>
+    <div class="settings-webhook-url-row">
+      <span class="settings-webhook-method">POST</span>
+      <code class="settings-webhook-url" id="pantry-webhook-url"><%= webhook_url %></code>
+      <button type="button"
+              class="btn-secondary settings-webhook-copy-btn"
+              id="copy-pantry-webhook-url"
+              data-copy-label="<%= t("settings.integrations.copy_url") %>"
+              data-copied-label="<%= t("settings.integrations.copied") %>">
+        <%= t("settings.integrations.copy_url") %>
+      </button>
+    </div>
+  </div>
+
+  <div class="settings-webhook-mode-row">
+    <span class="settings-agent-meta-label"><%= t("settings.integrations.mode_label") %></span>
+    <div class="settings-webhook-mode-group" role="group" aria-label="<%= t("settings.integrations.mode_aria") %>">
+      <button type="button"
+              class="settings-webhook-mode-pill is-active"
+              data-webhook-mode="apply"
+              aria-pressed="true">
+        <%= t("settings.integrations.mode_apply") %>
+      </button>
+      <button type="button"
+              class="settings-webhook-mode-pill"
+              data-webhook-mode="queue"
+              aria-pressed="false">
+        <%= t("settings.integrations.mode_queue") %>
+      </button>
+    </div>
+    <p class="settings-webhook-mode-hint"
+       id="pantry-webhook-mode-hint"
+       data-apply-hint="<%= t("settings.integrations.mode_apply_hint") %>"
+       data-queue-hint="<%= t("settings.integrations.mode_queue_hint") %>">
+      <%= t("settings.integrations.mode_apply_hint") %>
+    </p>
+  </div>
+
+  <div class="settings-webhook-tabs" role="tablist" aria-label="<%= t("settings.integrations.tabs_aria") %>">
+    <button type="button"
+            role="tab"
+            id="webhook-tab-tasker"
+            aria-controls="webhook-panel-tasker"
+            aria-selected="true"
+            class="settings-webhook-tab is-active"
+            data-webhook-tab="tasker">
+      <%= t("settings.integrations.tabs.tasker") %>
+    </button>
+    <button type="button"
+            role="tab"
+            id="webhook-tab-home-assistant"
+            aria-controls="webhook-panel-home-assistant"
+            aria-selected="false"
+            class="settings-webhook-tab"
+            data-webhook-tab="home_assistant">
+      <%= t("settings.integrations.tabs.home_assistant") %>
+    </button>
+    <button type="button"
+            role="tab"
+            id="webhook-tab-curl"
+            aria-controls="webhook-panel-curl"
+            aria-selected="false"
+            class="settings-webhook-tab"
+            data-webhook-tab="curl">
+      <%= t("settings.integrations.tabs.curl") %>
+    </button>
+  </div>
+
+  <div id="webhook-panel-tasker" role="tabpanel" aria-labelledby="webhook-tab-tasker" class="settings-webhook-panel" data-webhook-panel="tasker">
+    <p class="settings-webhook-panel-copy"><%= t("settings.integrations.tasker_intro") %></p>
+    <div class="settings-webhook-code-wrap">
+      <pre class="settings-webhook-code"><code id="webhook-snippet-tasker">POST <%= webhook_url %>
+Authorization: Bearer &lt;TU_LLAVE_API&gt;
+Content-Type: application/json
+
+{
+  "text": "Compré 1 kg de pechuga de pollo y se acabó el aceite",
+  "mode": "apply"
+}</code></pre>
+      <button type="button"
+              class="btn-secondary settings-webhook-snippet-copy"
+              data-copy-target="webhook-snippet-tasker"
+              data-copy-label="<%= t("settings.integrations.copy_snippet") %>"
+              data-copied-label="<%= t("settings.integrations.copied") %>">
+        <%= t("settings.integrations.copy_snippet") %>
+      </button>
+    </div>
+  </div>
+
+  <div id="webhook-panel-home-assistant" role="tabpanel" aria-labelledby="webhook-tab-home-assistant" class="settings-webhook-panel" data-webhook-panel="home_assistant" hidden>
+    <p class="settings-webhook-panel-copy"><%= t("settings.integrations.home_assistant_intro") %></p>
+    <div class="settings-webhook-code-wrap">
+      <pre class="settings-webhook-code"><code id="webhook-snippet-home-assistant">rest_command:
+  dailymeals_pantry_update:
+    url: "<%= webhook_url %>"
+    method: POST
+    headers:
+      authorization: "Bearer !secret dailymeals_api_key"
+      content_type: "application/json"
+    payload: '{"text": "{{ text }}", "mode": "apply"}'</code></pre>
+      <button type="button"
+              class="btn-secondary settings-webhook-snippet-copy"
+              data-copy-target="webhook-snippet-home-assistant"
+              data-copy-label="<%= t("settings.integrations.copy_snippet") %>"
+              data-copied-label="<%= t("settings.integrations.copied") %>">
+        <%= t("settings.integrations.copy_snippet") %>
+      </button>
+    </div>
+  </div>
+
+  <div id="webhook-panel-curl" role="tabpanel" aria-labelledby="webhook-tab-curl" class="settings-webhook-panel" data-webhook-panel="curl" hidden>
+    <p class="settings-webhook-panel-copy"><%= t("settings.integrations.curl_intro") %></p>
+    <div class="settings-webhook-code-wrap">
+      <pre class="settings-webhook-code"><code id="webhook-snippet-curl">curl -X POST "<%= webhook_url %>" \
+  -H "Authorization: Bearer $DAILYMEALS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Compré 4 plátanos maduros y queda poco arroz","mode":"apply"}'</code></pre>
+      <button type="button"
+              class="btn-secondary settings-webhook-snippet-copy"
+              data-copy-target="webhook-snippet-curl"
+              data-copy-label="<%= t("settings.integrations.copy_snippet") %>"
+              data-copied-label="<%= t("settings.integrations.copied") %>">
+        <%= t("settings.integrations.copy_snippet") %>
+      </button>
+    </div>
+  </div>
+
+  <p class="settings-webhook-footnote"><%= t("settings.integrations.limits_note") %></p>
+</section>
+
+<script>
+  (function initPantryWebhookCard() {
+    const card = document.getElementById("pantry-webhook-setup-card");
+    if (!card) return;
+
+    const webhookUrl = card.dataset.webhookUrl || "";
+    const copyUrlBtn = document.getElementById("copy-pantry-webhook-url");
+    const modeButtons = card.querySelectorAll("[data-webhook-mode]");
+    const modeHint = document.getElementById("pantry-webhook-mode-hint");
+    const tabButtons = card.querySelectorAll("[data-webhook-tab]");
+    const tabPanels = card.querySelectorAll("[data-webhook-panel]");
+    const snippetCopyButtons = card.querySelectorAll("[data-copy-target]");
+
+    const taskerCode = document.getElementById("webhook-snippet-tasker");
+    const haCode = document.getElementById("webhook-snippet-home-assistant");
+    const curlCode = document.getElementById("webhook-snippet-curl");
+
+    function updateSnippets(mode) {
+      if (taskerCode) {
+        taskerCode.textContent =
+          "POST " + webhookUrl + "\n" +
+          "Authorization: Bearer <TU_LLAVE_API>\n" +
+          "Content-Type: application/json\n\n" +
+          "{\n" +
+          "  \"text\": \"Compré 1 kg de pechuga de pollo y se acabó el aceite\",\n" +
+          "  \"mode\": \"" + mode + "\"\n" +
+          "}";
+      }
+
+      if (haCode) {
+        haCode.textContent =
+          "rest_command:\n" +
+          "  dailymeals_pantry_update:\n" +
+          "    url: \"" + webhookUrl + "\"\n" +
+          "    method: POST\n" +
+          "    headers:\n" +
+          "      authorization: \"Bearer !secret dailymeals_api_key\"\n" +
+          "      content_type: \"application/json\"\n" +
+          "    payload: '{\"text\": \"{{ text }}\", \"mode\": \"" + mode + "\"}'";
+      }
+
+      if (curlCode) {
+        curlCode.textContent =
+          "curl -X POST \"" + webhookUrl + "\" \\\n" +
+          "  -H \"Authorization: Bearer $DAILYMEALS_API_KEY\" \\\n" +
+          "  -H \"Content-Type: application/json\" \\\n" +
+          "  -d '{\"text\":\"Compré 4 plátanos maduros y queda poco arroz\",\"mode\":\"" + mode + "\"}'";
+      }
+
+      if (modeHint) {
+        modeHint.textContent = mode === "queue" ? modeHint.dataset.queueHint : modeHint.dataset.applyHint;
+      }
+    }
+
+    function copyTextWithFeedback(button, text) {
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(function() {
+        const original = button.dataset.copyLabel || button.textContent;
+        button.textContent = button.dataset.copiedLabel || original;
+        setTimeout(function() {
+          button.textContent = original;
+        }, 1800);
+      });
+    }
+
+    if (copyUrlBtn) {
+      copyUrlBtn.addEventListener("click", function() {
+        copyTextWithFeedback(copyUrlBtn, webhookUrl);
+      });
+    }
+
+    modeButtons.forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        const selectedMode = btn.dataset.webhookMode || "apply";
+        modeButtons.forEach(function(other) {
+          const isCurrent = other === btn;
+          other.classList.toggle("is-active", isCurrent);
+          other.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+        });
+        updateSnippets(selectedMode);
+      });
+    });
+
+    tabButtons.forEach(function(tab) {
+      tab.addEventListener("click", function() {
+        const target = tab.dataset.webhookTab;
+        tabButtons.forEach(function(other) {
+          const isCurrent = other === tab;
+          other.classList.toggle("is-active", isCurrent);
+          other.setAttribute("aria-selected", isCurrent ? "true" : "false");
+        });
+        tabPanels.forEach(function(panel) {
+          panel.hidden = panel.dataset.webhookPanel !== target;
+        });
+      });
+    });
+
+    snippetCopyButtons.forEach(function(btn) {
+      btn.addEventListener("click", function() {
+        const targetEl = document.getElementById(btn.dataset.copyTarget);
+        if (targetEl) copyTextWithFeedback(btn, targetEl.textContent.trim());
+      });
+    });
+  })();
+</script>

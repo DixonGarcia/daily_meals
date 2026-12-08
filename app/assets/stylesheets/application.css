@@ -6498,3 +6498,213 @@ html {
   font-size: 0.82em;
   color: #141414;
 }
+
+/* === FEAT-22: Hands-Free Pantry Voice Webhooks Quick-Setup Card (Variant 1) === */
+.settings-webhook-card {
+  margin-top: 1rem;
+  padding: 1.35rem;
+}
+
+.settings-webhook-card:hover {
+  transform: none;
+}
+
+.settings-webhook-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.settings-webhook-title {
+  margin: 0 0 0.25rem;
+  font-family: var(--font-family-title);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.webhook-key-warning {
+  margin-top: 0.85rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  background: #f8f9fa;
+  border: 1px solid #e0e2e5;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--color-secondary);
+}
+
+.settings-webhook-endpoint-block,
+.settings-webhook-mode-row {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.settings-webhook-url-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  background: #f8f9fa;
+  border: 1px solid var(--color-border);
+}
+
+.settings-webhook-method {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  font-family: var(--font-family-title);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.settings-webhook-url {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--color-secondary);
+}
+
+.settings-webhook-copy-btn,
+.settings-webhook-snippet-copy {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.settings-webhook-mode-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.settings-webhook-mode-pill {
+  padding: 0.38rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid #e0e2e5;
+  background: #ffffff;
+  color: var(--color-secondary);
+  font-family: var(--font-family-title);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.settings-webhook-mode-pill:hover,
+.settings-webhook-mode-pill:focus-visible {
+  border-color: var(--color-primary);
+}
+
+.settings-webhook-mode-pill.is-active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+
+.settings-webhook-mode-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--color-subtitle);
+}
+
+.settings-webhook-tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin-top: 1.1rem;
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+}
+
+.settings-webhook-tab {
+  padding: 0.55rem 0.9rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-subtitle);
+  font-family: var(--font-family-title);
+  font-size: 0.86rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-webhook-tab:hover,
+.settings-webhook-tab:focus-visible {
+  color: var(--color-secondary);
+}
+
+.settings-webhook-tab.is-active {
+  color: var(--color-secondary);
+  border-bottom-color: var(--color-primary);
+  font-weight: 600;
+}
+
+.settings-webhook-panel {
+  margin-top: 0.85rem;
+}
+
+.settings-webhook-panel[hidden] {
+  display: none;
+}
+
+.settings-webhook-panel-copy {
+  margin: 0 0 0.65rem;
+  font-size: 0.84rem;
+  color: var(--color-subtitle);
+}
+
+.settings-webhook-code-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.settings-webhook-code {
+  width: 100%;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: #f8f9fa;
+  border: 1px solid var(--color-border);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-secondary);
+  box-sizing: border-box;
+}
+
+.settings-webhook-footnote {
+  margin: 1rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.78rem;
+  color: var(--color-subtitle);
+}
+
+@media (max-width: 640px) {
+  .settings-webhook-card {
+    padding: 1rem;
+  }
+
+  .settings-webhook-copy-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -82,6 +82,7 @@ Rails.application.routes.draw do
           post :import
         end
       end
+      resource :pantry, only: [ :show, :create ], controller: "pantry"
     end
   end
 end

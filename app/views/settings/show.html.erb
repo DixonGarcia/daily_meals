@@ -91,5 +91,6 @@
       </p>
       <%= render "api_keys/manager", api_keys: @api_keys, api_key: @api_key, return_to: @return_to %>
     </section>
+    <%= render "settings/pantry_webhook_card", api_keys: @api_keys %>
   <% end %>
 </div>
