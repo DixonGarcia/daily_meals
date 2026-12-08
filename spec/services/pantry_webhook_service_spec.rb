@@ -145,6 +145,68 @@ RSpec.describe PantryWebhookService do
         expect(result[:changes]).to eq([])
         expect(chicken.reload.stock_status).to eq("out_of_stock")
       end
+
+      it "deduplicates duplicate ingredient changes in a single extraction" do
+        fake_client = instance_double(GeminiClient)
+        expect(fake_client).to receive(:generate_pantry_update).and_return({
+          reply: "Actualicé pechuga de pollo.",
+          transcript: nil,
+          changes: [
+            {
+              "ingredient_id" => chicken.id,
+              "name" => "Pechuga de pollo",
+              "supermarket_section" => "Carnicería",
+              "pantry_staple" => false,
+              "stock_status" => "low",
+              "stock_quantity" => "500 g"
+            },
+            {
+              "ingredient_id" => chicken.id,
+              "name" => "Pechuga de pollo",
+              "supermarket_section" => "Carnicería",
+              "pantry_staple" => false,
+              "stock_status" => "in_stock",
+              "stock_quantity" => "2 kg"
+            }
+          ]
+        })
+
+        service = described_class.new(gemini_client: fake_client)
+        result = service.process!(text: "Compré 2 kg de pollo")
+
+        expect(result[:applied_count]).to eq(1)
+        expect(result[:changes].size).to eq(1)
+        expect(chicken.reload.stock_status).to eq("in_stock")
+        expect(chicken.stock_quantity).to eq("2 kg")
+      end
+
+      it "recovers cleanly when a concurrent request creates the same ingredient before apply" do
+        existing_garlic = Ingredient.create!(
+          name: "Ajo fresco",
+          supermarket_section: "Verdulería",
+          pantry_staple: false,
+          stock_status: "out_of_stock"
+        )
+        allow(Ingredient).to receive(:find_or_create_normalized!).and_raise(ActiveRecord::RecordInvalid.new(Ingredient.new))
+
+        applied = PantryCopilotService.new.apply_sanitized_changes!([
+          {
+            "ingredient_id" => nil,
+            "name" => "Ajo fresco",
+            "supermarket_section" => "Verdulería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 cabeza",
+            "is_new" => true
+          }
+        ])
+
+        expect(applied.size).to eq(1)
+        expect(applied.first[:ingredient_id]).to eq(existing_garlic.id)
+        expect(applied.first[:created]).to be(false)
+        expect(existing_garlic.reload.stock_status).to eq("in_stock")
+        expect(existing_garlic.stock_quantity).to eq("1 cabeza")
+      end
     end
 
     context "in queue mode (HITL staging)" do

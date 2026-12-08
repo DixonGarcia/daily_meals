@@ -1,7 +1,15 @@
 <% webhook_url = api_v1_pantry_url %>
-<% has_active_key = api_keys.any?(&:active) %>
+<% has_active_key = api_keys.any?(&:active?) %>
+<% api_key_placeholder = t("settings.integrations.api_key_placeholder") %>
+<% sample_text_tasker = t("settings.integrations.sample_text_tasker") %>
+<% sample_text_curl = t("settings.integrations.sample_text_curl") %>
 
-<section class="card settings-webhook-card" id="pantry-webhook-setup-card" data-webhook-url="<%= webhook_url %>">
+<section class="card settings-webhook-card"
+         id="pantry-webhook-setup-card"
+         data-webhook-url="<%= webhook_url %>"
+         data-api-key-placeholder="<%= api_key_placeholder %>"
+         data-sample-text-tasker="<%= sample_text_tasker %>"
+         data-sample-text-curl="<%= sample_text_curl %>">
   <div class="settings-webhook-header">
     <div>
       <h3 class="settings-webhook-title"><%= t("settings.integrations.webhook_title") %></h3>
@@ -97,11 +105,11 @@
     <p class="settings-webhook-panel-copy"><%= t("settings.integrations.tasker_intro") %></p>
     <div class="settings-webhook-code-wrap">
       <pre class="settings-webhook-code"><code id="webhook-snippet-tasker">POST <%= webhook_url %>
-Authorization: Bearer &lt;TU_LLAVE_API&gt;
+Authorization: Bearer <%= api_key_placeholder %>
 Content-Type: application/json
 
 {
-  "text": "Compré 1 kg de pechuga de pollo y se acabó el aceite",
+  "text": "<%= sample_text_tasker %>",
   "mode": "apply"
 }</code></pre>
       <button type="button"
@@ -141,7 +149,7 @@ Content-Type: application/json
       <pre class="settings-webhook-code"><code id="webhook-snippet-curl">curl -X POST "<%= webhook_url %>" \
   -H "Authorization: Bearer $DAILYMEALS_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"text":"Compré 4 plátanos maduros y queda poco arroz","mode":"apply"}'</code></pre>
+  -d '{"text":"<%= sample_text_curl %>","mode":"apply"}'</code></pre>
       <button type="button"
               class="btn-secondary settings-webhook-snippet-copy"
               data-copy-target="webhook-snippet-curl"
@@ -161,6 +169,9 @@ Content-Type: application/json
     if (!card) return;
 
     const webhookUrl = card.dataset.webhookUrl || "";
+    const apiKeyPlaceholder = card.dataset.apiKeyPlaceholder || "";
+    const sampleTextTasker = card.dataset.sampleTextTasker || "";
+    const sampleTextCurl = card.dataset.sampleTextCurl || "";
     const copyUrlBtn = document.getElementById("copy-pantry-webhook-url");
     const modeButtons = card.querySelectorAll("[data-webhook-mode]");
     const modeHint = document.getElementById("pantry-webhook-mode-hint");
@@ -176,12 +187,9 @@ Content-Type: application/json
       if (taskerCode) {
         taskerCode.textContent =
           "POST " + webhookUrl + "\n" +
-          "Authorization: Bearer <TU_LLAVE_API>\n" +
+          "Authorization: Bearer " + apiKeyPlaceholder + "\n" +
           "Content-Type: application/json\n\n" +
-          "{\n" +
-          "  \"text\": \"Compré 1 kg de pechuga de pollo y se acabó el aceite\",\n" +
-          "  \"mode\": \"" + mode + "\"\n" +
-          "}";
+          JSON.stringify({ text: sampleTextTasker, mode: mode }, null, 2);
       }
 
       if (haCode) {
@@ -201,7 +209,7 @@ Content-Type: application/json
           "curl -X POST \"" + webhookUrl + "\" \\\n" +
           "  -H \"Authorization: Bearer $DAILYMEALS_API_KEY\" \\\n" +
           "  -H \"Content-Type: application/json\" \\\n" +
-          "  -d '{\"text\":\"Compré 4 plátanos maduros y queda poco arroz\",\"mode\":\"" + mode + "\"}'";
+          "  -d '" + JSON.stringify({ text: sampleTextCurl, mode: mode }) + "'";
       }
 
       if (modeHint) {
@@ -217,7 +225,7 @@ Content-Type: application/json
         setTimeout(function() {
           button.textContent = original;
         }, 1800);
-      });
+      }).catch(function() {});
     }
 
     if (copyUrlBtn) {

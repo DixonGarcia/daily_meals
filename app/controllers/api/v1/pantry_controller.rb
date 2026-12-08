@@ -31,8 +31,7 @@ class Api::V1::PantryController < Api::V1::BaseController
                     status: :unprocessable_content
     end
 
-    active_items = Ingredient.in_pantry.to_a
-    items = filtered_ingredients(status_filter, active_items)
+    active_items, items = load_pantry_items(status_filter)
     ordered_items = items.sort_by { |ing| [ Ingredient::SECTIONS.index(ing.supermarket_section) || Ingredient::SECTIONS.length, ing.name.downcase ] }
 
     render json: {
@@ -55,6 +54,8 @@ class Api::V1::PantryController < Api::V1::BaseController
     result = process_webhook_request!
     http_status = result[:mode] == "queue" ? :accepted : :ok
     render json: result, status: http_status
+  rescue ActionDispatch::Http::Parameters::ParseError
+    render json: { error: "Malformed JSON payload." }, status: :bad_request
   rescue PantryWebhookService::PayloadTooLargeError => e
     render json: { error: e.message }, status: :content_too_large
   rescue PantryWebhookService::UnsupportedMediaTypeError => e
@@ -83,7 +84,7 @@ class Api::V1::PantryController < Api::V1::BaseController
       end
 
       return service.process!(
-        audio_bytes: request.raw_post,
+        audio_bytes: read_bounded_request_body,
         audio_mime_type: request.content_type,
         mode: request.query_parameters["mode"] || "apply"
       )
@@ -110,13 +111,27 @@ class Api::V1::PantryController < Api::V1::BaseController
     params.permit(:text, :audio, :audio_base64, :audio_mime_type, :mode)
   end
 
-  # Selects the Ingredient collection matching the optional status query parameter.
+  # Reads at most MAX_AUDIO_BYTES + 1 bytes from the raw request body to guard chunked uploads.
+  #
+  # @return [String]
+  def read_bounded_request_body
+    body = request.body
+    body.rewind if body.respond_to?(:rewind)
+    body.read(PantryWebhookService::MAX_AUDIO_BYTES + 1).to_s
+  end
+
+  # Loads active pantry items and the filtered result list while avoiding duplicate queries for status=all.
   #
   # @param status_filter [String]
-  # @param active_items [Array<Ingredient>]
-  # @return [Array<Ingredient>]
-  def filtered_ingredients(status_filter, active_items)
-    case status_filter
+  # @return [Array(Array<Ingredient>, Array<Ingredient>)] [active_items, filtered_items]
+  def load_pantry_items(status_filter)
+    if status_filter == "all"
+      all_items = Ingredient.all.to_a
+      return [ all_items.select(&:available_at_home?), all_items ]
+    end
+
+    active_items = Ingredient.in_pantry.to_a
+    filtered = case status_filter
     when ""
       active_items
     when "in_stock"
@@ -125,9 +140,9 @@ class Api::V1::PantryController < Api::V1::BaseController
       active_items.select(&:low_stock?)
     when "out_of_stock"
       Ingredient.where(stock_status: "out_of_stock").to_a
-    when "all"
-      Ingredient.all.to_a
     end
+
+    [ active_items, filtered ]
   end
 
   # Serializes an Ingredient into an English-key hash with Spanish culinary data.

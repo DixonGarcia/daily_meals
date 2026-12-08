@@ -111,6 +111,8 @@ class PantryWebhookService
   # @param upload [#read, #content_type, #size]
   # @return [Array(String, String)]
   def extract_upload_audio!(upload)
+    raise InvalidPayloadError, "Invalid audio upload." unless upload.respond_to?(:read)
+
     mime = validate_audio_mime!(upload.respond_to?(:content_type) ? upload.content_type : nil)
 
     if upload.respond_to?(:size) && upload.size.to_i > MAX_AUDIO_BYTES
@@ -118,10 +120,22 @@ class PantryWebhookService
     end
 
     upload.rewind if upload.respond_to?(:rewind)
-    bytes = upload.read.to_s
+    bytes = read_bounded_bytes(upload)
     validate_audio_bytes!(bytes)
 
     [ bytes, mime ]
+  end
+
+  # Reads at most MAX_AUDIO_BYTES + 1 bytes from an IO-like upload to prevent unbounded buffering.
+  #
+  # @param io [#read]
+  # @return [String]
+  def read_bounded_bytes(io)
+    if io.method(:read).arity == 0
+      io.read.to_s
+    else
+      io.read(MAX_AUDIO_BYTES + 1).to_s
+    end
   end
 
   # Validates and decodes a Base64-encoded audio payload.
@@ -131,7 +145,12 @@ class PantryWebhookService
   # @return [Array(String, String)]
   def extract_base64_audio!(raw_base64, raw_mime)
     mime = validate_audio_mime!(raw_mime)
-    cleaned = raw_base64.to_s.gsub(/\s+/, "")
+    raw_string = raw_base64.to_s
+    if raw_string.bytesize > (MAX_BASE64_BYTES * 2)
+      raise PayloadTooLargeError, "Audio exceeds maximum size of #{MAX_AUDIO_BYTES} bytes."
+    end
+
+    cleaned = raw_string.gsub(/\s+/, "")
     raise InvalidPayloadError, "Audio payload is empty." if cleaned.empty?
 
     if cleaned.bytesize > MAX_BASE64_BYTES
@@ -226,12 +245,19 @@ class PantryWebhookService
       status: "queued",
       mode: "queue",
       session_id: session.id,
-      review_url: "/ai_chat?mode=pantry",
+      review_url: pantry_review_url,
       transcript: extraction[:transcript],
       reply: extraction[:reply],
       pending_count: staged[:pending_changes].size,
       changes: format_queued_changes(extraction[:changes])
     }
+  end
+
+  # Builds the subpath-safe relative URL for reviewing queued pantry changes.
+  #
+  # @return [String]
+  def pantry_review_url
+    Rails.application.routes.url_helpers.ai_chat_path(mode: "pantry")
   end
 
   # Returns the most recently updated active pantry session, or creates one.

@@ -6529,8 +6529,8 @@ html {
   margin-top: 0.85rem;
   padding: 0.65rem 0.85rem;
   border-radius: 10px;
-  background: #f8f9fa;
-  border: 1px solid #e0e2e5;
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
   font-size: 0.84rem;
   font-weight: 500;
   color: var(--color-secondary);
@@ -6551,7 +6551,7 @@ html {
   flex-wrap: wrap;
   padding: 0.5rem 0.65rem;
   border-radius: 10px;
-  background: #f8f9fa;
+  background: var(--color-body-alt);
   border: 1px solid var(--color-border);
 }
 
@@ -6593,8 +6593,8 @@ html {
 .settings-webhook-mode-pill {
   padding: 0.38rem 0.8rem;
   border-radius: 999px;
-  border: 1px solid #e0e2e5;
-  background: #ffffff;
+  border: 1px solid var(--color-border);
+  background: var(--color-body);
   color: var(--color-secondary);
   font-family: var(--font-family-title);
   font-size: 0.82rem;
@@ -6680,7 +6680,7 @@ html {
   margin: 0;
   padding: 0.85rem 1rem;
   border-radius: 10px;
-  background: #f8f9fa;
+  background: var(--color-body-alt);
   border: 1px solid var(--color-border);
   overflow-x: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

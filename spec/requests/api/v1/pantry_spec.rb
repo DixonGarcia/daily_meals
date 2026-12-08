@@ -292,6 +292,20 @@ RSpec.describe "Api::V1::Pantry", type: :request do
            params: { text: "Compré pollo", mode: "unknown" }.to_json,
            headers: auth_headers.merge("Content-Type" => "application/json")
       expect(response).to have_http_status(:unprocessable_content)
+
+      post api_v1_pantry_path,
+           params: { audio: "not-an-uploaded-file" }.to_json,
+           headers: auth_headers.merge("Content-Type" => "application/json")
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "returns 400 Bad Request with JSON error for malformed JSON payloads" do
+      post api_v1_pantry_path,
+           params: "{malformed-json",
+           headers: auth_headers.merge("Content-Type" => "application/json")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(JSON.parse(response.body)["error"]).to be_present
     end
 
     it "maps Gemini upstream errors to 502 Bad Gateway and 503 Service Unavailable" do

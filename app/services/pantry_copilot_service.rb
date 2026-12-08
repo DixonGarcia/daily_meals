@@ -121,10 +121,11 @@ class PantryCopilotService
   def stage_changes!(session:, user_text:, reply:, sanitized_changes:)
     raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
 
-    merged_changes = merge_pending_changes(session.pending_pantry_changes, sanitized_changes)
     assistant_message = nil
+    merged_changes = nil
 
-    ActiveRecord::Base.transaction do
+    session.with_lock do
+      merged_changes = merge_pending_changes(session.pending_pantry_changes, sanitized_changes)
       session.ai_chat_messages.create!(role: "user", content: user_text)
       assistant_message = session.ai_chat_messages.create!(
         role: "assistant",
@@ -141,17 +142,19 @@ class PantryCopilotService
   # @param sanitized_changes [Array<Hash>] Sanitized change hashes from #extract_pantry_update.
   # @return [Array<Hash>] Applied change records with English keys for API serialization.
   def apply_sanitized_changes!(sanitized_changes)
-    changes = Array(sanitized_changes).select { |c| c.is_a?(Hash) }
+    changes = merge_pending_changes([], Array(sanitized_changes).select { |c| c.is_a?(Hash) })
     return [] if changes.empty?
 
     applied = []
     ActiveRecord::Base.transaction do
+      prefetched_by_id = preload_ingredients_by_id(changes)
+
       changes.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
 
-        created = change["is_new"] == true
-        ingredient = resolve_ingredient_for_change!(change)
+        ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
+        created = ingredient.previously_new_record?
         previous_status = ingredient.stock_status
         raw_qty = change["stock_quantity"].to_s.strip.presence
         quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
@@ -196,13 +199,15 @@ class PantryCopilotService
 
     applied_count = 0
     ActiveRecord::Base.transaction do
+      prefetched_by_id = preload_ingredients_by_id(changes_to_apply)
+
       changes_to_apply.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
 
-        ingredient = resolve_ingredient_for_change!(change)
+        ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
         raw_qty = change["stock_quantity"].to_s.strip.presence
-        quantity = change["pantry_staple"] || status == "out_of_stock" ? nil : raw_qty&.slice(0, 120)
+        quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
         ingredient.update_stock!(status: status, quantity: quantity)
         applied_count += 1
       end
@@ -361,13 +366,26 @@ class PantryCopilotService
     end
   end
 
+  # Preloads existing Ingredients referenced by a batch of change hashes in one query.
+  #
+  # @param changes [Array<Hash>]
+  # @return [Hash{Integer => Ingredient}]
+  def preload_ingredients_by_id(changes)
+    ids = changes.filter_map { |change| change["ingredient_id"].presence&.to_i }.uniq
+    return {} if ids.empty?
+
+    Ingredient.where(id: ids).index_by(&:id)
+  end
+
   # Finds or creates the Ingredient referenced by a sanitized pending change.
   #
   # @param change [Hash]
+  # @param prefetched_by_id [Hash{Integer => Ingredient}]
   # @return [Ingredient]
-  def resolve_ingredient_for_change!(change)
+  def resolve_ingredient_for_change!(change, prefetched_by_id: {})
     if change["ingredient_id"].present?
-      found = Ingredient.find_by(id: change["ingredient_id"])
+      ingredient_id = change["ingredient_id"].to_i
+      found = prefetched_by_id[ingredient_id] || Ingredient.find_by(id: ingredient_id)
       return found if found
     end
 
@@ -378,7 +396,10 @@ class PantryCopilotService
         pantry_staple: ActiveModel::Type::Boolean.new.cast(change["pantry_staple"]) || false
       )
     end
-  rescue ActiveRecord::RecordNotUnique
-    Ingredient.where("LOWER(name) = ?", change["name"].to_s.strip.downcase).first!
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    existing = Ingredient.where("LOWER(name) = ?", change["name"].to_s.strip.downcase).first
+    return existing if existing
+
+    raise
   end
 end
