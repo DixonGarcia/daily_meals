@@ -91,9 +91,11 @@
           <p class="agent-empty-copy">
             <%= @agent_run.skip_reason.present? ? t("agent_runs.skip_reasons.#{@agent_run.skip_reason}") : @agent_run.rationale %>
           </p>
-          <a href="<%= settings_path(tab: 'agent') %>" class="btn-secondary">
-            <%= t("agent_runs.show.back_to_agent_settings") %>
-          </a>
+          <div class="agent-skipped-actions">
+            <a href="<%= settings_path(tab: 'agent') %>" class="btn-secondary">
+              <%= t("agent_runs.show.back_to_agent_settings") %>
+            </a>
+          </div>
         </div>
       <% else %>
         <!-- Rationale & KPI Summary Card -->

@@ -498,7 +498,8 @@ es:
       eval_tool_accuracy: "Precisión de herramientas"
       eval_constraints: "Cumplimiento de reglas"
       eval_self_correction: "Autocorrección"
-      eval_empty: "Ejecuta `bin/rails agent:eval` en tu entorno de desarrollo o CI para generar el reporte de calidad determinista."
+      eval_empty_prefix: "Ejecuta"
+      eval_empty_suffix: "en tu entorno de desarrollo o CI para generar el reporte de calidad determinista."
     pantry:
       title: "🥫 Despensa en casa"
       subtitle: "Consulta y actualiza de un vistazo lo que tienes disponible en tu nevera y despensa."

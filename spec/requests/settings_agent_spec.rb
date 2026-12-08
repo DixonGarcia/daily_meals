@@ -59,6 +59,16 @@ RSpec.describe "Settings Agent Tab (Variant 2) & Scheduled Origin Banner", type:
       expect(response.body).to include(I18n.t("agent_runs.statuses.skipped"))
       expect(response.body).to include(I18n.t("agent_runs.triggers.scheduled"))
     end
+
+    it "renders the empty eval guidance using a <code> tag without literal backticks" do
+      allow(Agents::Evals::SuiteRunner).to receive(:load_latest_report).and_return(nil)
+
+      get settings_path(tab: "agent")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('<code class="settings-agent-code">bin/rails agent:eval</code>')
+      expect(response.body).not_to include("`bin/rails agent:eval`")
+    end
   end
 
   describe "PATCH /settings/agent" do
@@ -107,6 +117,14 @@ RSpec.describe "Settings Agent Tab (Variant 2) & Scheduled Origin Banner", type:
       get root_path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("agent_runs.banner.scheduled_badge"))
+
+      css = Rails.root.join("app/assets/stylesheets/application.css").read
+      pending_title_block = css[/^\.agent-pending-title\s*\{[^}]*\}/]
+      origin_badge_block = css[/^\.agent-origin-badge\s*\{[^}]*\}/]
+      expect(pending_title_block).to include("display: flex;")
+      expect(pending_title_block).to include("flex-wrap: wrap;")
+      expect(pending_title_block).to include("gap: 0.4rem;")
+      expect(origin_badge_block).not_to include("margin-left:")
     end
   end
 end

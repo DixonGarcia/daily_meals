@@ -190,6 +190,33 @@ RSpec.describe "AgentRuns", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("agent_runs.show.running_title"))
     end
+
+    it "renders skipped run detail with an explicit action wrapper and non-overlapping Biteclub CSS" do
+      skipped_run = AgentRun.create!(
+        trigger: "scheduled",
+        status: "skipped",
+        skip_reason: "week_already_planned",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date
+      )
+
+      get agent_run_path(skipped_run)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("agent_runs.show.skipped_title"))
+      expect(response.body).to include(I18n.t("agent_runs.skip_reasons.week_already_planned"))
+      expect(response.body).to include("agent-skipped-actions")
+      expect(response.body).to include(I18n.t("agent_runs.show.back_to_agent_settings"))
+
+      css = Rails.root.join("app/assets/stylesheets/application.css").read
+      btn_secondary_block = css[/^\.btn-secondary\s*\{[^}]*\}/]
+      btn_action_block = css[/^\.btn-action\s*\{[^}]*\}/]
+      expect(btn_secondary_block).to include("display: inline-flex;")
+      expect(btn_secondary_block).to include("font-size: 0.9rem;")
+      expect(btn_secondary_block).to include("line-height: 1.2;")
+      expect(btn_action_block).to include("font-size: 0.9rem;")
+      expect(btn_action_block).to include("line-height: 1.2;")
+      expect(css).to match(/^\.agent-skipped-actions\s*\{[^}]*margin-top:\s*0\.85rem;/m)
+    end
   end
 
   describe "Guest access protection", unauthenticated: true do
