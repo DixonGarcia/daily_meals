@@ -410,6 +410,26 @@ es:
       in_home_today_badge_no_qty: "🏠 En casa hoy"
       low_stock_badge: "⚠️ Queda poco"
       already_at_home_summary: "🏠 Ya tienes en casa (%{count})"
+    sync:
+      status_aria: "Estado de sincronización de la lista"
+      synced: "Sincronizado"
+      syncing: "Sincronizando…"
+      offline: "Sin conexión"
+      offline_queued:
+        one: "Sin conexión · 1 en cola"
+        other: "Sin conexión · %{count} en cola"
+      session_expired: "Sesión expirada"
+      local_only: "Solo en este dispositivo"
+      offline_banner: "Sin señal. Tus marcados se guardan aquí y se sincronizarán al volver la conexión."
+      offline_banner_queued:
+        one: "Sin señal · 1 cambio pendiente por sincronizar."
+        other: "Sin señal · %{count} cambios pendientes por sincronizar."
+      session_expired_banner: "Tu sesión expiró. Inicia sesión para sincronizar tus cambios pendientes."
+      retry_button: "Reintentar"
+      login_button: "Entrar"
+      invalid_week: "Semana inválida para sincronizar la lista de compras."
+      too_many_changes: "Demasiados cambios en una sola sincronización (máximo %{max})."
+      rate_limited: "Demasiadas solicitudes de sincronización seguidas. Espera un momento."
   pantry:
     ingredients:
       added: "%{name} agregado a tu despensa."

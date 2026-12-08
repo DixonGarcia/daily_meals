@@ -32,6 +32,7 @@ class Ingredient < ApplicationRecord
 
   has_many :dish_ingredients, dependent: :destroy
   has_many :dishes, through: :dish_ingredients
+  has_many :shopping_list_checkoffs, dependent: :destroy
 
   validates :name, presence: true, uniqueness: true
   validates :supermarket_section, presence: true, inclusion: { in: SECTIONS }

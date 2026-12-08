@@ -1,9 +1,31 @@
 <% servings_label = @servings == 1 ? t('shopping_lists.show.person_singular') : t('shopping_lists.show.person_plural') %>
 
-<div class="shopping-workspace" data-week-key="<%= @week_key %>" data-servings="<%= @servings %>" data-servings-label="<%= servings_label %>">
+<div class="shopping-workspace"
+     data-week-key="<%= @week_key %>"
+     data-servings="<%= @servings %>"
+     data-servings-label="<%= servings_label %>"
+     data-sync-enabled="<%= @sync_enabled %>"
+     <% if @sync_enabled %>
+       data-checkoffs-url="<%= shopping_list_checkoffs_path %>"
+       data-sync-url="<%= sync_shopping_list_checkoffs_path %>"
+       data-login-url="<%= new_session_path %>"
+       data-initial-checkoffs="<%= @initial_checkoffs.to_json %>"
+     <% end %>>
   <div class="card shopping-hero-card">
     <div class="shopping-hero-top">
-      <h1 class="section-title shopping-page-title"><%= t('shopping_lists.show.title') %></h1>
+      <div class="shopping-hero-title-group">
+        <h1 class="section-title shopping-page-title"><%= t('shopping_lists.show.title') %></h1>
+        <span class="shopping-sync-pill <%= @sync_enabled ? 'is-synced' : 'is-local' %>"
+              id="shopping-sync-pill"
+              role="status"
+              aria-live="polite"
+              aria-label="<%= t('shopping_lists.sync.status_aria') %>">
+          <span class="shopping-sync-dot" aria-hidden="true"></span>
+          <span id="shopping-sync-pill-text">
+            <%= @sync_enabled ? t('shopping_lists.sync.synced') : t('shopping_lists.sync.local_only') %>
+          </span>
+        </span>
+      </div>
       <div class="servings-stepper" role="group" aria-label="<%= t('shopping_lists.show.title') %>">
         <% if @servings > 1 %>
           <a href="<%= shopping_list_path(week: @week.key, servings: @servings - 1) %>" class="stepper-btn" aria-label="<%= t('shopping_lists.show.decrease_servings') %>">−</a>
@@ -18,6 +40,18 @@
         <% end %>
       </div>
     </div>
+
+    <% if @sync_enabled %>
+      <div class="shopping-sync-banner" id="shopping-sync-banner" role="alert" hidden>
+        <span class="shopping-sync-banner-text" id="shopping-sync-banner-text"></span>
+        <button type="button" class="shopping-sync-banner-action" id="btn-sync-retry" hidden>
+          <%= t('shopping_lists.sync.retry_button') %>
+        </button>
+        <a href="<%= new_session_path %>" class="shopping-sync-banner-action" id="link-sync-login" hidden>
+          <%= t('shopping_lists.sync.login_button') %>
+        </a>
+      </div>
+    <% end %>
 
     <nav class="shopping-week-tabs" aria-label="<%= t('shopping_lists.show.week_switcher_aria') %>">
       <a href="<%= shopping_list_path(week: @current_week.key) %>"
@@ -156,8 +190,14 @@
     const weekKey = workspace.dataset.weekKey || "current";
     const servings = workspace.dataset.servings || "2";
     const servingsLabel = workspace.dataset.servingsLabel || "";
+    const syncEnabled = workspace.dataset.syncEnabled === "true";
+    const checkoffsUrl = workspace.dataset.checkoffsUrl || "";
+    const syncUrl = workspace.dataset.syncUrl || "";
     const checkedStorageKey = "dailymeals_checked_" + weekKey;
+    const queueStorageKey = "dailymeals_sync_queue_" + weekKey;
     const extrasStorageKey = "dailymeals_extras_" + weekKey;
+    const POLL_INTERVAL_MS = 8000;
+    const SYNC_DEBOUNCE_MS = 350;
 
     const I18N = {
       progressTemplate: "<%= j t('shopping_lists.show.progress_label', done: '__DONE__', total: '__TOTAL__') %>",
@@ -170,7 +210,17 @@
       whatsappExtrasHeader: "<%= j t('shopping_lists.show.whatsapp_extras_header') %>",
       extrasRemove: "<%= j t('shopping_lists.show.extras_remove') %>",
       restockEmpty: "<%= j t('pantry.restock.empty_selection') %>",
-      restockError: "<%= j t('pantry.restock.error') %>"
+      restockError: "<%= j t('pantry.restock.error') %>",
+      syncSynced: "<%= j t('shopping_lists.sync.synced') %>",
+      syncSyncing: "<%= j t('shopping_lists.sync.syncing') %>",
+      syncOffline: "<%= j t('shopping_lists.sync.offline') %>",
+      syncOfflineQueuedOne: "<%= j t('shopping_lists.sync.offline_queued.one') %>",
+      syncOfflineQueuedOther: "<%= j t('shopping_lists.sync.offline_queued.other', count: '__COUNT__') %>",
+      syncSessionExpired: "<%= j t('shopping_lists.sync.session_expired') %>",
+      syncOfflineBanner: "<%= j t('shopping_lists.sync.offline_banner') %>",
+      syncOfflineBannerQueuedOne: "<%= j t('shopping_lists.sync.offline_banner_queued.one') %>",
+      syncOfflineBannerQueuedOther: "<%= j t('shopping_lists.sync.offline_banner_queued.other', count: '__COUNT__') %>",
+      syncSessionExpiredBanner: "<%= j t('shopping_lists.sync.session_expired_banner') %>"
     };
 
     function loadJSON(key, fallback) {
@@ -190,9 +240,286 @@
       }
     }
 
+    function parseInitialCheckoffs() {
+      if (!syncEnabled || !workspace.dataset.initialCheckoffs) return null;
+      try {
+        return JSON.parse(workspace.dataset.initialCheckoffs);
+      } catch (e) {
+        return null;
+      }
+    }
+
     let checkedMap = loadJSON(checkedStorageKey, {});
+    let pendingQueue = syncEnabled ? loadJSON(queueStorageKey, {}) : {};
+    if (!pendingQueue || typeof pendingQueue !== "object" || Array.isArray(pendingQueue)) {
+      pendingQueue = {};
+    }
     let extrasList = loadJSON(extrasStorageKey, []);
     let toastTimer = null;
+    let syncDebounceTimer = null;
+    let pollTimer = null;
+    let isFlushing = false;
+    let sessionExpired = false;
+    let lastEtag = null;
+    let syncState = syncEnabled ? (navigator.onLine ? "synced" : "offline") : "local";
+
+    const syncPillEl = document.getElementById("shopping-sync-pill");
+    const syncPillTextEl = document.getElementById("shopping-sync-pill-text");
+    const syncBannerEl = document.getElementById("shopping-sync-banner");
+    const syncBannerTextEl = document.getElementById("shopping-sync-banner-text");
+    const syncRetryBtn = document.getElementById("btn-sync-retry");
+    const syncLoginLink = document.getElementById("link-sync-login");
+
+    function pendingQueueCount() {
+      return Object.keys(pendingQueue).length;
+    }
+
+    function applyServerCheckoffs(serverCheckoffs) {
+      if (!serverCheckoffs || typeof serverCheckoffs !== "object") return;
+      const nextChecked = {};
+      Object.keys(serverCheckoffs).forEach(function(key) {
+        const entry = serverCheckoffs[key];
+        if (entry && entry.checked) {
+          nextChecked[key] = true;
+        }
+      });
+      Object.keys(pendingQueue).forEach(function(key) {
+        const queued = pendingQueue[key];
+        if (queued && queued.checked) {
+          nextChecked[key] = true;
+        } else {
+          delete nextChecked[key];
+        }
+      });
+      checkedMap = nextChecked;
+      saveJSON(checkedStorageKey, checkedMap);
+    }
+
+    function updateSyncUi() {
+      if (!syncEnabled || !syncPillEl || !syncPillTextEl) return;
+
+      const queuedCount = pendingQueueCount();
+      syncPillEl.classList.remove("is-synced", "is-syncing", "is-offline", "is-expired", "is-local");
+
+      if (sessionExpired) {
+        syncPillEl.classList.add("is-expired");
+        syncPillTextEl.textContent = I18N.syncSessionExpired;
+        if (syncBannerEl && syncBannerTextEl) {
+          syncBannerEl.classList.add("is-expired");
+          syncBannerTextEl.textContent = I18N.syncSessionExpiredBanner;
+          if (syncRetryBtn) syncRetryBtn.hidden = true;
+          if (syncLoginLink) syncLoginLink.hidden = false;
+          syncBannerEl.hidden = false;
+        }
+        return;
+      }
+
+      if (syncState === "offline" || !navigator.onLine) {
+        syncPillEl.classList.add("is-offline");
+        if (queuedCount === 0) {
+          syncPillTextEl.textContent = I18N.syncOffline;
+        } else if (queuedCount === 1) {
+          syncPillTextEl.textContent = I18N.syncOfflineQueuedOne;
+        } else {
+          syncPillTextEl.textContent = I18N.syncOfflineQueuedOther.replace("__COUNT__", queuedCount);
+        }
+
+        if (syncBannerEl && syncBannerTextEl) {
+          syncBannerEl.classList.remove("is-expired");
+          if (queuedCount === 0) {
+            syncBannerTextEl.textContent = I18N.syncOfflineBanner;
+          } else if (queuedCount === 1) {
+            syncBannerTextEl.textContent = I18N.syncOfflineBannerQueuedOne;
+          } else {
+            syncBannerTextEl.textContent = I18N.syncOfflineBannerQueuedOther.replace("__COUNT__", queuedCount);
+          }
+          if (syncRetryBtn) syncRetryBtn.hidden = false;
+          if (syncLoginLink) syncLoginLink.hidden = true;
+          syncBannerEl.hidden = false;
+        }
+        return;
+      }
+
+      if (syncBannerEl) syncBannerEl.hidden = true;
+
+      if (syncState === "syncing" || queuedCount > 0) {
+        syncPillEl.classList.add("is-syncing");
+        syncPillTextEl.textContent = I18N.syncSyncing;
+      } else {
+        syncPillEl.classList.add("is-synced");
+        syncPillTextEl.textContent = I18N.syncSynced;
+      }
+    }
+
+    function enqueueChange(itemKey, ingredientId, isChecked) {
+      if (!syncEnabled || !ingredientId) return;
+      pendingQueue[itemKey] = {
+        ingredient_id: Number(ingredientId),
+        checked: Boolean(isChecked),
+        client_updated_at: new Date().toISOString()
+      };
+      saveJSON(queueStorageKey, pendingQueue);
+      syncState = navigator.onLine ? "syncing" : "offline";
+      updateSyncUi();
+      scheduleFlush();
+    }
+
+    function scheduleFlush() {
+      if (!syncEnabled || sessionExpired) return;
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = setTimeout(function() {
+        flushSyncQueue();
+      }, SYNC_DEBOUNCE_MS);
+    }
+
+    function flushSyncQueue() {
+      if (!syncEnabled || sessionExpired || isFlushing) return;
+      const keys = Object.keys(pendingQueue);
+      if (keys.length === 0) {
+        syncState = navigator.onLine ? "synced" : "offline";
+        updateSyncUi();
+        return;
+      }
+      if (!navigator.onLine) {
+        syncState = "offline";
+        updateSyncUi();
+        return;
+      }
+
+      isFlushing = true;
+      syncState = "syncing";
+      updateSyncUi();
+
+      const snapshot = {};
+      const changes = [];
+      keys.forEach(function(k) {
+        const entry = pendingQueue[k];
+        if (!entry) return;
+        snapshot[k] = entry.client_updated_at;
+        changes.push(entry);
+      });
+
+      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+
+      fetch(syncUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify({ week_key: weekKey, changes: changes })
+      })
+        .then(function(res) {
+          if (res.status === 401) {
+            sessionExpired = true;
+            stopPolling();
+            return { status: 401, data: null, etag: null };
+          }
+          const etag = res.headers.get("ETag");
+          return res.json().then(function(data) {
+            return { status: res.status, ok: res.ok, data: data, etag: etag };
+          }).catch(function() {
+            return { status: res.status, ok: false, data: null, etag: null };
+          });
+        })
+        .then(function(result) {
+          isFlushing = false;
+          if (result.status === 401) {
+            updateSyncUi();
+            return;
+          }
+          if (result.ok && result.data) {
+            if (result.etag) lastEtag = result.etag;
+            Object.keys(snapshot).forEach(function(k) {
+              if (pendingQueue[k] && pendingQueue[k].client_updated_at === snapshot[k]) {
+                delete pendingQueue[k];
+              }
+            });
+            saveJSON(queueStorageKey, pendingQueue);
+            applyServerCheckoffs(result.data.checkoffs);
+            renderAll();
+            if (pendingQueueCount() > 0) {
+              scheduleFlush();
+            } else {
+              syncState = "synced";
+              updateSyncUi();
+            }
+          } else {
+            syncState = "offline";
+            updateSyncUi();
+          }
+        })
+        .catch(function() {
+          isFlushing = false;
+          syncState = "offline";
+          updateSyncUi();
+        });
+    }
+
+    function pollServerCheckoffs() {
+      if (!syncEnabled || sessionExpired || document.hidden || !navigator.onLine || isFlushing) return;
+      if (pendingQueueCount() > 0) {
+        flushSyncQueue();
+        return;
+      }
+
+      const headers = { "Accept": "application/json" };
+      if (lastEtag) headers["If-None-Match"] = lastEtag;
+
+      const separator = checkoffsUrl.indexOf("?") === -1 ? "?" : "&";
+      fetch(checkoffsUrl + separator + "week=" + encodeURIComponent(weekKey), {
+        method: "GET",
+        headers: headers
+      })
+        .then(function(res) {
+          if (res.status === 401) {
+            sessionExpired = true;
+            stopPolling();
+            updateSyncUi();
+            return null;
+          }
+          if (res.status === 304) {
+            syncState = "synced";
+            updateSyncUi();
+            return null;
+          }
+          if (!res.ok) return null;
+          const etag = res.headers.get("ETag");
+          if (etag) lastEtag = etag;
+          return res.json();
+        })
+        .then(function(data) {
+          if (!data || !data.checkoffs) return;
+          applyServerCheckoffs(data.checkoffs);
+          syncState = "synced";
+          renderAll();
+          updateSyncUi();
+        })
+        .catch(function() {
+          syncState = "offline";
+          updateSyncUi();
+        });
+    }
+
+    function startPolling() {
+      if (!syncEnabled || pollTimer) return;
+      pollTimer = setInterval(pollServerCheckoffs, POLL_INTERVAL_MS);
+    }
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    if (syncEnabled) {
+      const initialServerCheckoffs = parseInitialCheckoffs();
+      if (initialServerCheckoffs) {
+        applyServerCheckoffs(initialServerCheckoffs);
+      }
+    }
 
     const itemRows = Array.from(document.querySelectorAll(".shopping-check-row[data-item-key]"));
     const tabButtons = Array.from(document.querySelectorAll(".shopping-seg-tab"));
@@ -361,9 +688,15 @@
     itemRows.forEach(function(row) {
       function toggleRow() {
         const key = row.dataset.itemKey;
-        checkedMap[key] = !checkedMap[key];
+        const nextChecked = !checkedMap[key];
+        if (nextChecked) {
+          checkedMap[key] = true;
+        } else {
+          delete checkedMap[key];
+        }
         saveJSON(checkedStorageKey, checkedMap);
         renderAll();
+        enqueueChange(key, row.dataset.ingredientId, nextChecked);
       }
       row.addEventListener("click", toggleRow);
       row.addEventListener("keydown", function(ev) {
@@ -466,12 +799,34 @@
     const clearBtn = document.getElementById("btn-clear-checked");
     if (clearBtn) {
       clearBtn.addEventListener("click", function() {
+        if (syncEnabled) {
+          const nowIso = new Date().toISOString();
+          itemRows.forEach(function(row) {
+            const key = row.dataset.itemKey;
+            const ingId = row.dataset.ingredientId;
+            if (key && ingId && checkedMap[key]) {
+              pendingQueue[key] = {
+                ingredient_id: Number(ingId),
+                checked: false,
+                client_updated_at: nowIso
+              };
+            }
+          });
+          saveJSON(queueStorageKey, pendingQueue);
+        }
+
         checkedMap = {};
         extrasList.forEach(function(e) { e.checked = false; });
         saveJSON(checkedStorageKey, checkedMap);
         saveJSON(extrasStorageKey, extrasList);
         if (waPreviewEl) waPreviewEl.hidden = true;
         renderAll();
+
+        if (syncEnabled && pendingQueueCount() > 0) {
+          syncState = navigator.onLine ? "syncing" : "offline";
+          updateSyncUi();
+          scheduleFlush();
+        }
       });
     }
 
@@ -534,6 +889,48 @@
         extraInput.value = "";
         renderAll();
       });
+    }
+
+    if (syncEnabled) {
+      if (syncRetryBtn) {
+        syncRetryBtn.addEventListener("click", function() {
+          if (pendingQueueCount() > 0) {
+            flushSyncQueue();
+          } else {
+            pollServerCheckoffs();
+          }
+        });
+      }
+
+      window.addEventListener("online", function() {
+        if (sessionExpired) return;
+        if (pendingQueueCount() > 0) {
+          flushSyncQueue();
+        } else {
+          pollServerCheckoffs();
+        }
+      });
+
+      window.addEventListener("offline", function() {
+        syncState = "offline";
+        updateSyncUi();
+      });
+
+      document.addEventListener("visibilitychange", function() {
+        if (!document.hidden && !sessionExpired && navigator.onLine) {
+          if (pendingQueueCount() > 0) {
+            flushSyncQueue();
+          } else {
+            pollServerCheckoffs();
+          }
+        }
+      });
+
+      updateSyncUi();
+      if (pendingQueueCount() > 0 && navigator.onLine) {
+        flushSyncQueue();
+      }
+      startPolling();
     }
 
     renderAll();

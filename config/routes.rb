@@ -29,7 +29,13 @@ Rails.application.routes.draw do
     end
   end
 
-  resource :shopping_list, only: [ :show ]
+  resource :shopping_list, only: [ :show ] do
+    resources :checkoffs, only: [ :index ], controller: "shopping_list_checkoffs" do
+      collection do
+        post :sync
+      end
+    end
+  end
 
   get "ai_chat", to: "ai_chat_sessions#show", as: :ai_chat
 

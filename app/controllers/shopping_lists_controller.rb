@@ -30,6 +30,8 @@ class ShoppingListsController < ApplicationController
     @total_count = @grouped_list[:total_count]
     @is_future_week = @week.start_date > @current_week.start_date
     @week_key = @week.key
+    @sync_enabled = authenticated?
+    @initial_checkoffs = @sync_enabled ? ShoppingListCheckoff.serialized_for_week(@week_key) : {}
   end
 
   private
