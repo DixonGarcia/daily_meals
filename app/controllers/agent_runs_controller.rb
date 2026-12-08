@@ -59,6 +59,8 @@ class AgentRunsController < ApplicationController
       "include_dinner" => true
     }
 
+    AgentRun.recover_stale_running!
+
     agent_run = Agents::Runner.new.run!(
       target_week: target_week,
       goal_prompt: run_params[:goal_prompt].to_s,
@@ -71,6 +73,8 @@ class AgentRunsController < ApplicationController
     else
       redirect_to agent_run_path(agent_run), alert: t("agent_runs.controller.run_failed")
     end
+  rescue ActiveRecord::RecordNotUnique
+    redirect_to agent_runs_path(week: target_week.key), alert: t("agent_runs.skip_reasons.already_running")
   end
 
   # POST /agent_runs/:id/approve

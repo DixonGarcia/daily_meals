@@ -12,6 +12,10 @@ RSpec.describe HouseholdSetting, type: :model do
       expect(described_class.new(servings_multiplier: 11)).not_to be_valid
       expect(described_class.new(servings_multiplier: nil)).not_to be_valid
     end
+
+    it "is invalid when auto_plan_enabled is nil" do
+      expect(described_class.new(servings_multiplier: 2, auto_plan_enabled: nil)).not_to be_valid
+    end
   end
 
   describe ".current" do
