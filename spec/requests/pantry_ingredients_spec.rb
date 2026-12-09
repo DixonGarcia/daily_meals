@@ -199,6 +199,7 @@ RSpec.describe "Pantry::Ingredients", type: :request do
 
     it "updates or clears stock_quantity inline without overwriting stock_status and refreshes stale timestamp" do
       travel_to Time.zone.local(2026, 12, 7, 16, 0, 0) do
+        plantain.update!(stock_updated_at: 8.days.ago)
         expect(plantain.stale_perishable?).to be(true)
 
         patch pantry_ingredient_path(plantain),
