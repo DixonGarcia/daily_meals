@@ -55,6 +55,7 @@ Rails.application.routes.draw do
       delete :remove_shortlist_item
       post :apply_pantry
       delete :discard_pantry
+      post :undo_pantry
     end
     resources :ai_chat_messages, only: [ :create ]
   end
@@ -74,6 +75,7 @@ Rails.application.routes.draw do
   resources :api_keys, only: [ :index, :create, :destroy, :update ]
   get "settings", to: "settings#show"
   patch "settings/household", to: "settings#update_household", as: :update_household_settings
+  patch "settings/pantry", to: "settings#update_pantry", as: :update_pantry_settings
   patch "settings/agent", to: "settings#update_agent", as: :update_agent_settings
   post "settings/agent/enqueue", to: "settings#enqueue_agent", as: :enqueue_agent_settings
 

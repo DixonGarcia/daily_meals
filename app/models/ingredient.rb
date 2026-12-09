@@ -143,4 +143,32 @@ class Ingredient < ApplicationRecord
       stock_updated_at: Time.current
     )
   end
+
+  # Restores an exact previous stock snapshot (status, quantity, and timestamp) during 1-tap undo.
+  #
+  # @param status [String] Previous stock status ("in_stock", "low", or "out_of_stock").
+  # @param quantity [String, nil] Previous stock quantity (cleared for out_of_stock or pantry staples).
+  # @param updated_at [ActiveSupport::TimeWithZone, Time, String, nil] Previous stock_updated_at timestamp.
+  # @return [Boolean]
+  # @raise [ActiveRecord::RecordInvalid] if status or quantity fails validation.
+  def restore_stock!(status:, quantity:, updated_at:)
+    normalized_status = status.to_s.strip
+    resolved_quantity = if normalized_status == "out_of_stock" || pantry_staple?
+                          nil
+    else
+                          quantity.to_s.strip.presence
+    end
+    resolved_updated_at = case updated_at
+    when String
+                            updated_at.strip.present? ? Time.zone.parse(updated_at) : nil
+    else
+                            updated_at
+    end
+
+    update!(
+      stock_status: normalized_status,
+      stock_quantity: resolved_quantity,
+      stock_updated_at: resolved_updated_at
+    )
+  end
 end

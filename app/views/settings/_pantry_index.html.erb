@@ -28,6 +28,29 @@
 
   <div id="settings-pantry-error" class="flash flash-alert settings-pantry-error" role="alert" hidden></div>
 
+  <% pantry_auto_apply = @household_setting&.pantry_auto_apply_enabled? %>
+  <div class="settings-pantry-auto-apply-bar">
+    <div class="settings-pantry-auto-apply-copy">
+      <div class="settings-pantry-auto-apply-title-row">
+        <strong class="settings-pantry-auto-apply-title"><%= t("settings.pantry.auto_apply.title") %></strong>
+        <span class="pantry-auto-apply-status-badge <%= pantry_auto_apply ? 'is-active' : 'is-paused' %>">
+          <%= pantry_auto_apply ? t("settings.pantry.auto_apply.active_badge") : t("settings.pantry.auto_apply.paused_badge") %>
+        </span>
+      </div>
+      <p class="settings-pantry-auto-apply-hint"><%= t("settings.pantry.auto_apply.hint") %></p>
+    </div>
+    <%= form_with model: (@household_setting || HouseholdSetting.current_or_default),
+                  url: update_pantry_settings_path,
+                  method: :patch,
+                  local: true,
+                  class: "settings-pantry-auto-apply-form" do |f| %>
+      <%= f.hidden_field :pantry_auto_apply_enabled, value: pantry_auto_apply ? "0" : "1" %>
+      <button type="submit" class="btn-utility-pill <%= 'btn-utility-lime' unless pantry_auto_apply %>">
+        <%= pantry_auto_apply ? t("settings.pantry.auto_apply.pause_button") : t("settings.pantry.auto_apply.enable_button") %>
+      </button>
+    <% end %>
+  </div>
+
   <div class="pantry-metrics-strip" role="group" aria-label="<%= t("settings.pantry.metrics_aria") %>">
     <button type="button"
             class="pantry-metric-card is-in-stock"

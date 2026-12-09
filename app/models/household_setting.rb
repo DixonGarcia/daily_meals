@@ -6,6 +6,7 @@
 # @attr [String] diet_guidelines Free-text Spanish rules describing the household diet,
 #   meal-prep preferences, local ingredients, and baby-friendly cooking notes.
 # @attr [Boolean] auto_plan_enabled Whether the Friday scheduled weekly planner job is active.
+# @attr [Boolean] pantry_auto_apply_enabled Whether high-confidence pantry chat updates for existing catalog ingredients auto-apply immediately.
 class HouseholdSetting < ApplicationRecord
   # Default number of servings for a couple household.
   DEFAULT_SERVINGS = 2
@@ -22,6 +23,7 @@ class HouseholdSetting < ApplicationRecord
               less_than_or_equal_to: MAX_SERVINGS
             }
   validates :auto_plan_enabled, inclusion: { in: [ true, false ] }
+  validates :pantry_auto_apply_enabled, inclusion: { in: [ true, false ] }
 
   # Returns the singleton HouseholdSetting record, creating it with sensible defaults if absent.
   #

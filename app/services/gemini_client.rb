@@ -157,9 +157,14 @@ class GeminiClient
       supermarket_section: { type: "STRING" },
       pantry_staple: { type: "BOOLEAN" },
       stock_status: { type: "STRING" },
-      stock_quantity: { type: "STRING", nullable: true }
+      stock_quantity: { type: "STRING", nullable: true },
+      confidence: {
+        type: "STRING",
+        enum: %w[high low],
+        description: "Match confidence: 'high' only when clearly matching an exact existing catalog ingredient_id; 'low' when uncertain, ambiguous, creating a new ingredient, or ad_hoc."
+      }
     },
-    required: %w[item_type name supermarket_section pantry_staple stock_status]
+    required: %w[item_type name supermarket_section pantry_staple stock_status confidence]
   }.freeze
 
   PANTRY_UPDATE_SCHEMA = {

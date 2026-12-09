@@ -16,6 +16,21 @@ RSpec.describe HouseholdSetting, type: :model do
     it "is invalid when auto_plan_enabled is nil" do
       expect(described_class.new(servings_multiplier: 2, auto_plan_enabled: nil)).not_to be_valid
     end
+
+    it "defaults pantry_auto_apply_enabled to true and rejects nil" do
+      setting = described_class.new(servings_multiplier: 2)
+      expect(setting.pantry_auto_apply_enabled?).to be(true)
+      expect(described_class.new(servings_multiplier: 2, pantry_auto_apply_enabled: nil)).not_to be_valid
+    end
+  end
+
+  describe ".current_or_default" do
+    it "returns an unsaved default with pantry_auto_apply_enabled true without writing to the DB" do
+      expect {
+        setting = described_class.current_or_default
+        expect(setting.pantry_auto_apply_enabled?).to be(true)
+      }.not_to change(described_class, :count)
+    end
   end
 
   describe ".current" do

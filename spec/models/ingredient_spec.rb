@@ -155,5 +155,37 @@ RSpec.describe Ingredient, type: :model do
         expect(rice.stock_quantity).to be_nil
       end
     end
+
+    it 'restores exact stock_status, stock_quantity, and stock_updated_at via restore_stock!' do
+      original_time = Time.zone.local(2026, 12, 1, 9, 15, 30)
+      chicken = Ingredient.create!(
+        name: 'Pechuga de pollo',
+        supermarket_section: 'Carnicería',
+        pantry_staple: false,
+        stock_status: 'low',
+        stock_quantity: '500g',
+        stock_updated_at: original_time
+      )
+
+      chicken.update_stock!(status: 'in_stock', quantity: '1.5 kg')
+      expect(chicken.reload.stock_status).to eq('in_stock')
+
+      chicken.restore_stock!(
+        status: 'low',
+        quantity: '500g',
+        updated_at: original_time.iso8601(6)
+      )
+
+      chicken.reload
+      expect(chicken.stock_status).to eq('low')
+      expect(chicken.stock_quantity).to eq('500g')
+      expect(chicken.stock_updated_at).to be_within(0.001.seconds).of(original_time)
+
+      chicken.restore_stock!(status: 'out_of_stock', quantity: 'ignored', updated_at: nil)
+      chicken.reload
+      expect(chicken.stock_status).to eq('out_of_stock')
+      expect(chicken.stock_quantity).to be_nil
+      expect(chicken.stock_updated_at).to be_nil
+    end
   end
 end
