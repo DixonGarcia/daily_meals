@@ -25,6 +25,15 @@ class MealPlan < ApplicationRecord
 
   validates :date, presence: true, uniqueness: true
 
+  # Checks whether the given PlanningWeek already has at least one assigned lunch or dinner dish.
+  # Explicitly ignores cleared MealPlan rows where both lunch_dish_id and dinner_dish_id are NULL.
+  #
+  # @param week [PlanningWeek] Target ISO week to inspect.
+  # @return [Boolean]
+  def self.planned_in_week?(week)
+    in_week(week).where("lunch_dish_id IS NOT NULL OR dinner_dish_id IS NOT NULL").exists?
+  end
+
   # Returns a hash keyed by Date for all 7 days of the given PlanningWeek,
   # instantiating in-memory MealPlan records for dates with no saved row yet.
   #

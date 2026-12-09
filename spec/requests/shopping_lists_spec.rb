@@ -224,7 +224,7 @@ RSpec.describe "ShoppingLists", type: :request do
     end
   end
 
-  describe "FEAT-22 server-backed check-offs hydration, Variant 1 sync bar, and guest isolation" do
+  describe "FEAT-23 server-backed check-offs hydration, Variant 1 sync bar, and guest isolation" do
     before do
       MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish) # 2026-W50
       ShoppingListCheckoff.create!(

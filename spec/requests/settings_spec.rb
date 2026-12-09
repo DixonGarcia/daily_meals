@@ -157,11 +157,31 @@ RSpec.describe "Settings & Integrations", type: :request do
       expect(response.body).to include(I18n.t("dishes.index.ingredients_button"))
     end
 
-    it "renders the Integrations tab with API Key manager when tab=integrations" do
+    it "renders the Integrations tab with API Key manager and Variant 1 Pantry Webhook quick-setup card" do
       get settings_path(tab: "integrations")
       expect(response).to have_http_status(:success)
       expect(response.body).to include(I18n.t("settings.show.integrations_intro"))
       expect(response.body).to include(I18n.t("api_keys.index.keys_title"))
+
+      doc = Nokogiri::HTML(response.body)
+      card = doc.at_css("#pantry-webhook-setup-card")
+      expect(card).to be_present
+      expect(card.text).to include(I18n.t("settings.integrations.webhook_title"))
+      expect(card.at_css("#pantry-webhook-url").text.strip).to end_with("/api/v1/pantry")
+      expect(card.css("[data-webhook-tab]").map { |el| el["data-webhook-tab"] }).to eq(%w[tasker home_assistant curl])
+      expect(card.css("[data-webhook-mode]").map { |el| el["data-webhook-mode"] }).to eq(%w[apply queue])
+      expect(card.at_css(".webhook-key-warning")).to be_present
+
+      ApiKey.create!(name: "MacroDroid")
+      get settings_path(tab: "integrations")
+      doc_with_key = Nokogiri::HTML(response.body)
+      expect(doc_with_key.at_css("#pantry-webhook-setup-card .webhook-key-warning")).to be_nil
+      expect(doc_with_key.at_css("#pantry-webhook-setup-card .webhook-key-ready")).to be_present
+    end
+
+    it "redirects unauthenticated guests from /settings?tab=integrations to login", :unauthenticated do
+      get settings_path(tab: "integrations")
+      expect(response).to redirect_to(new_session_path)
     end
   end
 

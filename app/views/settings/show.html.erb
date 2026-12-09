@@ -22,6 +22,12 @@
        class="settings-tab-link <%= 'active' if @active_tab == 'dishes' %>">
       <%= t('settings.show.tabs.dishes') %>
     </a>
+    <a href="<%= settings_path(tab: 'agent') %>"
+       role="tab"
+       aria-selected="<%= @active_tab == 'agent' %>"
+       class="settings-tab-link <%= 'active' if @active_tab == 'agent' %>">
+      <%= t('settings.show.tabs.agent') %>
+    </a>
     <a href="<%= settings_path(tab: 'integrations') %>"
        role="tab"
        aria-selected="<%= @active_tab == 'integrations' %>"
@@ -76,6 +82,8 @@
     <section class="card settings-panel settings-panel-dishes">
       <%= render "dishes/catalog", dishes: @dishes, embedded: true %>
     </section>
+  <% elsif @active_tab == "agent" %>
+    <%= render "settings/agent_tab" %>
   <% else %>
     <section class="card settings-panel">
       <p class="settings-subtitle settings-panel-intro">
@@ -83,5 +91,6 @@
       </p>
       <%= render "api_keys/manager", api_keys: @api_keys, api_key: @api_key, return_to: @return_to %>
     </section>
+    <%= render "settings/pantry_webhook_card", api_keys: @api_keys %>
   <% end %>
 </div>

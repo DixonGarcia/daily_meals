@@ -92,6 +92,50 @@ RSpec.describe "AgentRuns", type: :request do
       expect(response).to redirect_to(agent_run_path(new_run))
     end
 
+    it "redirects cleanly with already_running alert when another run is actively running for the same week" do
+      AgentRun.create!(
+        trigger: "scheduled",
+        status: "running",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date
+      )
+
+      post agent_runs_path, params: {
+        agent_run: {
+          target_week_key: target_week.key,
+          days_scope: "full_week"
+        }
+      }
+
+      expect(response).to redirect_to(agent_runs_path(week: target_week.key))
+      expect(flash[:alert]).to eq(I18n.t("agent_runs.skip_reasons.already_running"))
+    end
+
+    it "recovers a stale running run older than 15 minutes before launching a manual run" do
+      stale = AgentRun.create!(
+        trigger: "manual",
+        status: "running",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date,
+        created_at: 20.minutes.ago,
+        updated_at: 20.minutes.ago
+      )
+      new_run = AgentRun.create!(
+        trigger: "manual",
+        status: "awaiting_approval",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date
+      )
+      runner_double = instance_double(Agents::Runner)
+      allow(Agents::Runner).to receive(:new).and_return(runner_double)
+      allow(runner_double).to receive(:run!).and_return(new_run)
+
+      post agent_runs_path, params: { agent_run: { target_week_key: target_week.key } }
+
+      expect(stale.reload.status).to eq("failed")
+      expect(response).to redirect_to(agent_run_path(new_run))
+    end
+
     it "approves and applies a draft with optional edits on POST /agent_runs/:id/approve" do
       post approve_agent_run_path(pending_run), params: {
         plan_overrides: {
@@ -145,6 +189,33 @@ RSpec.describe "AgentRuns", type: :request do
       get agent_run_path(running_run)
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(I18n.t("agent_runs.show.running_title"))
+    end
+
+    it "renders skipped run detail with an explicit action wrapper and non-overlapping Biteclub CSS" do
+      skipped_run = AgentRun.create!(
+        trigger: "scheduled",
+        status: "skipped",
+        skip_reason: "week_already_planned",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date
+      )
+
+      get agent_run_path(skipped_run)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(I18n.t("agent_runs.show.skipped_title"))
+      expect(response.body).to include(I18n.t("agent_runs.skip_reasons.week_already_planned"))
+      expect(response.body).to include("agent-skipped-actions")
+      expect(response.body).to include(I18n.t("agent_runs.show.back_to_agent_settings"))
+
+      css = Rails.root.join("app/assets/stylesheets/application.css").read
+      btn_secondary_block = css[/^\.btn-secondary\s*\{[^}]*\}/]
+      btn_action_block = css[/^\.btn-action\s*\{[^}]*\}/]
+      expect(btn_secondary_block).to include("display: inline-flex;")
+      expect(btn_secondary_block).to include("font-size: 0.9rem;")
+      expect(btn_secondary_block).to include("line-height: 1.2;")
+      expect(btn_action_block).to include("font-size: 0.9rem;")
+      expect(btn_action_block).to include("line-height: 1.2;")
+      expect(css).to match(/^\.agent-skipped-actions\s*\{[^}]*margin-top:\s*0\.85rem;/m)
     end
   end
 
