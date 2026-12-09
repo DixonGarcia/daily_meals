@@ -490,6 +490,17 @@ class AiCopilotService
         stale: ing.stale_perishable?
       }
     end
+    ad_hoc_pantry_items = PantryItem.in_pantry.ordered_for_pantry.map do |item|
+      {
+        id: item.id,
+        name: item.name,
+        stock_status: item.stock_status,
+        stock_quantity: item.stock_quantity,
+        notes: item.notes,
+        updated_days_ago: item.stock_age_days,
+        stale: item.stale_perishable?
+      }
+    end
     prioritize_pantry = cast_bool(params["prioritize_pantry"]) || false
     prioritize_pantry_rule = prioritize_pantry ?
       "YES — strongly prioritize dishes that use `in_stock` perishables first, then `in_stock` pantry staples." :
@@ -501,6 +512,7 @@ class AiCopilotService
       current_schedule: current_schedule,
       recent_weeks: recent_weeks,
       pantry_inventory: pantry_inventory,
+      ad_hoc_pantry_items: ad_hoc_pantry_items,
       prioritize_pantry_rule: prioritize_pantry_rule,
       current_date_caracas: Date.current.iso8601,
       days_rule: days_rule,
@@ -544,9 +556,13 @@ class AiCopilotService
       - Variety rule: #{ctx[:repetition_rule]}
       - Prioritize pantry: #{ctx[:prioritize_pantry_rule]}
       - Pantry temporal guidance: Compare CURRENT_DATE_CARACAS against Target week. Perishables (`pantry_staple: false`) updated recently are great for the current week or early next week, but do not assume fresh produce will last into distant weeks or when `stale: true` (mention or ask before relying on stale items).
+      - Leftovers & ad-hoc fridge items priority: Items in AD_HOC_PANTRY_AND_LEFTOVERS spoil fastest — prioritize suggesting or pairing fresh leftovers (`stale: false`) early in the week (Monday–Tuesday), and warn/ask before relying on any item with `stale: true` (> 7 days). Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
 
       PANTRY_INVENTORY (JSON):
       #{ctx[:pantry_inventory].to_json}
+
+      AD_HOC_PANTRY_AND_LEFTOVERS (JSON):
+      #{ctx[:ad_hoc_pantry_items].to_json}
 
       CURRENT_SHORTLIST ("Platos en la mira", JSON):
       #{Array(shortlist).to_json}
@@ -602,9 +618,13 @@ class AiCopilotService
       - Variety rule: #{ctx[:repetition_rule]}
       - Prioritize pantry: #{ctx[:prioritize_pantry_rule]}
       - Pantry temporal guidance: Compare CURRENT_DATE_CARACAS against Target week. Perishables (`pantry_staple: false`) updated recently are ideal for the current week or early next week, but do not assume fresh items will stay fresh into distant weeks or when `stale: true`.
+      - Leftovers & ad-hoc fridge items priority: Items in AD_HOC_PANTRY_AND_LEFTOVERS spoil fastest — prioritize pairing or consuming fresh leftovers (`stale: false`) early in the week (Monday–Tuesday) and mention them in your Spanish `reply`. Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
 
       PANTRY_INVENTORY (JSON):
       #{ctx[:pantry_inventory].to_json}
+
+      AD_HOC_PANTRY_AND_LEFTOVERS (JSON):
+      #{ctx[:ad_hoc_pantry_items].to_json}
 
       SHORTLIST ("Platos en la mira", JSON):
       #{Array(shortlist).to_json}

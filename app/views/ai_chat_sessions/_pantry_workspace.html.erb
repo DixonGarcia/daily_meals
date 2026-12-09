@@ -107,12 +107,15 @@
                   <span class="pantry-change-info">
                     <span class="pantry-change-name">
                       <%= chg["name"] %>
+                      <% if chg["item_type"] == "ad_hoc" %>
+                        <span class="pantry-ad-hoc-badge"><%= t('ai_chat_sessions.pantry.ad_hoc_badge') %></span>
+                      <% end %>
                       <% if chg["is_new"] %>
                         <span class="pantry-new-badge"><%= t('ai_chat_sessions.pantry.new_ingredient_badge') %></span>
                       <% end %>
                     </span>
                     <span class="pantry-change-meta">
-                      <%= chg["supermarket_section"] %>
+                      <%= chg["item_type"] == "ad_hoc" ? t('settings.pantry.ad_hoc.title') : chg["supermarket_section"] %>
                       <% if chg["stock_quantity"].present? %>
                         · <%= chg["stock_quantity"] %>
                       <% end %>
@@ -193,13 +196,68 @@
         </div>
       <% end %>
 
-      <% if @pantry_sections.empty? %>
+      <% if @pantry_sections.empty? && @ad_hoc_pantry_items.empty? %>
         <div class="pantry-empty-state">
           <h4 class="pantry-empty-title"><%= t('ai_chat_sessions.pantry.inventory_empty_title') %></h4>
           <p class="pantry-empty-subtitle"><%= t('ai_chat_sessions.pantry.inventory_empty_subtitle') %></p>
         </div>
       <% else %>
         <div class="pantry-sections-list">
+          <% if @ad_hoc_pantry_items.any? %>
+            <div class="pantry-section-group pantry-ad-hoc-card">
+              <div class="pantry-section-header pantry-ad-hoc-header">
+                <span><%= t('settings.pantry.ad_hoc.title') %></span>
+                <span class="pantry-section-count"><%= @ad_hoc_pantry_items.size %></span>
+              </div>
+              <div class="pantry-items-list">
+                <% @ad_hoc_pantry_items.each do |item| %>
+                  <div class="pantry-inventory-row"
+                       data-pantry-item-id="<%= item.id %>"
+                       data-payload-key="pantry_item"
+                       data-update-url="<%= pantry_item_path(item) %>">
+                    <div class="pantry-inv-main">
+                      <span class="pantry-inv-name"><%= item.name %></span>
+                      <div class="pantry-inv-badges">
+                        <span class="pantry-ad-hoc-badge"><%= t('settings.pantry.ad_hoc.origin_badge') %></span>
+                        <% if item.stock_quantity.present? %>
+                          <span class="pantry-qty-badge"><%= item.stock_quantity %></span>
+                        <% end %>
+                        <% if item.notes.present? %>
+                          <span class="pantry-ad-hoc-note"><%= item.notes %></span>
+                        <% end %>
+                        <% if item.stale_perishable? %>
+                          <span class="pantry-stale-badge">
+                            <%= t('ai_chat_sessions.pantry.stale_badge', days: item.stock_age_days) %>
+                          </span>
+                        <% end %>
+                      </div>
+                    </div>
+                    <div class="pantry-status-toggles" role="group" aria-label="<%= item.name %>">
+                      <button type="button"
+                              class="pantry-toggle-btn is-in-stock <%= 'is-selected' if item.in_stock? %>"
+                              aria-pressed="<%= item.in_stock? %>"
+                              data-stock-status="in_stock">
+                        <%= t('ai_chat_sessions.pantry.status_in_stock') %>
+                      </button>
+                      <button type="button"
+                              class="pantry-toggle-btn is-low <%= 'is-selected' if item.low_stock? %>"
+                              aria-pressed="<%= item.low_stock? %>"
+                              data-stock-status="low">
+                        <%= t('ai_chat_sessions.pantry.status_low_short') %>
+                      </button>
+                      <button type="button"
+                              class="pantry-toggle-btn is-out <%= 'is-selected' if item.out_of_stock? %>"
+                              aria-pressed="<%= item.out_of_stock? %>"
+                              data-stock-status="out_of_stock">
+                        <%= t('ai_chat_sessions.pantry.status_out_of_stock') %>
+                      </button>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+
           <% @pantry_sections.each do |section, items| %>
             <div class="pantry-section-group">
               <div class="pantry-section-header">

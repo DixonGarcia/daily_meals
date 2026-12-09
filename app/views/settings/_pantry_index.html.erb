@@ -11,6 +11,12 @@
               data-open-pantry-modal>
         <%= t("settings.pantry.quick_add.open_button") %>
       </button>
+      <button type="button"
+              id="pantry-quick-add-ad-hoc-btn"
+              class="btn-utility-pill"
+              data-open-pantry-modal="ad_hoc">
+        <%= t("settings.pantry.ad_hoc.quick_add_button") %>
+      </button>
       <a href="<%= ai_chat_path(mode: "pantry") %>" class="btn-utility-pill">
         <%= t("settings.pantry.open_ai_chat") %>
       </a>
@@ -27,7 +33,7 @@
             class="pantry-metric-card is-in-stock"
             data-pantry-filter="in_stock"
             aria-pressed="false"
-            <%= "disabled" if @pantry_sections.empty? %>>
+            <%= "disabled" unless @pantry_has_any_items %>>
       <span class="pantry-metric-count" data-metric-count="in_stock"><%= @pantry_in_stock_count %></span>
       <span class="pantry-metric-label"><%= t("settings.pantry.metric_in_stock") %></span>
     </button>
@@ -35,7 +41,7 @@
             class="pantry-metric-card is-low"
             data-pantry-filter="low"
             aria-pressed="false"
-            <%= "disabled" if @pantry_sections.empty? %>>
+            <%= "disabled" unless @pantry_has_any_items %>>
       <span class="pantry-metric-count" data-metric-count="low"><%= @pantry_low_stock_count %></span>
       <span class="pantry-metric-label"><%= t("settings.pantry.metric_low_stock") %></span>
     </button>
@@ -43,13 +49,13 @@
             class="pantry-metric-card is-stale"
             data-pantry-filter="stale"
             aria-pressed="false"
-            <%= "disabled" if @pantry_sections.empty? %>>
+            <%= "disabled" unless @pantry_has_any_items %>>
       <span class="pantry-metric-count" data-metric-count="stale"><%= @pantry_stale_count %></span>
       <span class="pantry-metric-label"><%= t("settings.pantry.metric_stale") %></span>
     </button>
   </div>
 
-  <% if @pantry_sections.any? %>
+  <% if @pantry_has_any_items %>
     <div class="pantry-search-row">
       <input type="search"
              id="settings-pantry-search"
@@ -77,7 +83,7 @@
     </div>
   <% end %>
 
-  <% if @pantry_sections.empty? %>
+  <% unless @pantry_has_any_items %>
     <div class="pantry-empty-state settings-pantry-empty">
       <h4 class="pantry-empty-title"><%= t("settings.pantry.empty_title") %></h4>
       <p class="pantry-empty-subtitle"><%= t("settings.pantry.empty_subtitle") %></p>
@@ -86,6 +92,11 @@
                 class="btn-utility-pill btn-utility-lime"
                 data-open-pantry-modal>
           <%= t("settings.pantry.quick_add.open_button") %>
+        </button>
+        <button type="button"
+                class="btn-utility-pill"
+                data-open-pantry-modal="ad_hoc">
+          <%= t("settings.pantry.ad_hoc.quick_add_button") %>
         </button>
         <a href="<%= ai_chat_path(mode: "pantry") %>" class="btn-utility-pill">
           <%= t("settings.pantry.open_ai_chat") %>
@@ -96,7 +107,112 @@
       </div>
     </div>
   <% else %>
-    <div id="settings-pantry-sections" class="pantry-sections-list">
+    <div id="settings-pantry-inventory-container" class="pantry-inventory-container">
+      <% if @ad_hoc_pantry_items.any? %>
+        <div id="settings-pantry-ad-hoc-section" class="pantry-section-group pantry-ad-hoc-card" data-pantry-section="ad_hoc">
+          <div class="pantry-section-header pantry-ad-hoc-header">
+            <div class="pantry-ad-hoc-title-group">
+              <span class="pantry-ad-hoc-title"><%= t("settings.pantry.ad_hoc.title") %></span>
+              <span class="pantry-ad-hoc-subtitle"><%= t("settings.pantry.ad_hoc.subtitle") %></span>
+            </div>
+            <span class="pantry-section-count" data-section-count><%= @ad_hoc_pantry_items.size %></span>
+          </div>
+          <div class="pantry-items-list">
+            <% @ad_hoc_pantry_items.each do |item| %>
+              <div class="pantry-inventory-row pantry-ad-hoc-row"
+                   data-pantry-item-id="<%= item.id %>"
+                   data-payload-key="pantry_item"
+                   data-update-url="<%= pantry_item_path(item) %>"
+                   data-delete-url="<%= pantry_item_path(item) %>"
+                   data-delete-confirm="<%= t("settings.pantry.ad_hoc.delete_confirm", name: item.name) %>"
+                   data-stock-status="<%= item.stock_status %>"
+                   data-pantry-staple="false"
+                   data-stale="<%= item.stale_perishable? %>"
+                   data-search-text="<%= "#{item.name} #{item.notes} #{t('settings.pantry.ad_hoc.origin_badge')}".downcase %>">
+                <div class="pantry-inv-main">
+                  <span class="pantry-inv-name"><%= item.name %></span>
+                  <div class="pantry-inv-badges">
+                    <span class="pantry-ad-hoc-badge"><%= t("settings.pantry.ad_hoc.origin_badge") %></span>
+                    <button type="button"
+                            class="pantry-qty-pill <%= "is-empty" if item.stock_quantity.blank? %>"
+                            data-qty-edit-trigger
+                            data-current-qty="<%= item.stock_quantity.to_s %>"
+                            aria-label="<%= t("settings.pantry.quantity.edit_aria", name: item.name) %>">
+                      <%= item.stock_quantity.presence || t("settings.pantry.quantity.add_pill") %>
+                    </button>
+                    <div class="pantry-qty-editor" data-qty-editor hidden>
+                      <input type="text"
+                             class="pantry-qty-input"
+                             maxlength="120"
+                             value="<%= item.stock_quantity.to_s %>"
+                             placeholder="<%= t("settings.pantry.quantity.input_placeholder") %>"
+                             aria-label="<%= t("settings.pantry.quantity.input_aria", name: item.name) %>">
+                      <button type="button"
+                              class="pantry-qty-action-btn is-save"
+                              data-qty-save
+                              aria-label="<%= t("settings.pantry.quantity.save_aria") %>">
+                        ✓
+                      </button>
+                      <button type="button"
+                              class="pantry-qty-action-btn is-clear"
+                              data-qty-clear
+                              <%= "hidden" if item.stock_quantity.blank? %>
+                              aria-label="<%= t("settings.pantry.quantity.clear_aria") %>">
+                        <%= t("settings.pantry.quantity.clear_button") %>
+                      </button>
+                      <button type="button"
+                              class="pantry-qty-action-btn is-cancel"
+                              data-qty-cancel
+                              aria-label="<%= t("settings.pantry.quantity.cancel_aria") %>">
+                        ×
+                      </button>
+                    </div>
+                    <% if item.notes.present? %>
+                      <span class="pantry-ad-hoc-note"><%= item.notes %></span>
+                    <% end %>
+                    <% if item.stale_perishable? %>
+                      <span class="pantry-stale-badge">
+                        <%= t("ai_chat_sessions.pantry.stale_badge", days: item.stock_age_days) %>
+                      </span>
+                    <% end %>
+                  </div>
+                </div>
+                <div class="pantry-row-actions">
+                  <div class="pantry-status-toggles" role="group" aria-label="<%= item.name %>">
+                    <button type="button"
+                            class="pantry-toggle-btn is-in-stock <%= "is-selected" if item.in_stock? %>"
+                            aria-pressed="<%= item.in_stock? %>"
+                            data-stock-status="in_stock">
+                      <%= t("ai_chat_sessions.pantry.status_in_stock") %>
+                    </button>
+                    <button type="button"
+                            class="pantry-toggle-btn is-low <%= "is-selected" if item.low_stock? %>"
+                            aria-pressed="<%= item.low_stock? %>"
+                            data-stock-status="low">
+                      <%= t("ai_chat_sessions.pantry.status_low_short") %>
+                    </button>
+                    <button type="button"
+                            class="pantry-toggle-btn is-out <%= "is-selected" if item.out_of_stock? %>"
+                            aria-pressed="<%= item.out_of_stock? %>"
+                            data-stock-status="out_of_stock">
+                      <%= t("ai_chat_sessions.pantry.status_out_of_stock") %>
+                    </button>
+                  </div>
+                  <button type="button"
+                          class="pantry-ad-hoc-delete-btn"
+                          data-delete-pantry-item
+                          aria-label="<%= t("settings.pantry.ad_hoc.delete_aria", name: item.name) %>"
+                          title="<%= t("settings.pantry.ad_hoc.delete_aria", name: item.name) %>">
+                    ×
+                  </button>
+                </div>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
+
+      <div id="settings-pantry-sections" class="pantry-sections-list">
       <% @pantry_sections.each do |section, items| %>
         <div class="pantry-section-group" data-pantry-section="<%= section %>">
           <div class="pantry-section-header">
@@ -185,6 +301,7 @@
           </div>
         </div>
       <% end %>
+      </div>
     </div>
 
     <div id="settings-pantry-filter-empty" class="pantry-empty-state settings-pantry-filter-empty" hidden>
@@ -256,7 +373,7 @@
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
     const errorBanner = document.getElementById("settings-pantry-error");
     const searchInput = document.getElementById("settings-pantry-search");
-    const sectionsContainer = document.getElementById("settings-pantry-sections");
+    const sectionsContainer = document.getElementById("settings-pantry-inventory-container");
     const filterEmptyEl = document.getElementById("settings-pantry-filter-empty");
     const clearFilterBtn = document.getElementById("settings-pantry-clear-filter");
     const metricButtons = Array.from(panel.querySelectorAll(".pantry-metric-card[data-pantry-filter]"));
@@ -360,6 +477,7 @@
     const inventoryErrorMessage = "<%= j t("ai_chat_sessions.pantry.inventory_update_error") %>";
     const addPillLabel = "<%= j t("settings.pantry.quantity.add_pill") %>";
     const qtyErrorMessage = "<%= j t("settings.pantry.quantity.update_error") %>";
+    const deleteItemErrorMessage = "<%= j t("settings.pantry.ad_hoc.delete_error") %>";
     const quickAddErrorFallback = "<%= j t("settings.pantry.quick_add.generic_error") %>";
     const quickAddSelect = document.getElementById("pantry-entry-ingredient-id");
 
@@ -425,7 +543,10 @@
 
     panel.querySelectorAll(".pantry-inventory-row").forEach(function(row) {
       const updateUrl = row.dataset.updateUrl;
+      const deleteUrl = row.dataset.deleteUrl;
+      const payloadKey = row.dataset.payloadKey || "ingredient";
       const rowButtons = Array.from(row.querySelectorAll(".pantry-toggle-btn"));
+      const deleteBtn = row.querySelector("[data-delete-pantry-item]");
       const isOutStapleRow = row.dataset.stapleOut === "true";
       const qtyTrigger = row.querySelector("[data-qty-edit-trigger]");
       const qtyEditor = row.querySelector("[data-qty-editor]");
@@ -433,13 +554,47 @@
       const qtySaveBtn = qtyEditor ? qtyEditor.querySelector("[data-qty-save]") : null;
       const qtyClearBtn = qtyEditor ? qtyEditor.querySelector("[data-qty-clear]") : null;
       const qtyCancelBtn = qtyEditor ? qtyEditor.querySelector("[data-qty-cancel]") : null;
-      const allRowControls = rowButtons.concat([qtyTrigger, qtyInput, qtySaveBtn, qtyClearBtn, qtyCancelBtn]).filter(Boolean);
+      const allRowControls = rowButtons.concat([deleteBtn, qtyTrigger, qtyInput, qtySaveBtn, qtyClearBtn, qtyCancelBtn]).filter(Boolean);
       let rowSaving = false;
 
       function setRowSaving(saving) {
         rowSaving = saving;
         row.classList.toggle("is-saving", saving);
         allRowControls.forEach(function(el) { el.disabled = saving; });
+      }
+
+      if (deleteBtn && deleteUrl) {
+        deleteBtn.addEventListener("click", function() {
+          if (rowSaving) return;
+          const confirmMsg = row.dataset.deleteConfirm;
+          if (confirmMsg && !window.confirm(confirmMsg)) return;
+
+          let reloading = false;
+          clearError();
+          setRowSaving(true);
+
+          fetch(deleteUrl, {
+            method: "DELETE",
+            headers: {
+              "Accept": "application/json",
+              "X-CSRF-Token": csrfToken
+            }
+          })
+            .then(function(res) {
+              return parseJsonResponse(res, deleteItemErrorMessage, function() { reloading = true; });
+            })
+            .then(function() {
+              reloading = true;
+              window.location.reload();
+            })
+            .catch(function(err) {
+              showError(err && err.message ? err.message : deleteItemErrorMessage);
+            })
+            .finally(function() {
+              if (reloading) return;
+              setRowSaving(false);
+            });
+        });
       }
 
       rowButtons.forEach(function(btn) {
@@ -453,6 +608,9 @@
           clearError();
           setRowSaving(true);
 
+          const statusPayload = {};
+          statusPayload[payloadKey] = { stock_status: targetStatus };
+
           fetch(updateUrl, {
             method: "PATCH",
             headers: {
@@ -460,7 +618,7 @@
               "Accept": "application/json",
               "X-CSRF-Token": csrfToken
             },
-            body: JSON.stringify({ ingredient: { stock_status: targetStatus } })
+            body: JSON.stringify(statusPayload)
           })
             .then(function(res) {
               return parseJsonResponse(res, inventoryErrorMessage, function() { reloading = true; });
@@ -523,6 +681,9 @@
           clearError();
           setRowSaving(true);
 
+          const qtyPayload = {};
+          qtyPayload[payloadKey] = { stock_quantity: nextValue };
+
           fetch(updateUrl, {
             method: "PATCH",
             headers: {
@@ -530,7 +691,7 @@
               "Accept": "application/json",
               "X-CSRF-Token": csrfToken
             },
-            body: JSON.stringify({ ingredient: { stock_quantity: nextValue } })
+            body: JSON.stringify(qtyPayload)
           })
             .then(function(res) {
               return parseJsonResponse(res, qtyErrorMessage, function() { navigating = true; });
@@ -590,8 +751,11 @@
       const modeInput = document.getElementById("pantry-entry-mode");
       const existingFields = document.getElementById("pantry-mode-existing-fields");
       const newFields = document.getElementById("pantry-mode-new-fields");
+      const adHocFields = document.getElementById("pantry-mode-ad-hoc-fields");
       const ingredientSelect = quickAddSelect;
       const nameInput = document.getElementById("pantry-entry-name");
+      const adHocNameInput = document.getElementById("pantry-ad-hoc-name");
+      const adHocNotesInput = document.getElementById("pantry-ad-hoc-notes");
       const stapleCheckbox = document.getElementById("pantry-entry-staple");
       const quantityInput = document.getElementById("pantry-entry-quantity");
       const stapleHint = document.getElementById("pantry-entry-staple-hint");
@@ -625,7 +789,7 @@
         if (modeInput.value === "existing") {
           const selectedOpt = ingredientSelect && ingredientSelect.selectedOptions[0];
           isStaple = Boolean(selectedOpt && selectedOpt.dataset.pantryStaple === "true");
-        } else {
+        } else if (modeInput.value === "new") {
           isStaple = Boolean(stapleCheckbox && stapleCheckbox.checked);
         }
 
@@ -663,6 +827,7 @@
         });
         if (existingFields) existingFields.hidden = mode !== "existing";
         if (newFields) newFields.hidden = mode !== "new";
+        if (adHocFields) adHocFields.hidden = mode !== "ad_hoc";
         clearModalError();
         if (mode === "existing") {
           syncExistingSelectionFields();
@@ -675,13 +840,19 @@
 
       const defaultMode = modal.dataset.defaultMode || modeInput.value;
 
-      function openModal(trigger) {
+      function openModal(trigger, requestedMode) {
         lastTrigger = trigger || null;
         clearModalError();
         quickAddForm.reset();
-        setEntryMode(defaultMode);
+        const initialMode = requestedMode || defaultMode;
+        setEntryMode(initialMode);
         modal.hidden = false;
-        const focusTarget = modeInput.value === "existing" ? ingredientSelect : nameInput;
+        let focusTarget = nameInput;
+        if (modeInput.value === "existing") {
+          focusTarget = ingredientSelect;
+        } else if (modeInput.value === "ad_hoc") {
+          focusTarget = adHocNameInput;
+        }
         if (focusTarget) focusTarget.focus();
       }
 
@@ -694,7 +865,10 @@
       }
 
       panel.querySelectorAll("[data-open-pantry-modal]").forEach(function(btn) {
-        btn.addEventListener("click", function() { openModal(btn); });
+        btn.addEventListener("click", function() {
+          const requestedMode = btn.dataset.openPantryModal || "";
+          openModal(btn, requestedMode || null);
+        });
       });
 
       modal.querySelectorAll("[data-close-pantry-modal]").forEach(function(el) {
@@ -725,6 +899,14 @@
         nameInput.addEventListener("input", clearModalError);
       }
 
+      if (adHocNameInput) {
+        adHocNameInput.addEventListener("input", clearModalError);
+      }
+
+      if (adHocNotesInput) {
+        adHocNotesInput.addEventListener("input", clearModalError);
+      }
+
       if (quantityInput) {
         quantityInput.addEventListener("input", clearModalError);
       }
@@ -743,9 +925,19 @@
         isSubmitting = true;
 
         const formData = new FormData(quickAddForm);
-        const payload = {
+        const currentMode = formData.get("pantry_entry[mode]");
+        const isAdHocMode = currentMode === "ad_hoc";
+        const targetUrl = isAdHocMode ? (quickAddForm.dataset.adHocAction || quickAddForm.action) : quickAddForm.action;
+        const payload = isAdHocMode ? {
+          pantry_item: {
+            name: adHocNameInput ? adHocNameInput.value.trim() : "",
+            notes: adHocNotesInput ? adHocNotesInput.value.trim() : "",
+            stock_status: formData.get("pantry_entry[stock_status]"),
+            stock_quantity: quantityInput ? quantityInput.value.trim() : ""
+          }
+        } : {
           pantry_entry: {
-            mode: formData.get("pantry_entry[mode]"),
+            mode: currentMode,
             ingredient_id: formData.get("pantry_entry[ingredient_id]"),
             name: formData.get("pantry_entry[name]"),
             supermarket_section: formData.get("pantry_entry[supermarket_section]"),
@@ -760,7 +952,7 @@
           submitBtn.textContent = submitBtn.dataset.savingLabel || submitBtn.textContent;
         }
 
-        fetch(quickAddForm.action, {
+        fetch(targetUrl, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

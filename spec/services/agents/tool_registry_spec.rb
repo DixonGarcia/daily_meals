@@ -147,4 +147,30 @@ RSpec.describe Agents::ToolRegistry do
     expect(unknown[:status]).to eq("error")
     expect(unknown[:summary]).to include("Herramienta no reconocida")
   end
+
+  it "includes active ad_hoc_items (leftovers & prepared fridge items) in get_pantry_inventory" do
+    fresh_leftover = PantryItem.create!(
+      name: "Sobras de pasta",
+      stock_status: "in_stock",
+      stock_quantity: "2 porciones",
+      notes: "Hecha ayer",
+      stock_updated_at: 1.day.ago
+    )
+    stale_leftover = PantryItem.create!(
+      name: "Salsa preparada",
+      stock_status: "low",
+      stock_quantity: "Media taza",
+      stock_updated_at: 8.days.ago
+    )
+    PantryItem.create!(name: "Sopa terminada", stock_status: "out_of_stock")
+
+    result = registry.execute("get_pantry_inventory", {})
+    expect(result[:status]).to eq("ok")
+
+    ad_hoc = result[:payload][:ad_hoc_items]
+    expect(ad_hoc.map { |i| i[:id] }).to eq([ stale_leftover.id, fresh_leftover.id ])
+    expect(ad_hoc.first[:stale_perishable]).to be(true)
+    expect(ad_hoc.last[:notes]).to eq("Hecha ayer")
+    expect(result[:summary]).to include("sobras")
+  end
 end

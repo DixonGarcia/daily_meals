@@ -29,7 +29,7 @@ class PantryWebhookService
   end
 
   # Extracts structured pantry changes from text or audio and either applies them atomically
-  # to the Ingredient catalog ("apply") or stages them in an active pantry AiChatSession ("queue").
+  # to Ingredient and PantryItem records ("apply") or stages them in an active pantry AiChatSession ("queue").
   # Raw audio bytes are held only in memory for the Gemini request and discarded immediately.
   #
   # @param text [String, nil] Optional natural-language Spanish update.
@@ -274,7 +274,8 @@ class PantryWebhookService
   # @return [Array<Hash>]
   def format_queued_changes(changes)
     Array(changes).map do |change|
-      {
+      formatted = {
+        item_type: change["item_type"].presence || "ingredient",
         ingredient_id: change["ingredient_id"],
         name: change["name"],
         supermarket_section: change["supermarket_section"],
@@ -284,6 +285,8 @@ class PantryWebhookService
         previous_status: change["previous_status"],
         created: change["is_new"] == true
       }
+      formatted[:pantry_item_id] = change["pantry_item_id"] if change["item_type"] == "ad_hoc"
+      formatted
     end
   end
 end

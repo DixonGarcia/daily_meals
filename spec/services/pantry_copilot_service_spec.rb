@@ -222,4 +222,136 @@ RSpec.describe PantryCopilotService do
       }.to raise_error(PantryCopilotService::InvalidSessionModeError)
     end
   end
+
+  describe "ad-hoc pantry items & leftovers dual classification" do
+    let!(:existing_leftover) do
+      PantryItem.create!(
+        name: "Sobras de pasta",
+        stock_status: "in_stock",
+        stock_quantity: "2 porciones",
+        stock_updated_at: 2.days.ago
+      )
+    end
+
+    it "injects EXISTING_AD_HOC_ITEMS into the prompt and stages ad_hoc changes without polluting Ingredient" do
+      fake_client = instance_double(GeminiClient)
+      expect(fake_client).to receive(:generate_pantry_update).with(
+        hash_including(system_instruction: include("EXISTING_AD_HOC_ITEMS", "Sobras de pasta", "ad_hoc"))
+      ).and_return({
+        reply: "Propongo anotar la salsa preparada en sobras/nevera y marcar las sobras de pasta como agotadas.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ad_hoc",
+            "pantry_item_id" => nil,
+            "ingredient_id" => nil,
+            "name" => "Salsa boloñesa preparada",
+            "supermarket_section" => "Otros",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 envase"
+          },
+          {
+            "item_type" => "ad_hoc",
+            "pantry_item_id" => existing_leftover.id,
+            "ingredient_id" => nil,
+            "name" => "Sobras de pasta",
+            "supermarket_section" => "Otros",
+            "pantry_staple" => false,
+            "stock_status" => "out_of_stock",
+            "stock_quantity" => nil
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      service.converse!(session: pantry_session, user_message: "Quedó 1 envase de salsa boloñesa preparada y se acabaron las sobras de pasta")
+
+      pantry_session.reload
+      expect(pantry_session.pending_pantry_changes.size).to eq(2)
+
+      new_sauce = pantry_session.pending_pantry_changes.find { |c| c["name"] == "Salsa boloñesa preparada" }
+      expect(new_sauce["item_type"]).to eq("ad_hoc")
+      expect(new_sauce["pantry_item_id"]).to be_nil
+      expect(new_sauce["ingredient_id"]).to be_nil
+      expect(new_sauce["is_new"]).to be(true)
+
+      pasta_change = pantry_session.pending_pantry_changes.find { |c| c["pantry_item_id"] == existing_leftover.id }
+      expect(pasta_change["item_type"]).to eq("ad_hoc")
+      expect(pasta_change["previous_status"]).to eq("in_stock")
+      expect(pasta_change["is_new"]).to be(false)
+
+      expect {
+        count = service.apply_pending_changes!(session: pantry_session)
+        expect(count).to eq(2)
+      }.to change(PantryItem, :count).by(1).and change(Ingredient, :count).by(0)
+
+      sauce = PantryItem.find_by!(name: "Salsa boloñesa preparada")
+      expect(sauce.stock_status).to eq("in_stock")
+      expect(sauce.stock_quantity).to eq("1 envase")
+      expect(existing_leftover.reload.stock_status).to eq("out_of_stock")
+      expect(existing_leftover.stock_quantity).to be_nil
+    end
+
+    it "applies ad-hoc items via apply_sanitized_changes! for webhook mode without creating Ingredient records" do
+      service = described_class.new
+      applied = nil
+
+      expect {
+        applied = service.apply_sanitized_changes!([
+          {
+            "item_type" => "ad_hoc",
+            "pantry_item_id" => nil,
+            "ingredient_id" => nil,
+            "name" => "Arroz cocido de ayer",
+            "stock_status" => "in_stock",
+            "stock_quantity" => "2 tazas"
+          }
+        ])
+      }.to change(PantryItem, :count).by(1).and change(Ingredient, :count).by(0)
+
+      expect(applied.size).to eq(1)
+      expect(applied.first[:item_type]).to eq("ad_hoc")
+      expect(applied.first[:pantry_item_id]).to be_present
+      expect(applied.first[:ingredient_id]).to be_nil
+      expect(applied.first[:created]).to be(true)
+    end
+
+    it "routes an explicit pantry_item_id match to ad_hoc even if item_type is misclassified and skips malformed entries" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Actualizo las sobras de pasta.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "pantry_item_id" => existing_leftover.id,
+            "ingredient_id" => nil,
+            "name" => "Sobras de pasta",
+            "supermarket_section" => "Otros",
+            "pantry_staple" => false,
+            "stock_status" => "low",
+            "stock_quantity" => "1 porción"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      extraction = service.extract_pantry_update(user_message: "Queda 1 porción de sobras de pasta")
+
+      expect(extraction[:changes].size).to eq(1)
+      expect(extraction[:changes].first["item_type"]).to eq("ad_hoc")
+      expect(extraction[:changes].first["pantry_item_id"]).to eq(existing_leftover.id)
+
+      expect {
+        applied = service.apply_sanitized_changes!([
+          { "item_type" => "ad_hoc", "pantry_item_id" => nil, "name" => "   ", "stock_status" => "in_stock" },
+          extraction[:changes].first
+        ])
+        expect(applied.size).to eq(1)
+        expect(applied.first[:pantry_item_id]).to eq(existing_leftover.id)
+      }.to change(Ingredient, :count).by(0)
+      expect(existing_leftover.reload.stock_status).to eq("low")
+    end
+  end
 end

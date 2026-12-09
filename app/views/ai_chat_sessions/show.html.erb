@@ -339,6 +339,10 @@
           row.classList.add("is-saving");
           rowButtons.forEach(function(b) { b.disabled = true; });
 
+          const payloadKey = row.dataset.payloadKey || "ingredient";
+          const requestBody = {};
+          requestBody[payloadKey] = { stock_status: targetStatus };
+
           fetch(updateUrl, {
             method: "PATCH",
             headers: {
@@ -346,7 +350,7 @@
               "Accept": "application/json",
               "X-CSRF-Token": csrfToken
             },
-            body: JSON.stringify({ ingredient: { stock_status: targetStatus } })
+            body: JSON.stringify(requestBody)
           })
             .then(function(res) {
               if (!res.ok) throw new Error("Failed");

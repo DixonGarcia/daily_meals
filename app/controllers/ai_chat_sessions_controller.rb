@@ -211,11 +211,12 @@ class AiChatSessionsController < ApplicationController
     @chat_sessions = []
 
     pantry_items = Ingredient.in_pantry.order(:name).to_a
+    @ad_hoc_pantry_items = PantryItem.in_pantry.ordered_for_pantry.to_a
     grouped = pantry_items.group_by(&:supermarket_section)
     ordered_keys = grouped.keys.sort_by { |section| Ingredient::SECTIONS.index(section) || Ingredient::SECTIONS.length }
     @pantry_sections = ordered_keys.each_with_object({}) { |sec, hash| hash[sec] = grouped[sec] }
-    @pantry_items_count = pantry_items.size
-    @stale_perishables_count = pantry_items.count(&:stale_perishable?)
+    @pantry_items_count = pantry_items.size + @ad_hoc_pantry_items.size
+    @stale_perishables_count = pantry_items.count(&:stale_perishable?) + @ad_hoc_pantry_items.count(&:stale_perishable?)
   end
 
   # Finds the single active menu-mode AiChatSession or creates a default initial session.

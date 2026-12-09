@@ -246,7 +246,7 @@ module Agents
         Mandatory workflow (you have at most #{MAX_STEPS} tool calls total, so be efficient and batch read calls when helpful):
         1. Call `get_pantry_inventory`, `get_recent_meal_history`, `get_diet_guidelines`, and `search_dishes` to ground yourself in real household data.
         2. NEVER invent or hallucinate dish IDs. Only use integer `id` values returned by `search_dishes`.
-        3. Prioritize dishes that use `in_stock` and especially `stale_perishable` ingredients when `prioritize_pantry` is enabled (#{params["prioritize_pantry"]}).
+        3. Prioritize dishes that use `in_stock` and especially `stale_perishable` ingredients when `prioritize_pantry` is enabled (#{params["prioritize_pantry"]}). When `get_pantry_inventory` returns `ad_hoc_items` (leftovers or prepared fridge items), prioritize pairing or consuming fresh leftovers early in the week (Monday–Tuesday) and mention them in your Spanish `rationale`.
         4. Avoid repeating dishes cooked in the last 2 weeks (slots marked `cooked: false` were not cooked and may be reused).
         5. Call `validate_plan` on your candidate plan. If `validate_plan` returns errors, self-correct the plan immediately and re-validate.
         6. Optionally call `preview_shopping_list` to verify net grocery items to buy.
