@@ -6867,24 +6867,31 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.48rem 0.9rem;
+  min-height: 36px;
+  padding: 0.45rem 0.9rem;
   border-radius: 10px;
-  border: 1px solid #e0e2e5;
+  border: 1px solid var(--color-border);
   background: var(--color-body);
   color: var(--color-secondary);
   font-family: var(--font-family-title);
   font-size: 0.85rem;
   font-weight: 500;
   line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.settings-logout-btn:hover,
+.settings-logout-btn:hover {
+  border-color: var(--color-primary);
+  background: var(--color-body-alt);
+}
+
 .settings-logout-btn:focus-visible {
   border-color: var(--color-primary);
   background: var(--color-body-alt);
-  outline: none;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .app-bottom-nav {
@@ -6896,7 +6903,7 @@ html {
   display: flex;
   align-items: stretch;
   justify-content: space-around;
-  min-height: var(--app-bottom-nav-height);
+  min-height: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--color-body);
   border-top: 1px solid var(--color-border);
@@ -6963,6 +6970,24 @@ body.app-mode .main-content {
   padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1.25rem);
 }
 
+/* Keep Settings header (with Logout button) visible on mobile in App Mode since top nav is hidden */
+body.app-mode .settings-header-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+body.app-mode .week-save-bar {
+  top: 0.75rem;
+}
+
+body.app-mode .agent-approval-bar {
+  bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 0.75rem);
+}
+
 body.app-mode .shopping-workspace {
   padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 5rem);
 }
@@ -6988,7 +7013,7 @@ body.app-mode .main-content.main-content-chat {
 body.app-mode .main-content.main-content-chat .ai-chat-page {
   max-width: 780px;
   width: 100%;
-  height: 100%;
+  height: auto;
   min-height: 0;
   flex: 1 1 auto;
 }

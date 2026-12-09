@@ -41,7 +41,7 @@ class SessionsController < ApplicationController
   #
   # @return [void]
   def destroy
-    cookies.delete(:owner_session)
+    clear_owner_session_cookie!
     redirect_to new_session_path, notice: t("sessions.controller.signed_out")
   end
 

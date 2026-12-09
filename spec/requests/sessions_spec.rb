@@ -169,6 +169,20 @@ RSpec.describe "Sessions & Single-Owner Access Control", type: :request, unauthe
         expect(upgraded_cookie).to be_present
         upgraded_expires_at = Time.httpdate(upgraded_cookie.match(/expires=([^;]+)/i)[1])
         expect(upgraded_expires_at).to be_within(5.seconds).of(365.days.from_now)
+
+        # Continues staying authenticated beyond the old 60-day boundary via rolling renewal
+        travel 40.days
+        get settings_path
+        expect(response).to have_http_status(:ok)
+
+        travel 40.days
+        get settings_path
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(I18n.t("settings.show.logout"))
+        rolled_cookie = Array(response.headers["Set-Cookie"]).find { |c| c.start_with?("owner_session=") }
+        expect(rolled_cookie).to be_present
+        rolled_expires_at = Time.httpdate(rolled_cookie.match(/expires=([^;]+)/i)[1])
+        expect(rolled_expires_at).to be_within(5.seconds).of(365.days.from_now)
       end
     end
 

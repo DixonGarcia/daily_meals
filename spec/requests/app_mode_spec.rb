@@ -59,6 +59,20 @@ RSpec.describe "Android TWA App Mode, Bottom Nav, Manifest Shortcuts & Settings 
       expect(response.body).to include('class="app-nav"')
       expect(response.body).not_to include('class="app-bottom-nav"')
     end
+
+    it "refreshes the dm_app_mode cookie on cold TWA re-launches (?source=app) so App Mode never expires mid-use" do
+      get root_path(source: "app")
+      expect(Array(response.headers["Set-Cookie"]).find { |c| c.start_with?("dm_app_mode=1") }).to be_present
+
+      # Regular internal navigation does not re-emit dm_app_mode
+      get shopping_list_path
+      expect(Array(response.headers["Set-Cookie"]).find { |c| c.start_with?("dm_app_mode=") }).to be_nil
+
+      # Cold TWA launch refreshes the 365-day TTL
+      get root_path(source: "app")
+      refreshed = Array(response.headers["Set-Cookie"]).find { |c| c.start_with?("dm_app_mode=1") }
+      expect(refreshed).to be_present
+    end
   end
 
   describe "Guest read-only App Mode", unauthenticated: true do

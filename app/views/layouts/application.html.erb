@@ -2,7 +2,7 @@
 <html>
   <head>
     <title><%= content_for(:title) || t('layout.title') %></title>
-    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#ffffff">
     <meta name="robots" content="noindex, nofollow">
@@ -91,12 +91,33 @@
         }, true);
 
         // Hide fixed App Mode bottom nav while the mobile virtual keyboard is open
-        if (document.body.classList.contains("app-mode") && window.visualViewport) {
+        // Supports both resizes-visual (Chrome default) and adjustResize (Bubblewrap TWA)
+        if (document.body.classList.contains("app-mode")) {
+          let baseWidth = window.innerWidth;
+          let baseHeight = window.innerHeight;
           const syncKeyboardState = function() {
-            const keyboardOpen = (window.innerHeight - window.visualViewport.height) > 150;
+            if (window.innerWidth !== baseWidth) {
+              baseWidth = window.innerWidth;
+              baseHeight = window.innerHeight;
+              document.body.classList.remove("app-keyboard-open");
+              return;
+            }
+            if (window.innerHeight > baseHeight) {
+              baseHeight = window.innerHeight;
+            }
+            const vv = window.visualViewport;
+            if (vv && vv.scale > 1.05) {
+              document.body.classList.remove("app-keyboard-open");
+              return;
+            }
+            const currentHeight = vv ? vv.height : window.innerHeight;
+            const keyboardOpen = (baseHeight - currentHeight) > 150;
             document.body.classList.toggle("app-keyboard-open", keyboardOpen);
           };
-          window.visualViewport.addEventListener("resize", syncKeyboardState);
+          if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", syncKeyboardState);
+          }
+          window.addEventListener("resize", syncKeyboardState);
         }
 
         if ("serviceWorker" in navigator) {
