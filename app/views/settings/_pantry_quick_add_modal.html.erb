@@ -27,7 +27,8 @@
                   method: :post,
                   local: true,
                   id: "pantry-quick-add-form",
-                  class: "pantry-modal-form" do %>
+                  class: "pantry-modal-form",
+                  data: { ad_hoc_action: pantry_items_path } do %>
       <%= hidden_field_tag :return_to, "settings" %>
       <%= hidden_field_tag "pantry_entry[mode]", default_mode, id: "pantry-entry-mode" %>
 
@@ -50,6 +51,14 @@
                 aria-controls="pantry-mode-new-fields"
                 data-entry-mode="new">
           <%= t("settings.pantry.quick_add.mode_new") %>
+        </button>
+        <button type="button"
+                role="tab"
+                class="pantry-mode-btn"
+                aria-selected="false"
+                aria-controls="pantry-mode-ad-hoc-fields"
+                data-entry-mode="ad_hoc">
+          <%= t("settings.pantry.quick_add.mode_ad_hoc") %>
         </button>
       </div>
 
@@ -121,6 +130,36 @@
           <input type="checkbox" id="pantry-entry-staple" name="pantry_entry[pantry_staple]" value="1">
           <span><%= t("settings.pantry.quick_add.staple_label") %></span>
         </label>
+      </div>
+
+      <div id="pantry-mode-ad-hoc-fields" role="tabpanel" class="pantry-modal-section" hidden>
+        <p class="settings-field-hint pantry-modal-hint"><%= t("settings.pantry.quick_add.ad_hoc_hint") %></p>
+
+        <div class="form-group pantry-modal-field">
+          <label for="pantry-ad-hoc-name" class="form-label">
+            <%= t("settings.pantry.quick_add.ad_hoc_name_label") %>
+          </label>
+          <input type="text"
+                 id="pantry-ad-hoc-name"
+                 name="pantry_item[name]"
+                 maxlength="120"
+                 class="form-input"
+                 autocomplete="off"
+                 placeholder="<%= t("settings.pantry.quick_add.ad_hoc_name_placeholder") %>">
+        </div>
+
+        <div class="form-group pantry-modal-field">
+          <label for="pantry-ad-hoc-notes" class="form-label">
+            <%= t("settings.pantry.quick_add.ad_hoc_notes_label") %>
+          </label>
+          <input type="text"
+                 id="pantry-ad-hoc-notes"
+                 name="pantry_item[notes]"
+                 maxlength="250"
+                 class="form-input"
+                 autocomplete="off"
+                 placeholder="<%= t("settings.pantry.quick_add.ad_hoc_notes_placeholder") %>">
+        </div>
       </div>
 
       <div class="form-group pantry-modal-field">

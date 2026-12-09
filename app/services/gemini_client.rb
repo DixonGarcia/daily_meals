@@ -146,7 +146,12 @@ class GeminiClient
   PANTRY_CHANGE_ITEM_SCHEMA = {
     type: "OBJECT",
     properties: {
+      item_type: {
+        type: "STRING",
+        description: "Classification: 'ingredient' for reusable catalog cooking ingredients, or 'ad_hoc' for cooked leftovers, prepared sauces, or one-off fridge items."
+      },
       ingredient_id: { type: "INTEGER", nullable: true },
+      pantry_item_id: { type: "INTEGER", nullable: true },
       name: { type: "STRING" },
       supermarket_section: { type: "STRING" },
       pantry_staple: { type: "BOOLEAN" },

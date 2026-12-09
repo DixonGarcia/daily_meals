@@ -588,5 +588,65 @@ RSpec.describe AiCopilotService do
         expect(captured_instruction).to include('Prioritize pantry: YES')
       end
     end
+
+    it 'injects AD_HOC_PANTRY_AND_LEFTOVERS with early-week priority guidance into discussion and plan prompts' do
+      travel_to Time.zone.local(2026, 12, 9, 10, 0, 0) do
+        PantryItem.create!(
+          name: 'Sobras de pasta',
+          stock_status: 'in_stock',
+          stock_quantity: '2 porciones',
+          notes: 'Hecha ayer',
+          stock_updated_at: 1.day.ago
+        )
+        PantryItem.create!(
+          name: 'Salsa vieja',
+          stock_status: 'in_stock',
+          stock_updated_at: 8.days.ago
+        )
+        PantryItem.create!(
+          name: 'Arroz agotado',
+          stock_status: 'out_of_stock',
+          stock_updated_at: 1.day.ago
+        )
+
+        chat_session = AiChatSession.create!(title: 'Plan con sobras', week_start_date: Date.new(2026, 12, 7))
+        captured_discussion = nil
+        allow(gemini_client).to receive(:generate_discussion_response) do |args|
+          captured_discussion = args[:system_instruction]
+          {
+            reply: 'Aprovechemos las sobras de pasta al inicio de la semana.',
+            new_dishes: [],
+            shortlisted_dish_ids: [],
+            shortlisted_new_dish_names: [],
+            ready_to_generate: true
+          }
+        end
+
+        service_with_client.converse!(
+          session: chat_session,
+          user_message: '¿Qué comemos esta semana?',
+          parameters: { 'prioritize_pantry' => true },
+          target_week: '2026-W50'
+        )
+
+        expect(captured_discussion).to include('AD_HOC_PANTRY_AND_LEFTOVERS')
+        expect(captured_discussion).to include('Sobras de pasta')
+        expect(captured_discussion).to include('2 porciones')
+        expect(captured_discussion).to include('Salsa vieja')
+        expect(captured_discussion).not_to include('Arroz agotado')
+        expect(captured_discussion).to include('early in the week')
+
+        captured_plan = nil
+        allow(gemini_client).to receive(:generate_plan_response) do |args|
+          captured_plan = args[:system_instruction]
+          { reply: 'Plan listo.', new_dishes: [], meal_plan: [] }
+        end
+
+        service_with_client.generate_menu!(session: chat_session)
+        expect(captured_plan).to include('AD_HOC_PANTRY_AND_LEFTOVERS')
+        expect(captured_plan).to include('Sobras de pasta')
+        expect(captured_plan).to include('early in the week')
+      end
+    end
   end
 end

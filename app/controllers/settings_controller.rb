@@ -98,7 +98,7 @@ class SettingsController < ApplicationController
     end
   end
 
-  # Loads active household pantry items, out-of-stock staples, and Quick Add catalog groups in a single query.
+  # Loads active household pantry items, ad-hoc fridge leftovers, out-of-stock staples, and Quick Add catalog groups.
   #
   # @return [void]
   def load_pantry_index
@@ -107,14 +107,16 @@ class SettingsController < ApplicationController
     @out_of_stock_staples = out_of_stock_items.select(&:pantry_staple?)
     @pantry_catalog_out_of_stock = out_of_stock_items
     @pantry_catalog_in_pantry = active_items
+    @ad_hoc_pantry_items = PantryItem.in_pantry.ordered_for_pantry.to_a
 
     grouped = active_items.group_by(&:supermarket_section)
     ordered_keys = grouped.keys.sort_by { |section| Ingredient::SECTIONS.index(section) || Ingredient::SECTIONS.length }
 
     @pantry_sections = ordered_keys.each_with_object({}) { |section, hash| hash[section] = grouped[section] }
-    @pantry_in_stock_count = active_items.count(&:in_stock?)
-    @pantry_low_stock_count = active_items.count(&:low_stock?)
-    @pantry_stale_count = active_items.count(&:stale_perishable?)
+    @pantry_has_any_items = @pantry_sections.any? || @ad_hoc_pantry_items.any?
+    @pantry_in_stock_count = active_items.count(&:in_stock?) + @ad_hoc_pantry_items.count(&:in_stock?)
+    @pantry_low_stock_count = active_items.count(&:low_stock?) + @ad_hoc_pantry_items.count(&:low_stock?)
+    @pantry_stale_count = active_items.count(&:stale_perishable?) + @ad_hoc_pantry_items.count(&:stale_perishable?)
   end
 
   # Loads autonomous schedule configuration, live quota guard for PlanningWeek.upcoming,

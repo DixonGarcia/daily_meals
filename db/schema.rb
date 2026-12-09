@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_08_132236) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_09_123526) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -149,6 +149,18 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_08_132236) do
     t.index ["date"], name: "index_meal_plans_on_date", unique: true
     t.index ["dinner_dish_id"], name: "index_meal_plans_on_dinner_dish_id"
     t.index ["lunch_dish_id"], name: "index_meal_plans_on_lunch_dish_id"
+  end
+
+  create_table "pantry_items", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "stock_status", default: "in_stock", null: false
+    t.string "stock_quantity"
+    t.string "notes"
+    t.datetime "stock_updated_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((name)::text)", name: "index_pantry_items_on_lower_name", unique: true
+    t.index ["stock_status"], name: "index_pantry_items_on_stock_status"
   end
 
   create_table "shopping_list_checkoffs", force: :cascade do |t|

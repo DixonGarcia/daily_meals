@@ -61,6 +61,7 @@ Rails.application.routes.draw do
 
   namespace :pantry do
     resources :ingredients, only: [ :create, :update ], controller: "ingredients"
+    resources :items, only: [ :create, :update, :destroy ], controller: "items"
     post :clear_stale, to: "ingredients#clear_stale"
     post :restock_from_shopping, to: "ingredients#restock_from_shopping"
   end
