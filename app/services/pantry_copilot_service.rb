@@ -41,15 +41,19 @@ class PantryCopilotService
 
   # Conducts a text or voice pantry update turn with Gemini Flash-Lite.
   # Raw audio bytes are validated, sent inline in memory, and immediately discarded.
-  # Proposed changes are persisted in session.pending_pantry_changes without mutating ingredients.
+  # When HouseholdSetting#pantry_auto_apply_enabled is active, high-confidence updates for
+  # existing catalog ingredients are auto-applied transactionally with a previous-state snapshot
+  # stored on the assistant message for 1-tap undo; new ingredients, ad-hoc items, and
+  # low-confidence matches remain staged in session.pending_pantry_changes for confirmation.
   #
   # @param session [AiChatSession] Must be a pantry-mode session.
   # @param user_message [String, nil] Optional Spanish text message.
   # @param audio_upload [ActionDispatch::Http::UploadedFile, #read, nil] Optional audio recording.
+  # @param auto_apply [Boolean, nil] Optional override for HouseholdSetting#pantry_auto_apply_enabled.
   # @return [AiChatMessage] The persisted assistant message.
   # @raise [InvalidSessionModeError] if session is not in pantry mode.
   # @raise [InvalidAudioError] if audio exceeds MAX_AUDIO_BYTES or has an unsupported MIME type.
-  def converse!(session:, user_message: nil, audio_upload: nil)
+  def converse!(session:, user_message: nil, audio_upload: nil, auto_apply: nil)
     raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
 
     audio_bytes = nil
@@ -75,11 +79,18 @@ class PantryCopilotService
                             cleaned_message
     end
 
-    stage_changes!(
+    auto_apply_enabled = if auto_apply.nil?
+                           HouseholdSetting.current_or_default.pantry_auto_apply_enabled?
+    else
+                           ActiveModel::Type::Boolean.new.cast(auto_apply)
+    end
+
+    persist_turn_changes!(
       session: session,
       user_text: persisted_user_text,
       reply: extraction[:reply],
-      sanitized_changes: extraction[:changes]
+      sanitized_changes: extraction[:changes],
+      auto_apply_enabled: auto_apply_enabled
     ).fetch(:assistant_message)
   end
 
@@ -222,6 +233,68 @@ class PantryCopilotService
     session.update!(pending_pantry_changes: [])
   end
 
+  # Atomically reverts an auto-applied pantry batch stored on an assistant message using its
+  # exact previous-state snapshot. Ingredients modified manually after auto-apply are skipped
+  # rather than overwritten.
+  #
+  # @param session [AiChatSession] Must be a pantry-mode session.
+  # @param message_id [Integer, String] ID of the assistant message carrying pantry_applied_batch.
+  # @return [Hash] Result hash with :status (:undone, :partial, :conflict, :already_undone, :not_found),
+  #   :restored_count [Integer], and :skipped_names [Array<String>].
+  # @raise [InvalidSessionModeError] if session is not in pantry mode.
+  def undo_applied_batch!(session:, message_id:)
+    raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
+
+    ActiveRecord::Base.transaction do
+      message = session.ai_chat_messages.where(role: "assistant").lock.find_by(id: message_id)
+      return { status: :not_found, restored_count: 0, skipped_names: [] } unless message&.pantry_applied_batch?
+      return { status: :already_undone, restored_count: 0, skipped_names: [] } if message.pantry_batch_undone?
+
+      batch = message.pantry_applied_batch.deep_dup
+      items = Array(batch["items"]).select { |item| item.is_a?(Hash) }
+      target_ids = items.filter_map { |item| item["ingredient_id"].presence&.to_i }.uniq.sort
+      locked_ingredients = Ingredient.where(id: target_ids).order(:id).lock.index_by(&:id)
+
+      restored_count = 0
+      skipped_names = []
+
+      updated_items = items.map do |item|
+        ingredient = locked_ingredients[item["ingredient_id"].to_i]
+        after_snapshot = item["after"].is_a?(Hash) ? item["after"] : {}
+        before_snapshot = item["before"].is_a?(Hash) ? item["before"] : {}
+
+        if ingredient.nil? || !ingredient_matches_snapshot?(ingredient, after_snapshot)
+          skipped_names << (ingredient&.name || item["name"].to_s)
+          item.merge("undo_result" => "skipped")
+        else
+          ingredient.restore_stock!(
+            status: before_snapshot["stock_status"],
+            quantity: before_snapshot["stock_quantity"],
+            updated_at: before_snapshot["stock_updated_at"]
+          )
+          restored_count += 1
+          item.merge("undo_result" => "restored")
+        end
+      end
+
+      batch["items"] = updated_items
+      batch["undone_at"] = Time.current.iso8601(6)
+      batch["restored_count"] = restored_count
+      batch["skipped_names"] = skipped_names
+      message.update!(pantry_applied_batch: batch)
+
+      status = if restored_count.positive? && skipped_names.empty?
+                 :undone
+      elsif restored_count.positive?
+                 :partial
+      else
+                 :conflict
+      end
+
+      { status: status, restored_count: restored_count, skipped_names: skipped_names }
+    end
+  end
+
   private
 
   # Lazily instantiates a Flash-Lite GeminiClient.
@@ -292,6 +365,7 @@ class PantryCopilotService
         * `"ad_hoc"`: cooked leftovers, prepared meals, homemade sauces, or one-off fridge items that do NOT belong in a reusable recipe ingredient catalog (e.g., "Sobras de pasta", "Salsa preparada", "Arroz cocido de ayer", "Pollo horneado que sobró", "Torta").
       - For `"ingredient"` items: match against EXISTING_INGREDIENTS below (handle plurals, missing accents, and Venezuelan cuts like "pollo" -> "Pechuga de pollo" when obvious, "plátanos" -> "Plátano maduro", "caraotas", etc.). When matched, set `ingredient_id` to its exact integer `id`, `pantry_item_id` to null, and reuse its exact `name`, `supermarket_section`, and `pantry_staple`. Only set `ingredient_id` to null when the ingredient truly does not exist in EXISTING_INGREDIENTS.
       - For `"ad_hoc"` items: match against EXISTING_AD_HOC_ITEMS below. When matched, set `pantry_item_id` to its exact integer `id`, `ingredient_id` to null, and reuse its exact `name`. Set `supermarket_section` to "Otros" and `pantry_staple` to false.
+      - Set `confidence` to `"high"` ONLY when matching an existing catalog ingredient from EXISTING_INGREDIENTS with an exact `ingredient_id` and unambiguous user intent. Set `confidence` to `"low"` whenever the match is ambiguous, uncertain, creates a new ingredient (`ingredient_id: null`), or is `"ad_hoc"`.
       - Allowed `supermarket_section` values: #{Ingredient::SECTIONS.join(', ')}.
       - Allowed `stock_status` values: "in_stock" (comprado / hay), "low" (queda poco), "out_of_stock" (se acabó / agotado).
       - Set `pantry_staple` to `true` for dry/long-life staples (arroz, aceite, pasta, sal, harina, granos, condimentos, café, azúcar) and `false` for fresh/perishable items (carnes, verduras, frutas, lácteos, pan) and all `"ad_hoc"` items.
@@ -333,8 +407,11 @@ class PantryCopilotService
       raw_type = (entry["item_type"] || entry[:item_type]).to_s.strip.downcase
       raw_ing_id = entry["ingredient_id"] || entry[:ingredient_id]
       raw_ad_hoc_id = entry["pantry_item_id"] || entry[:pantry_item_id]
+      raw_confidence = (entry["confidence"] || entry[:confidence]).to_s.strip.downcase
 
-      matched_ing = (raw_ing_id.present? ? ing_by_id[raw_ing_id.to_i] : nil) || ing_by_downcase_name[raw_name.downcase]
+      matched_ing_by_id = raw_ing_id.present? ? ing_by_id[raw_ing_id.to_i] : nil
+      hallucinated_ing_id = raw_ing_id.present? && matched_ing_by_id.nil?
+      matched_ing = matched_ing_by_id || ing_by_downcase_name[raw_name.downcase]
       matched_ad_hoc_by_id = raw_ad_hoc_id.present? ? ad_hoc_by_id[raw_ad_hoc_id.to_i] : nil
       matched_ad_hoc = matched_ad_hoc_by_id || ad_hoc_by_downcase_name[raw_name.downcase]
 
@@ -362,12 +439,14 @@ class PantryCopilotService
           "stock_status" => raw_status,
           "stock_quantity" => resolved_qty,
           "previous_status" => matched_ad_hoc ? matched_ad_hoc.stock_status : "out_of_stock",
+          "confidence" => "low",
           "is_new" => matched_ad_hoc.nil?
         }
       else
         pantry_staple = matched_ing ? matched_ing.pantry_staple? : ActiveModel::Type::Boolean.new.cast(entry["pantry_staple"] || entry[:pantry_staple]) || false
         section = matched_ing ? matched_ing.supermarket_section : Ingredient.normalize_section(entry["supermarket_section"] || entry[:supermarket_section])
         resolved_qty = (pantry_staple || raw_status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
+        normalized_confidence = (!hallucinated_ing_id && matched_ing.present? && raw_confidence == "high") ? "high" : "low"
 
         {
           "item_type" => "ingredient",
@@ -379,6 +458,7 @@ class PantryCopilotService
           "stock_status" => raw_status,
           "stock_quantity" => resolved_qty,
           "previous_status" => matched_ing ? matched_ing.stock_status : "out_of_stock",
+          "confidence" => normalized_confidence,
           "is_new" => matched_ing.nil?
         }
       end
@@ -551,5 +631,153 @@ class PantryCopilotService
     return existing if existing
 
     raise
+  end
+
+  # Transactionally persists user/assistant messages, auto-applies eligible high-confidence
+  # existing catalog ingredient updates with before/after snapshots, and stages remaining
+  # changes into session.pending_pantry_changes.
+  #
+  # @param session [AiChatSession]
+  # @param user_text [String]
+  # @param reply [String]
+  # @param sanitized_changes [Array<Hash>]
+  # @param auto_apply_enabled [Boolean]
+  # @return [Hash]
+  def persist_turn_changes!(session:, user_text:, reply:, sanitized_changes:, auto_apply_enabled:)
+    auto_candidates, review_changes = if auto_apply_enabled
+                                        Array(sanitized_changes).partition { |change| auto_applicable_change?(change) }
+    else
+                                        [ [], Array(sanitized_changes) ]
+    end
+
+    assistant_message = nil
+    merged_pending = nil
+
+    ActiveRecord::Base.transaction do
+      session.with_lock do
+        applied_items, fallback_changes = apply_auto_changes_with_snapshots!(auto_candidates)
+        all_review_changes = fallback_changes + review_changes
+
+        applied_ingredient_ids = applied_items.map { |item| item["ingredient_id"].to_i }.to_set
+        remaining_existing = Array(session.pending_pantry_changes).reject do |pending_item|
+          pending_item.is_a?(Hash) &&
+            !ad_hoc_change?(pending_item) &&
+            pending_item["ingredient_id"].present? &&
+            applied_ingredient_ids.include?(pending_item["ingredient_id"].to_i)
+        end
+
+        merged_pending = merge_pending_changes(remaining_existing, all_review_changes)
+        applied_batch = if applied_items.any?
+                          {
+                            "applied_at" => Time.current.iso8601(6),
+                            "undone_at" => nil,
+                            "items" => applied_items
+                          }
+        else
+                          {}
+        end
+
+        session.ai_chat_messages.create!(role: "user", content: user_text)
+        assistant_message = session.ai_chat_messages.create!(
+          role: "assistant",
+          content: reply.presence || I18n.t("ai_chat_sessions.pantry.default_reply"),
+          pantry_applied_batch: applied_batch
+        )
+        session.update!(pending_pantry_changes: merged_pending)
+      end
+    end
+
+    { assistant_message: assistant_message, pending_changes: merged_pending }
+  end
+
+  # Checks whether a sanitized change qualifies for safe auto-apply (existing catalog ingredient + high confidence).
+  #
+  # @param change [Hash]
+  # @return [Boolean]
+  def auto_applicable_change?(change)
+    change.is_a?(Hash) &&
+      !ad_hoc_change?(change) &&
+      change["is_new"] == false &&
+      change["ingredient_id"].present? &&
+      change["confidence"] == "high" &&
+      Ingredient::STOCK_STATUSES.include?(change["stock_status"].to_s)
+  end
+
+  # Locks and updates eligible existing catalog ingredients, capturing exact previous-state snapshots.
+  # Any change whose ingredient was concurrently deleted is returned as a fallback for manual confirmation.
+  #
+  # @param candidates [Array<Hash>]
+  # @return [Array(Array<Hash>, Array<Hash>)] [applied_items, fallback_changes]
+  def apply_auto_changes_with_snapshots!(candidates)
+    deduped = merge_pending_changes([], candidates)
+    return [ [], [] ] if deduped.empty?
+
+    target_ids = deduped.filter_map { |c| c["ingredient_id"].presence&.to_i }.uniq.sort
+    locked_by_id = Ingredient.where(id: target_ids).order(:id).lock.index_by(&:id)
+
+    applied_items = []
+    fallback_changes = []
+
+    deduped.each do |change|
+      ingredient = locked_by_id[change["ingredient_id"].to_i]
+      unless ingredient
+        fallback_changes << change.merge("ingredient_id" => nil, "is_new" => true, "confidence" => "low")
+        next
+      end
+
+      before_status = ingredient.stock_status
+      before_quantity = ingredient.stock_quantity
+      before_updated_at = ingredient.stock_updated_at
+
+      status = change["stock_status"].to_s
+      raw_qty = change["stock_quantity"].to_s.strip.presence
+      quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
+      ingredient.update_stock!(status: status, quantity: quantity)
+
+      applied_items << {
+        "ingredient_id" => ingredient.id,
+        "name" => ingredient.name,
+        "supermarket_section" => ingredient.supermarket_section,
+        "pantry_staple" => ingredient.pantry_staple?,
+        "before" => {
+          "stock_status" => before_status,
+          "stock_quantity" => before_quantity,
+          "stock_updated_at" => before_updated_at&.iso8601(6)
+        },
+        "after" => {
+          "stock_status" => ingredient.stock_status,
+          "stock_quantity" => ingredient.stock_quantity,
+          "stock_updated_at" => ingredient.stock_updated_at&.iso8601(6)
+        }
+      }
+    end
+
+    [ applied_items, fallback_changes ]
+  end
+
+  # Verifies that an ingredient has not been manually modified since the auto-apply snapshot.
+  #
+  # @param ingredient [Ingredient]
+  # @param snapshot [Hash]
+  # @return [Boolean]
+  def ingredient_matches_snapshot?(ingredient, snapshot)
+    ingredient.stock_status == snapshot["stock_status"].to_s &&
+      ingredient.stock_quantity == snapshot["stock_quantity"].presence &&
+      timestamps_match?(ingredient.stock_updated_at, snapshot["stock_updated_at"])
+  end
+
+  # Compares a persisted timestamp against an ISO8601 snapshot string within 1ms tolerance.
+  #
+  # @param current_time [ActiveSupport::TimeWithZone, Time, nil]
+  # @param snapshot_iso [String, nil]
+  # @return [Boolean]
+  def timestamps_match?(current_time, snapshot_iso)
+    return current_time.nil? if snapshot_iso.blank?
+    return false if current_time.nil?
+
+    parsed = Time.zone.parse(snapshot_iso.to_s)
+    return false if parsed.nil?
+
+    (current_time.to_r - parsed.to_r).abs < Rational(1, 1000)
   end
 end

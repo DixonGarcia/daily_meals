@@ -1,5 +1,6 @@
 <% pending_changes = Array(@active_chat_session.pending_pantry_changes) %>
 <% has_pending = pending_changes.any? %>
+<% auto_apply_enabled = @household_setting&.pantry_auto_apply_enabled? %>
 
 <div id="pantry-copilot-panel"
      class="card ai-copilot-card pantry-workspace-card"
@@ -15,7 +16,19 @@
           <%= t('ai_chat_sessions.mode_pantry') %>
         </a>
       </nav>
-      <div class="copilot-session-actions">
+      <div class="copilot-session-actions pantry-session-actions">
+        <%= button_to(
+              auto_apply_enabled ? t("ai_chat_sessions.pantry.auto_apply_active_pill") : t("ai_chat_sessions.pantry.auto_apply_paused_pill"),
+              update_pantry_settings_path,
+              method: :patch,
+              params: {
+                return_to: "pantry_chat",
+                household_setting: { pantry_auto_apply_enabled: auto_apply_enabled ? "0" : "1" }
+              },
+              class: "pantry-auto-apply-pill #{auto_apply_enabled ? 'is-active' : 'is-paused'}",
+              form_class: "copilot-header-action-form",
+              title: t("ai_chat_sessions.pantry.auto_apply_toggle_title")
+            ) %>
         <%= button_to t('ai_chat_sessions.new_chat_short'),
                       ai_chat_sessions_path(mode: 'pantry'),
                       method: :post,
@@ -75,6 +88,61 @@
           <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %>">
             <div class="chat-bubble-text"><%= msg.content %></div>
           </div>
+
+          <% if msg.assistant? && msg.pantry_applied_batch? %>
+            <% applied_items = msg.pantry_applied_items %>
+            <% batch_undone = msg.pantry_batch_undone? %>
+            <% skipped_names = Array(msg.pantry_applied_batch["skipped_names"]) %>
+            <% partial_undo = batch_undone && skipped_names.any? %>
+            <div class="pantry-auto-applied-card <%= 'is-undone' if batch_undone %>"
+                 data-message-id="<%= msg.id %>">
+              <div class="pantry-auto-applied-header">
+                <strong class="pantry-auto-applied-title">
+                  <% if partial_undo %>
+                    <%= t("ai_chat_sessions.pantry.undone_partial_title") %>
+                  <% elsif batch_undone %>
+                    <%= t("ai_chat_sessions.pantry.undone_title") %>
+                  <% else %>
+                    <%= t("ai_chat_sessions.pantry.auto_applied_title", count: applied_items.size) %>
+                  <% end %>
+                </strong>
+                <% if msg.pantry_batch_undoable? %>
+                  <%= button_to t("ai_chat_sessions.pantry.undo_button"),
+                                undo_pantry_ai_chat_session_path(@active_chat_session),
+                                method: :post,
+                                params: { message_id: msg.id },
+                                class: "btn-pantry-undo",
+                                form_class: "pantry-undo-form" %>
+                <% else %>
+                  <span class="pantry-undone-pill">
+                    <%= partial_undo ? t("ai_chat_sessions.pantry.undone_partial_badge") : t("ai_chat_sessions.pantry.undone_badge") %>
+                  </span>
+                <% end %>
+              </div>
+
+              <div class="pantry-auto-applied-list">
+                <% applied_items.each do |item| %>
+                  <% after_status = item.dig("after", "stock_status").to_s %>
+                  <div class="pantry-auto-applied-row <%= 'is-skipped' if item['undo_result'] == 'skipped' %>">
+                    <div class="pantry-auto-applied-info">
+                      <span class="pantry-auto-applied-name"><%= item["name"] %></span>
+                      <span class="pantry-auto-applied-meta">
+                        <%= item["supermarket_section"] %>
+                        <% if item["undo_result"] == "skipped" %>
+                          · <%= t("ai_chat_sessions.pantry.undo_skipped_note") %>
+                        <% end %>
+                      </span>
+                    </div>
+                    <div class="pantry-transition">
+                      <span class="pantry-transition-before"><%= pantry_snapshot_label(item["before"]) %></span>
+                      <span class="pantry-transition-arrow" aria-hidden="true">→</span>
+                      <span class="pantry-status-pill pantry-status-<%= after_status %>"><%= pantry_snapshot_label(item["after"]) %></span>
+                    </div>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
         <% end %>
       <% end %>
 

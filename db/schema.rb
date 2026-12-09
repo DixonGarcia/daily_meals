@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_09_123526) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_09_135214) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -66,6 +66,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_123526) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "proposed_dishes", default: [], null: false
+    t.jsonb "pantry_applied_batch", default: {}, null: false
     t.index ["ai_chat_session_id"], name: "index_ai_chat_messages_on_ai_chat_session_id"
   end
 
@@ -123,6 +124,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_123526) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.boolean "auto_plan_enabled", default: true, null: false
+    t.boolean "pantry_auto_apply_enabled", default: true, null: false
   end
 
   create_table "ingredients", force: :cascade do |t|

@@ -36,6 +36,24 @@ class SettingsController < ApplicationController
     end
   end
 
+  # PATCH /settings/pantry
+  # Toggles high-confidence auto-apply for Pantry Chat (`pantry_auto_apply_enabled`).
+  #
+  # @return [void]
+  def update_pantry
+    @household_setting = HouseholdSetting.current
+    return_path = params[:return_to] == "pantry_chat" ? ai_chat_path(mode: "pantry") : settings_path(tab: "pantry")
+
+    if @household_setting.update(pantry_setting_params)
+      notice_key = @household_setting.pantry_auto_apply_enabled? ? "settings.pantry.auto_apply.enabled_notice" : "settings.pantry.auto_apply.paused_notice"
+      redirect_to return_path, notice: t(notice_key)
+    else
+      @active_tab = "pantry"
+      load_settings_collections(preserve_household: true)
+      render :show, status: :unprocessable_content
+    end
+  end
+
   # PATCH /settings/agent
   # Toggles the Friday scheduled weekly planner autonomy flag (`auto_plan_enabled`).
   #
@@ -86,7 +104,7 @@ class SettingsController < ApplicationController
     when "diet"
       @household_setting ||= HouseholdSetting.current unless preserve_household
     when "pantry"
-      load_pantry_index
+      load_pantry_index(preserve_household: preserve_household)
     when "dishes"
       @dishes = Dish.includes(:ingredients).order(:name)
     when "agent"
@@ -100,8 +118,10 @@ class SettingsController < ApplicationController
 
   # Loads active household pantry items, ad-hoc fridge leftovers, out-of-stock staples, and Quick Add catalog groups.
   #
+  # @param preserve_household [Boolean] Keep @household_setting with validation errors when re-rendering.
   # @return [void]
-  def load_pantry_index
+  def load_pantry_index(preserve_household: false)
+    @household_setting ||= HouseholdSetting.current unless preserve_household
     all_ingredients = Ingredient.order(:name).to_a
     active_items, out_of_stock_items = all_ingredients.partition(&:available_at_home?)
     @out_of_stock_staples = out_of_stock_items.select(&:pantry_staple?)
@@ -143,6 +163,13 @@ class SettingsController < ApplicationController
   # @return [ActionController::Parameters]
   def household_setting_params
     params.expect(household_setting: [ :servings_multiplier, :diet_guidelines ])
+  end
+
+  # Permits strong parameters for toggling Pantry Chat auto-apply using Rails 8 params.expect.
+  #
+  # @return [ActionController::Parameters]
+  def pantry_setting_params
+    params.expect(household_setting: [ :pantry_auto_apply_enabled ])
   end
 
   # Permits strong parameters for toggling scheduled agent autonomy using Rails 8 params.expect.

@@ -340,6 +340,27 @@ es:
       none_selected_alert: "Selecciona al menos un ingrediente para confirmar."
       new_chat_confirm: "Tienes cambios de despensa pendientes por confirmar. ¿Seguro que quieres iniciar un nuevo chat?"
       inventory_update_error: "No se pudo actualizar el estado. Verifica tu conexión e intenta de nuevo."
+      auto_apply_active_pill: "Auto-aplicar: Activo"
+      auto_apply_paused_pill: "Auto-aplicar: Pausado"
+      auto_apply_toggle_title: "Activar o pausar el guardado automático de ingredientes existentes"
+      auto_applied_title:
+        one: "Actualizado automáticamente (1 cambio)"
+        other: "Actualizado automáticamente (%{count} cambios)"
+      undone_title: "Cambios deshechos"
+      undone_partial_title: "Deshecho parcialmente"
+      undo_button: "Deshacer"
+      undone_badge: "Deshecho"
+      undone_partial_badge: "Parcial"
+      undo_skipped_note: "Omitido (editado luego)"
+      undo_notice:
+        one: "Se restauró 1 ingrediente a su estado anterior."
+        other: "Se restauraron %{count} ingredientes a su estado anterior."
+      undo_partial_notice:
+        one: "Se restauró 1 ingrediente. Se omitió por edición manual posterior: %{skipped}."
+        other: "Se restauraron %{count} ingredientes. Se omitieron por edición manual posterior: %{skipped}."
+      undo_conflict_alert: "No se pudo deshacer porque fue modificado manualmente después: %{skipped}."
+      undo_already_undone_alert: "Este lote de cambios ya fue deshecho."
+      undo_not_found_alert: "No se encontró un lote auto-aplicado para deshacer."
     controller:
       created: "Nueva conversación de planificación iniciada."
       pantry_created: "Nueva conversación de despensa iniciada."
@@ -560,6 +581,15 @@ es:
       subtitle: "Consulta y actualiza de un vistazo lo que tienes disponible en tu nevera y despensa."
       open_ai_chat: "🤖 Actualizar con Chat IA"
       open_catalog: "🥕 Catálogo de Ingredientes"
+      auto_apply:
+        title: "Auto-aplicar cambios en Chat de Despensa"
+        hint: "Aplica al instante actualizaciones de alta confianza para ingredientes existentes del catálogo con botón Deshacer. Los ingredientes nuevos y coincidencias dudosas siempre piden confirmación."
+        active_badge: "Activo"
+        paused_badge: "Pausado"
+        pause_button: "Pausar auto-aplicar"
+        enable_button: "Activar auto-aplicar"
+        enabled_notice: "Auto-aplicar en Chat de Despensa activado."
+        paused_notice: "Auto-aplicar en Chat de Despensa pausado. Todos los cambios pedirán confirmación."
       ad_hoc:
         title: "Sobras y preparados en nevera"
         subtitle: "Se priorizan al inicio de la semana sin llenar el catálogo de ingredientes."

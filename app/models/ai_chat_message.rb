@@ -20,4 +20,34 @@ class AiChatMessage < ApplicationRecord
   def assistant?
     role == "assistant"
   end
+
+  # Returns the list of auto-applied pantry change snapshots stored on this message.
+  #
+  # @return [Array<Hash>]
+  def pantry_applied_items
+    return [] unless pantry_applied_batch.is_a?(Hash)
+
+    Array(pantry_applied_batch["items"]).select { |item| item.is_a?(Hash) }
+  end
+
+  # Checks whether this message has an auto-applied pantry change batch.
+  #
+  # @return [Boolean]
+  def pantry_applied_batch?
+    pantry_applied_items.any?
+  end
+
+  # Checks whether the auto-applied pantry batch on this message has already been undone.
+  #
+  # @return [Boolean]
+  def pantry_batch_undone?
+    pantry_applied_batch? && pantry_applied_batch["undone_at"].present?
+  end
+
+  # Checks whether the auto-applied pantry batch on this message can still be undone.
+  #
+  # @return [Boolean]
+  def pantry_batch_undoable?
+    pantry_applied_batch? && !pantry_batch_undone?
+  end
 end

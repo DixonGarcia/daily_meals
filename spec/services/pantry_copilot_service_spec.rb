@@ -354,4 +354,263 @@ RSpec.describe PantryCopilotService do
       expect(existing_leftover.reload.stock_status).to eq("low")
     end
   end
+
+  describe "auto-apply and 1-tap undo" do
+    let!(:plantain) do
+      Ingredient.create!(
+        name: "Plátano maduro",
+        supermarket_section: "Verdulería",
+        pantry_staple: false,
+        stock_status: "low",
+        stock_quantity: "2 unidades",
+        stock_updated_at: Time.zone.local(2026, 12, 2, 10, 0, 0)
+      )
+    end
+
+    it "auto-applies high-confidence existing catalog ingredients, snapshots prior state, and keeps new/low/ad_hoc items pending" do
+      travel_to Time.zone.local(2026, 12, 9, 14, 0, 0) do
+        fake_client = instance_double(GeminiClient)
+        expect(fake_client).to receive(:generate_pantry_update).and_return({
+          reply: "Apliqué pollo y plátano; confirma el aguacate y las sobras.",
+          transcript: nil,
+          changes: [
+            {
+              "item_type" => "ingredient",
+              "ingredient_id" => chicken.id,
+              "name" => "Pechuga de pollo",
+              "supermarket_section" => "Carnicería",
+              "pantry_staple" => false,
+              "stock_status" => "in_stock",
+              "stock_quantity" => "1 kg",
+              "confidence" => "high"
+            },
+            {
+              "item_type" => "ingredient",
+              "ingredient_id" => plantain.id,
+              "name" => "Plátano maduro",
+              "supermarket_section" => "Verdulería",
+              "pantry_staple" => false,
+              "stock_status" => "in_stock",
+              "stock_quantity" => "5 unidades",
+              "confidence" => "high"
+            },
+            {
+              "item_type" => "ingredient",
+              "ingredient_id" => oil.id,
+              "name" => "Aceite vegetal",
+              "supermarket_section" => "Despensa",
+              "pantry_staple" => true,
+              "stock_status" => "low",
+              "stock_quantity" => nil,
+              "confidence" => "low"
+            },
+            {
+              "item_type" => "ingredient",
+              "ingredient_id" => nil,
+              "name" => "Aguacate criollo",
+              "supermarket_section" => "Verdulería",
+              "pantry_staple" => false,
+              "stock_status" => "in_stock",
+              "stock_quantity" => "2 unidades",
+              "confidence" => "high"
+            },
+            {
+              "item_type" => "ad_hoc",
+              "pantry_item_id" => nil,
+              "ingredient_id" => nil,
+              "name" => "Sobras de carne",
+              "supermarket_section" => "Otros",
+              "pantry_staple" => false,
+              "stock_status" => "in_stock",
+              "stock_quantity" => "1 tupper",
+              "confidence" => "high"
+            }
+          ]
+        })
+
+        service = described_class.new(gemini_client: fake_client)
+        assistant_message = service.converse!(session: pantry_session, user_message: "Compré pollo, plátano, aguacate y hay sobras")
+
+        expect(chicken.reload.stock_status).to eq("in_stock")
+        expect(chicken.stock_quantity).to eq("1 kg")
+        expect(plantain.reload.stock_status).to eq("in_stock")
+        expect(plantain.stock_quantity).to eq("5 unidades")
+
+        # Low-confidence, new catalog ingredient, and ad-hoc stay untouched and pending
+        expect(oil.reload.stock_status).to eq("in_stock")
+        expect(Ingredient.find_by(name: "Aguacate criollo")).to be_nil
+        expect(PantryItem.find_by(name: "Sobras de carne")).to be_nil
+
+        pending_names = pantry_session.reload.pending_pantry_changes.map { |c| c["name"] }
+        expect(pending_names).to contain_exactly("Aceite vegetal", "Aguacate criollo", "Sobras de carne")
+
+        batch = assistant_message.reload.pantry_applied_batch
+        expect(batch["items"].size).to eq(2)
+        plantain_snap = batch["items"].find { |i| i["ingredient_id"] == plantain.id }
+        expect(plantain_snap["before"]["stock_status"]).to eq("low")
+        expect(plantain_snap["before"]["stock_quantity"]).to eq("2 unidades")
+        expect(Time.zone.parse(plantain_snap["before"]["stock_updated_at"])).to eq(Time.zone.local(2026, 12, 2, 10, 0, 0))
+        expect(plantain_snap["after"]["stock_status"]).to eq("in_stock")
+        expect(plantain_snap["after"]["stock_quantity"]).to eq("5 unidades")
+      end
+    end
+
+    it "never auto-applies when ingredient_id is hallucinated or when pantry_auto_apply_enabled is false" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Propongo actualizar pollo.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => 999_999,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      msg1 = service.converse!(session: pantry_session, user_message: "Tengo pollo")
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+      expect(msg1.pantry_applied_batch?).to be(false)
+      expect(pantry_session.reload.pending_pantry_changes.size).to eq(1)
+
+      HouseholdSetting.current.update!(pantry_auto_apply_enabled: false)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Propongo actualizar pollo.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      msg2 = service.converse!(session: pantry_session, user_message: "Tengo 1 kg de pollo")
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+      expect(msg2.pantry_applied_batch?).to be(false)
+    end
+
+    it "restores exact stock_status, stock_quantity, and stock_updated_at on #undo_applied_batch! and guards against double undo" do
+      original_plantain_time = plantain.stock_updated_at
+
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Actualicé pollo y plátano.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          },
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => plantain.id,
+            "name" => "Plátano maduro",
+            "supermarket_section" => "Verdulería",
+            "pantry_staple" => false,
+            "stock_status" => "out_of_stock",
+            "stock_quantity" => nil,
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      assistant_message = service.converse!(session: pantry_session, user_message: "Compré pollo y se acabó el plátano")
+
+      result = service.undo_applied_batch!(session: pantry_session, message_id: assistant_message.id)
+      expect(result[:status]).to eq(:undone)
+      expect(result[:restored_count]).to eq(2)
+      expect(result[:skipped_names]).to eq([])
+
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+      expect(chicken.stock_quantity).to be_nil
+      expect(chicken.stock_updated_at).to be_nil
+
+      expect(plantain.reload.stock_status).to eq("low")
+      expect(plantain.stock_quantity).to eq("2 unidades")
+      expect(plantain.stock_updated_at).to be_within(0.001.seconds).of(original_plantain_time)
+
+      expect(assistant_message.reload.pantry_batch_undone?).to be(true)
+
+      second_result = service.undo_applied_batch!(session: pantry_session, message_id: assistant_message.id)
+      expect(second_result[:status]).to eq(:already_undone)
+      expect(second_result[:restored_count]).to eq(0)
+    end
+
+    it "skips manually modified ingredients during #undo_applied_batch! and restores untouched ones (:partial)" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Actualicé pollo y plátano.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          },
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => plantain.id,
+            "name" => "Plátano maduro",
+            "supermarket_section" => "Verdulería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "4 unidades",
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      assistant_message = service.converse!(session: pantry_session, user_message: "Compré pollo y plátanos")
+
+      # User manually modifies chicken after auto-apply
+      travel 5.minutes do
+        chicken.update_stock!(status: "low", quantity: "300g")
+      end
+
+      result = service.undo_applied_batch!(session: pantry_session, message_id: assistant_message.id)
+      expect(result[:status]).to eq(:partial)
+      expect(result[:restored_count]).to eq(1)
+      expect(result[:skipped_names]).to eq([ "Pechuga de pollo" ])
+
+      # Chicken kept the manual edit; plantain was restored
+      expect(chicken.reload.stock_status).to eq("low")
+      expect(chicken.stock_quantity).to eq("300g")
+      expect(plantain.reload.stock_status).to eq("low")
+      expect(plantain.stock_quantity).to eq("2 unidades")
+    end
+
+    it "raises InvalidSessionModeError when #undo_applied_batch! is called on a menu-mode session" do
+      menu_session = AiChatSession.create!(title: "Menú", mode: "menu")
+      expect {
+        described_class.new.undo_applied_batch!(session: menu_session, message_id: 1)
+      }.to raise_error(PantryCopilotService::InvalidSessionModeError)
+    end
+  end
 end

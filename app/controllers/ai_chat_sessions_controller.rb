@@ -1,9 +1,9 @@
 # Manages persisted Gemini AI Copilot chat sessions across two strictly isolated modes:
 # "menu" (3-phase weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
 class AiChatSessionsController < ApplicationController
-  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item apply_pantry discard_pantry]
+  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item apply_pantry discard_pantry undo_pantry]
   before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item apply]
-  before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry]
+  before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry undo_pantry]
 
   rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
     redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited")
@@ -160,6 +160,37 @@ class AiChatSessionsController < ApplicationController
     redirect_to ai_chat_path(mode: "pantry"), notice: t("ai_chat_sessions.pantry.discarded_notice")
   end
 
+  # POST /ai_chat_sessions/:id/undo_pantry
+  # Atomically reverts an auto-applied pantry batch on a specific assistant message using its prior snapshot.
+  #
+  # @return [void]
+  def undo_pantry
+    result = PantryCopilotService.new.undo_applied_batch!(
+      session: @chat_session,
+      message_id: params.expect(:message_id)
+    )
+
+    case result[:status]
+    when :undone
+      redirect_to ai_chat_path(mode: "pantry"),
+                  notice: t("ai_chat_sessions.pantry.undo_notice", count: result[:restored_count])
+    when :partial
+      redirect_to ai_chat_path(mode: "pantry"),
+                  notice: t(
+                    "ai_chat_sessions.pantry.undo_partial_notice",
+                    count: result[:restored_count],
+                    skipped: result[:skipped_names].join(", ")
+                  )
+    when :conflict
+      redirect_to ai_chat_path(mode: "pantry"),
+                  alert: t("ai_chat_sessions.pantry.undo_conflict_alert", skipped: result[:skipped_names].join(", "))
+    when :already_undone
+      redirect_to ai_chat_path(mode: "pantry"), alert: t("ai_chat_sessions.pantry.undo_already_undone_alert")
+    else
+      redirect_to ai_chat_path(mode: "pantry"), alert: t("ai_chat_sessions.pantry.undo_not_found_alert")
+    end
+  end
+
   # DELETE /ai_chat_sessions/:id
   # Removes a persisted chat session and its messages.
   #
@@ -208,6 +239,7 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def load_pantry_workspace
     @active_chat_session = resolve_active_pantry_session
+    @household_setting = HouseholdSetting.current_or_default
     @chat_sessions = []
 
     pantry_items = Ingredient.in_pantry.order(:name).to_a
