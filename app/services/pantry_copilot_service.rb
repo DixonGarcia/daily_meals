@@ -137,7 +137,7 @@ class PantryCopilotService
     { assistant_message: assistant_message, pending_changes: merged_changes }
   end
 
-  # Atomically applies an array of sanitized pantry changes directly to the Ingredient catalog.
+  # Atomically applies an array of sanitized pantry changes directly to Ingredient or PantryItem records.
   #
   # @param sanitized_changes [Array<Hash>] Sanitized change hashes from #extract_pantry_update.
   # @return [Array<Hash>] Applied change records with English keys for API serialization.
@@ -148,40 +148,30 @@ class PantryCopilotService
     applied = []
     ActiveRecord::Base.transaction do
       prefetched_by_id = preload_ingredients_by_id(changes)
+      prefetched_ad_hoc_by_id = preload_pantry_items_by_id(changes)
 
       changes.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
+        next if change["name"].to_s.strip.blank? && change["ingredient_id"].blank? && change["pantry_item_id"].blank?
 
-        ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
-        created = ingredient.previously_new_record?
-        previous_status = ingredient.stock_status
-        raw_qty = change["stock_quantity"].to_s.strip.presence
-        quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
-        ingredient.update_stock!(status: status, quantity: quantity)
-
-        applied << {
-          ingredient_id: ingredient.id,
-          name: ingredient.name,
-          supermarket_section: ingredient.supermarket_section,
-          pantry_staple: ingredient.pantry_staple?,
-          stock_status: ingredient.stock_status,
-          stock_quantity: ingredient.stock_quantity,
-          previous_status: previous_status,
-          created: created
-        }
+        if ad_hoc_change?(change)
+          applied << apply_ad_hoc_change!(change, status: status, prefetched_by_id: prefetched_ad_hoc_by_id)
+        else
+          applied << apply_ingredient_change!(change, status: status, prefetched_by_id: prefetched_by_id)
+        end
       end
     end
 
     applied
   end
 
-  # Atomically applies selected pending pantry changes to the Ingredient catalog
+  # Atomically applies selected pending pantry changes to Ingredient and PantryItem records
   # and clears session.pending_pantry_changes.
   #
   # @param session [AiChatSession]
   # @param selected_change_ids [Array<String>, nil] Optional list of change_ids to apply (nil applies all).
-  # @return [Integer] Number of ingredients updated or created.
+  # @return [Integer] Number of pantry items or ingredients updated or created.
   def apply_pending_changes!(session:, selected_change_ids: nil)
     raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
 
@@ -200,15 +190,18 @@ class PantryCopilotService
     applied_count = 0
     ActiveRecord::Base.transaction do
       prefetched_by_id = preload_ingredients_by_id(changes_to_apply)
+      prefetched_ad_hoc_by_id = preload_pantry_items_by_id(changes_to_apply)
 
       changes_to_apply.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
+        next if change["name"].to_s.strip.blank? && change["ingredient_id"].blank? && change["pantry_item_id"].blank?
 
-        ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
-        raw_qty = change["stock_quantity"].to_s.strip.presence
-        quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
-        ingredient.update_stock!(status: status, quantity: quantity)
+        if ad_hoc_change?(change)
+          apply_ad_hoc_change!(change, status: status, prefetched_by_id: prefetched_ad_hoc_by_id)
+        else
+          apply_ingredient_change!(change, status: status, prefetched_by_id: prefetched_by_id)
+        end
         applied_count += 1
       end
 
@@ -218,7 +211,7 @@ class PantryCopilotService
     applied_count
   end
 
-  # Clears all unconfirmed pending pantry changes from the session without mutating ingredients.
+  # Clears all unconfirmed pending pantry changes from the session without mutating pantry records.
   #
   # @param session [AiChatSession]
   # @return [Boolean]
@@ -263,7 +256,7 @@ class PantryCopilotService
     [ bytes, base_mime ]
   end
 
-  # Builds the grounded pantry system prompt including all EXISTING_INGREDIENTS.
+  # Builds the grounded pantry system prompt including EXISTING_INGREDIENTS and EXISTING_AD_HOC_ITEMS.
   #
   # @return [String]
   def build_pantry_system_instruction
@@ -278,36 +271,55 @@ class PantryCopilotService
       }
     end
 
+    existing_ad_hoc = PantryItem.order(:name).map do |item|
+      {
+        id: item.id,
+        name: item.name,
+        stock_status: item.stock_status,
+        stock_quantity: item.stock_quantity,
+        notes: item.notes
+      }
+    end
+
     <<~PROMPT
       You are the DailyMeals Kitchen Pantry & Fridge Assistant for a Venezuelan household.
       Always write your `reply` in friendly, concise Spanish.
 
       RULES:
       - Parse what the user bought, has on hand, is running low on, or ran out of.
-      - Match each mentioned item against EXISTING_INGREDIENTS below (handle plurals, missing accents, and Venezuelan cuts like "pollo" -> "Pechuga de pollo" when obvious, "plátanos" -> "Plátano maduro", "caraotas", etc.).
-      - When an item matches an existing ingredient, set `ingredient_id` to its exact integer `id`, reuse its exact `name`, `supermarket_section`, and `pantry_staple`.
-      - Only set `ingredient_id` to null when the item truly does not exist in EXISTING_INGREDIENTS.
+      - Classify EVERY change using `item_type`:
+        * `"ingredient"`: reusable raw/cooking ingredients bought at the market (e.g., "Pechuga de pollo", "Plátano maduro", "Arroz", "Tomate", "Aceite").
+        * `"ad_hoc"`: cooked leftovers, prepared meals, homemade sauces, or one-off fridge items that do NOT belong in a reusable recipe ingredient catalog (e.g., "Sobras de pasta", "Salsa preparada", "Arroz cocido de ayer", "Pollo horneado que sobró", "Torta").
+      - For `"ingredient"` items: match against EXISTING_INGREDIENTS below (handle plurals, missing accents, and Venezuelan cuts like "pollo" -> "Pechuga de pollo" when obvious, "plátanos" -> "Plátano maduro", "caraotas", etc.). When matched, set `ingredient_id` to its exact integer `id`, `pantry_item_id` to null, and reuse its exact `name`, `supermarket_section`, and `pantry_staple`. Only set `ingredient_id` to null when the ingredient truly does not exist in EXISTING_INGREDIENTS.
+      - For `"ad_hoc"` items: match against EXISTING_AD_HOC_ITEMS below. When matched, set `pantry_item_id` to its exact integer `id`, `ingredient_id` to null, and reuse its exact `name`. Set `supermarket_section` to "Otros" and `pantry_staple` to false.
       - Allowed `supermarket_section` values: #{Ingredient::SECTIONS.join(', ')}.
       - Allowed `stock_status` values: "in_stock" (comprado / hay), "low" (queda poco), "out_of_stock" (se acabó / agotado).
-      - Set `pantry_staple` to `true` for dry/long-life staples (arroz, aceite, pasta, sal, harina, granos, condimentos, café, azúcar) and `false` for fresh/perishable items (carnes, verduras, frutas, lácteos, pan).
-      - For perishables (`pantry_staple: false`) with `stock_status` "in_stock" or "low", capture human-readable Spanish `stock_quantity` if mentioned (e.g., "1 kg", "4 unidades", "medio paquete"). For `pantry_staple: true` or `out_of_stock`, set `stock_quantity` to null.
+      - Set `pantry_staple` to `true` for dry/long-life staples (arroz, aceite, pasta, sal, harina, granos, condimentos, café, azúcar) and `false` for fresh/perishable items (carnes, verduras, frutas, lácteos, pan) and all `"ad_hoc"` items.
+      - For perishables (`pantry_staple: false`) and `"ad_hoc"` items with `stock_status` "in_stock" or "low", capture human-readable Spanish `stock_quantity` if mentioned (e.g., "1 kg", "4 unidades", "2 porciones", "1 envase"). For `pantry_staple: true` or `out_of_stock`, set `stock_quantity` to null.
       - When audio is provided, transcribe the spoken Spanish accurately into `transcript`. For text turns, set `transcript` to null.
 
       EXISTING_INGREDIENTS (JSON):
       #{existing.to_json}
+
+      EXISTING_AD_HOC_ITEMS (JSON):
+      #{existing_ad_hoc.to_json}
     PROMPT
   end
 
-  # Validates and normalizes proposed changes from Gemini against the database.
+  # Validates and normalizes proposed changes from Gemini against both Ingredient and PantryItem records.
   #
   # @param raw_changes [Array<Hash>]
   # @return [Array<Hash>]
   def sanitize_changes(raw_changes)
-    return [] unless raw_changes.is_a?(Array)
+    return [] unless raw_changes.is_a?(Array) && raw_changes.any?
 
     all_ingredients = Ingredient.all.to_a
-    by_id = all_ingredients.index_by(&:id)
-    by_downcase_name = all_ingredients.index_by { |ing| ing.name.downcase.strip }
+    ing_by_id = all_ingredients.index_by(&:id)
+    ing_by_downcase_name = all_ingredients.index_by { |ing| ing.name.downcase.strip }
+
+    all_ad_hoc = PantryItem.all.to_a
+    ad_hoc_by_id = all_ad_hoc.index_by(&:id)
+    ad_hoc_by_downcase_name = all_ad_hoc.index_by { |item| item.name.downcase.strip }
 
     raw_changes.filter_map do |entry|
       next unless entry.is_a?(Hash)
@@ -318,29 +330,63 @@ class PantryCopilotService
       raw_status = (entry["stock_status"] || entry[:stock_status]).to_s.strip
       next unless Ingredient::STOCK_STATUSES.include?(raw_status)
 
-      raw_id = entry["ingredient_id"] || entry[:ingredient_id]
-      matched = (raw_id.present? ? by_id[raw_id.to_i] : nil) || by_downcase_name[raw_name.downcase]
+      raw_type = (entry["item_type"] || entry[:item_type]).to_s.strip.downcase
+      raw_ing_id = entry["ingredient_id"] || entry[:ingredient_id]
+      raw_ad_hoc_id = entry["pantry_item_id"] || entry[:pantry_item_id]
 
-      pantry_staple = matched ? matched.pantry_staple? : ActiveModel::Type::Boolean.new.cast(entry["pantry_staple"] || entry[:pantry_staple]) || false
-      section = matched ? matched.supermarket_section : Ingredient.normalize_section(entry["supermarket_section"] || entry[:supermarket_section])
+      matched_ing = (raw_ing_id.present? ? ing_by_id[raw_ing_id.to_i] : nil) || ing_by_downcase_name[raw_name.downcase]
+      matched_ad_hoc_by_id = raw_ad_hoc_id.present? ? ad_hoc_by_id[raw_ad_hoc_id.to_i] : nil
+      matched_ad_hoc = matched_ad_hoc_by_id || ad_hoc_by_downcase_name[raw_name.downcase]
+
+      is_ad_hoc = if raw_type == "ad_hoc"
+                    true
+      elsif matched_ing.nil? && matched_ad_hoc_by_id.present?
+                    true
+      elsif raw_type == "ingredient"
+                    false
+      else
+                    matched_ing.nil? && matched_ad_hoc.present?
+      end
+
       raw_qty = (entry["stock_quantity"] || entry[:stock_quantity]).to_s.strip.presence
-      resolved_qty = (pantry_staple || raw_status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
 
-      {
-        "ingredient_id" => matched&.id,
-        "name" => matched ? matched.name : raw_name,
-        "supermarket_section" => section,
-        "pantry_staple" => pantry_staple,
-        "stock_status" => raw_status,
-        "stock_quantity" => resolved_qty,
-        "previous_status" => matched ? matched.stock_status : "out_of_stock",
-        "is_new" => matched.nil?
-      }
+      if is_ad_hoc
+        resolved_qty = raw_status == "out_of_stock" ? nil : raw_qty&.slice(0, 120)
+        {
+          "item_type" => "ad_hoc",
+          "ingredient_id" => nil,
+          "pantry_item_id" => matched_ad_hoc&.id,
+          "name" => matched_ad_hoc ? matched_ad_hoc.name : raw_name.slice(0, 120),
+          "supermarket_section" => nil,
+          "pantry_staple" => false,
+          "stock_status" => raw_status,
+          "stock_quantity" => resolved_qty,
+          "previous_status" => matched_ad_hoc ? matched_ad_hoc.stock_status : "out_of_stock",
+          "is_new" => matched_ad_hoc.nil?
+        }
+      else
+        pantry_staple = matched_ing ? matched_ing.pantry_staple? : ActiveModel::Type::Boolean.new.cast(entry["pantry_staple"] || entry[:pantry_staple]) || false
+        section = matched_ing ? matched_ing.supermarket_section : Ingredient.normalize_section(entry["supermarket_section"] || entry[:supermarket_section])
+        resolved_qty = (pantry_staple || raw_status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
+
+        {
+          "item_type" => "ingredient",
+          "ingredient_id" => matched_ing&.id,
+          "pantry_item_id" => nil,
+          "name" => matched_ing ? matched_ing.name : raw_name,
+          "supermarket_section" => section,
+          "pantry_staple" => pantry_staple,
+          "stock_status" => raw_status,
+          "stock_quantity" => resolved_qty,
+          "previous_status" => matched_ing ? matched_ing.stock_status : "out_of_stock",
+          "is_new" => matched_ing.nil?
+        }
+      end
     end
   end
 
   # Merges new sanitized changes into existing pending_pantry_changes, deduplicating by
-  # ingredient_id or downcased name and assigning stable change_id tokens.
+  # item_type + record id or downcased name and assigning stable change_id tokens.
   #
   # @param existing [Array<Hash>]
   # @param incoming [Array<Hash>]
@@ -352,7 +398,7 @@ class PantryCopilotService
     (Array(existing) + Array(incoming)).each do |item|
       next unless item.is_a?(Hash)
 
-      key = item["ingredient_id"].present? ? "id:#{item['ingredient_id']}" : "name:#{item['name'].to_s.downcase.strip}"
+      key = pending_change_dedupe_key(item)
       if index_by_key.key?(key)
         merged[index_by_key[key]] = item.dup
       else
@@ -366,15 +412,119 @@ class PantryCopilotService
     end
   end
 
+  # Computes a stable deduplication key for a pending change across ingredient and ad_hoc types.
+  #
+  # @param item [Hash]
+  # @return [String]
+  def pending_change_dedupe_key(item)
+    if ad_hoc_change?(item)
+      item["pantry_item_id"].present? ? "ad_hoc:id:#{item['pantry_item_id']}" : "ad_hoc:name:#{item['name'].to_s.downcase.strip}"
+    else
+      item["ingredient_id"].present? ? "id:#{item['ingredient_id']}" : "name:#{item['name'].to_s.downcase.strip}"
+    end
+  end
+
+  # Checks whether a sanitized change hash targets an ad-hoc PantryItem.
+  #
+  # @param change [Hash]
+  # @return [Boolean]
+  def ad_hoc_change?(change)
+    change["item_type"].to_s == "ad_hoc"
+  end
+
   # Preloads existing Ingredients referenced by a batch of change hashes in one query.
   #
   # @param changes [Array<Hash>]
   # @return [Hash{Integer => Ingredient}]
   def preload_ingredients_by_id(changes)
-    ids = changes.filter_map { |change| change["ingredient_id"].presence&.to_i }.uniq
+    ids = changes.reject { |c| ad_hoc_change?(c) }.filter_map { |change| change["ingredient_id"].presence&.to_i }.uniq
     return {} if ids.empty?
 
     Ingredient.where(id: ids).index_by(&:id)
+  end
+
+  # Preloads existing PantryItems referenced by a batch of ad-hoc change hashes in one query.
+  #
+  # @param changes [Array<Hash>]
+  # @return [Hash{Integer => PantryItem}]
+  def preload_pantry_items_by_id(changes)
+    ids = changes.select { |c| ad_hoc_change?(c) }.filter_map { |change| change["pantry_item_id"].presence&.to_i }.uniq
+    return {} if ids.empty?
+
+    PantryItem.where(id: ids).index_by(&:id)
+  end
+
+  # Applies a single catalog Ingredient change and returns its serialized result hash.
+  #
+  # @param change [Hash]
+  # @param status [String]
+  # @param prefetched_by_id [Hash{Integer => Ingredient}]
+  # @return [Hash]
+  def apply_ingredient_change!(change, status:, prefetched_by_id:)
+    ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
+    created = ingredient.previously_new_record?
+    previous_status = ingredient.stock_status
+    raw_qty = change["stock_quantity"].to_s.strip.presence
+    quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
+    ingredient.update_stock!(status: status, quantity: quantity)
+
+    {
+      item_type: "ingredient",
+      ingredient_id: ingredient.id,
+      name: ingredient.name,
+      supermarket_section: ingredient.supermarket_section,
+      pantry_staple: ingredient.pantry_staple?,
+      stock_status: ingredient.stock_status,
+      stock_quantity: ingredient.stock_quantity,
+      previous_status: previous_status,
+      created: created
+    }
+  end
+
+  # Applies a single ad-hoc PantryItem change without touching the Ingredient catalog.
+  #
+  # @param change [Hash]
+  # @param status [String]
+  # @param prefetched_by_id [Hash{Integer => PantryItem}]
+  # @return [Hash]
+  def apply_ad_hoc_change!(change, status:, prefetched_by_id:)
+    item = resolve_pantry_item_for_change!(change, prefetched_by_id: prefetched_by_id)
+    created = item.previously_new_record?
+    previous_status = created ? "out_of_stock" : item.stock_status
+    raw_qty = change["stock_quantity"].to_s.strip.presence
+    quantity = status == "out_of_stock" ? nil : raw_qty&.slice(0, 120)
+    item.update_stock!(status: status, quantity: quantity)
+
+    {
+      item_type: "ad_hoc",
+      pantry_item_id: item.id,
+      ingredient_id: nil,
+      name: item.name,
+      supermarket_section: nil,
+      pantry_staple: false,
+      stock_status: item.stock_status,
+      stock_quantity: item.stock_quantity,
+      previous_status: previous_status,
+      created: created
+    }
+  end
+
+  # Finds or creates the PantryItem referenced by a sanitized ad-hoc change.
+  #
+  # @param change [Hash]
+  # @param prefetched_by_id [Hash{Integer => PantryItem}]
+  # @return [PantryItem]
+  def resolve_pantry_item_for_change!(change, prefetched_by_id: {})
+    if change["pantry_item_id"].present?
+      pantry_item_id = change["pantry_item_id"].to_i
+      found = prefetched_by_id[pantry_item_id] || PantryItem.find_by(id: pantry_item_id)
+      return found if found
+    end
+
+    PantryItem.find_or_create_normalized!(
+      name: change["name"].to_s.strip.slice(0, 120),
+      stock_status: change["stock_status"].to_s
+    )
   end
 
   # Finds or creates the Ingredient referenced by a sanitized pending change.

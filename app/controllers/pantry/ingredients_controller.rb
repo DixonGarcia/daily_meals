@@ -86,16 +86,20 @@ class Pantry::IngredientsController < ApplicationController
   end
 
   # POST /pantry/clear_stale
-  # Atomically marks all stale non-staple perishables (> 7 days old) as out_of_stock.
+  # Atomically marks all stale non-staple perishables and stale ad-hoc leftovers (> 7 days old) as out_of_stock.
   #
   # @return [void]
   def clear_stale
     cleared_count = 0
 
     ActiveRecord::Base.transaction do
-      stale_items = Ingredient.stale_perishables.to_a
-      stale_items.each do |ingredient|
+      Ingredient.stale_perishables.to_a.each do |ingredient|
         ingredient.update_stock!(status: "out_of_stock", quantity: nil)
+        cleared_count += 1
+      end
+
+      PantryItem.stale_perishables.to_a.each do |item|
+        item.update_stock!(status: "out_of_stock", quantity: nil)
         cleared_count += 1
       end
     end

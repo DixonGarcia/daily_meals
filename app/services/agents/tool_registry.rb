@@ -22,7 +22,7 @@ module Agents
       [
         {
           name: "get_pantry_inventory",
-          description: "Reads current household fridge and pantry inventory (in_stock, low, and aging perishable items).",
+          description: "Reads current household fridge and pantry inventory (catalog in_stock, low, aging perishables, and ad_hoc_items leftovers/prepared items).",
           parameters: {
             type: "OBJECT",
             properties: {}
@@ -184,7 +184,7 @@ module Agents
 
     private
 
-    # Reads active pantry ingredients grouped by in_stock, low, and stale_perishables.
+    # Reads active pantry ingredients and ad-hoc fridge leftovers grouped by status and freshness.
     #
     # @return [Hash]
     def tool_get_pantry_inventory
@@ -202,22 +202,48 @@ module Agents
         }
       end
 
+      ad_hoc_items = PantryItem.in_pantry.ordered_for_pantry.map do |item|
+        {
+          id: item.id,
+          name: item.name,
+          stock_status: item.stock_status,
+          stock_quantity: item.stock_quantity,
+          notes: item.notes,
+          age_days: item.stock_age_days,
+          stale_perishable: item.stale_perishable?
+        }
+      end
+
       in_stock = serialized.select { |i| i[:stock_status] == "in_stock" }
       low = serialized.select { |i| i[:stock_status] == "low" }
       stale = serialized.select { |i| i[:stale_perishable] }
+      stale_count = stale.size + ad_hoc_items.count { |i| i[:stale_perishable] }
+
+      summary = if ad_hoc_items.any?
+                  I18n.t(
+                    "agent_runs.tool_summaries.pantry_inventory_with_ad_hoc",
+                    in_stock: in_stock.size,
+                    low: low.size,
+                    ad_hoc: ad_hoc_items.size,
+                    stale: stale_count
+                  )
+      else
+                  I18n.t(
+                    "agent_runs.tool_summaries.pantry_inventory",
+                    in_stock: in_stock.size,
+                    low: low.size,
+                    stale: stale_count
+                  )
+      end
 
       {
         status: "ok",
-        summary: I18n.t(
-          "agent_runs.tool_summaries.pantry_inventory",
-          in_stock: in_stock.size,
-          low: low.size,
-          stale: stale.size
-        ),
+        summary: summary,
         payload: {
           in_stock: in_stock,
           low: low,
-          stale_perishables: stale
+          stale_perishables: stale,
+          ad_hoc_items: ad_hoc_items
         }
       }
     end

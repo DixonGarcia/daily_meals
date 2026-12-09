@@ -350,4 +350,12 @@ RSpec.describe GeminiClient do
       expect(result[:usage]).to eq({ input_tokens: 410, output_tokens: 55 })
     end
   end
+
+  describe "PANTRY_CHANGE_ITEM_SCHEMA" do
+    it "requires item_type constrained to ingredient or ad_hoc" do
+      item_type_schema = described_class::PANTRY_CHANGE_ITEM_SCHEMA.dig(:properties, :item_type)
+      expect(described_class::PANTRY_CHANGE_ITEM_SCHEMA[:required]).to include("item_type")
+      expect(item_type_schema[:enum]).to contain_exactly("ingredient", "ad_hoc")
+    end
+  end
 end
