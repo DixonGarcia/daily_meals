@@ -1,6 +1,7 @@
 <div class="settings-container">
   <div class="header-actions settings-header-row">
     <h2 class="section-title"><%= t('settings.show.title') %></h2>
+    <%= button_to t('settings.show.logout'), session_path, method: :delete, class: "settings-logout-btn" %>
   </div>
 
   <div class="settings-tabs" role="tablist">

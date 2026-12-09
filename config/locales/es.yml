@@ -366,6 +366,13 @@ es:
     settings: "⚙️ Configuración"
     login: "🔑 Entrar"
     logout: "🚪 Salir"
+    app_nav:
+      aria_label: "Navegación principal de la app"
+      calendar: "Calendario"
+      shopping_list: "Compras"
+      ai_chat: "Chat IA"
+      settings: "Ajustes"
+      login: "Entrar"
   shopping_lists:
     show:
       title: "🛒 Lista de Compras"
@@ -455,6 +462,7 @@ es:
   settings:
     show:
       title: "⚙️ Configuración"
+      logout: "Cerrar sesión"
       tabs:
         diet: "🥗 Dieta y Hogar"
         pantry: "🥫 Despensa"
@@ -610,7 +618,7 @@ es:
       password_placeholder: "Ingresa tu clave secreta..."
       toggle_password: "Mostrar u ocultar clave"
       submit: "🔓 Entrar a DailyMeals"
-      persistence_note: "📱 Tu sesión se mantendrá activa en este dispositivo por 60 días."
+      persistence_note: "📱 Tu sesión se mantendrá activa en este dispositivo por 1 año mientras uses la app."
     controller:
       signed_in: "¡Bienvenido! Sesión iniciada con éxito."
       signed_out: "Has cerrado sesión correctamente."

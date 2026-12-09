@@ -6853,3 +6853,155 @@ html {
     justify-content: center;
   }
 }
+
+/* =========================================================
+   FEAT-24: Android TWA App Mode — Biteclub Variant A
+   (Edge-to-Edge Bottom Navigation + Zero Top Nav)
+   ========================================================= */
+
+:root {
+  --app-bottom-nav-height: 60px;
+}
+
+.settings-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.48rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-family: var(--font-family-title);
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.settings-logout-btn:hover,
+.settings-logout-btn:focus-visible {
+  border-color: var(--color-primary);
+  background: var(--color-body-alt);
+  outline: none;
+}
+
+.app-bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 95;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  min-height: var(--app-bottom-nav-height);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--color-body);
+  border-top: 1px solid var(--color-border);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.04);
+}
+
+.app-bottom-nav-item {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.45rem 0.25rem;
+  color: var(--color-subtitle);
+  font-family: var(--font-family-title);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.1;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.15s ease;
+}
+
+.app-bottom-nav-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.app-bottom-nav-item.active {
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+
+.app-bottom-nav-item.active::before {
+  background: var(--color-primary);
+}
+
+.app-bottom-nav-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.app-bottom-nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* App Mode layout & fixed-dock coordination */
+body.app-mode .main-content {
+  padding-top: 1.1rem;
+  padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1.25rem);
+}
+
+body.app-mode .shopping-workspace {
+  padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 5rem);
+}
+
+body.app-mode .shopping-bottom-dock {
+  bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  z-index: 85;
+}
+
+body.app-mode .shopping-toast {
+  top: 1rem;
+}
+
+body.app-mode .main-content.main-content-chat {
+  padding: 0;
+  max-width: none;
+  height: calc(100dvh - var(--app-bottom-nav-height) - env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body.app-mode .main-content.main-content-chat .ai-chat-page {
+  max-width: 780px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+/* Hide bottom nav while Android virtual keyboard is open */
+body.app-mode.app-keyboard-open .app-bottom-nav {
+  display: none;
+}
+
+body.app-mode.app-keyboard-open .main-content.main-content-chat {
+  height: 100dvh;
+}
+
+body.app-mode.app-keyboard-open .shopping-bottom-dock {
+  bottom: 0;
+}

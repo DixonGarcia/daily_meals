@@ -25,31 +25,33 @@
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
   </head>
 
-  <body>
-    <!-- Navbar -->
-    <nav class="app-nav">
-      <div class="nav-container">
-        <a href="<%= root_path %>" class="nav-logo">
-          <span class="logo-emoji">🍳</span>
-          <span class="logo-text">DailyMeals</span>
-        </a>
-        <div class="nav-links">
-          <a href="<%= root_path %>" class="nav-link <%= 'active' if controller_name == 'meal_plans' %>"><%= t('layout.calendar') %></a>
-          <a href="<%= shopping_list_path %>" class="nav-link <%= 'active' if controller_name == 'shopping_lists' %>"><%= t('layout.shopping_list') %></a>
-          <% if authenticated? %>
-            <a href="<%= ai_chat_path %>" class="nav-link <%= 'active' if %w[ai_chat_sessions ai_chat_messages agent_runs].include?(controller_name) %>"><%= t('layout.ai_chat') %></a>
-            <a href="<%= settings_path %>" class="nav-link <%= 'active' if %w[settings api_keys dishes ingredients].include?(controller_name) %>"><%= t('layout.settings') %></a>
-            <div class="nav-logout-wrapper">
-              <%= button_to t('layout.logout'), session_path, method: :delete, class: "nav-logout-btn" %>
-            </div>
-          <% else %>
-            <div class="nav-logout-wrapper">
-              <a href="<%= new_session_path %>" class="nav-login-btn"><%= t('layout.login') %></a>
-            </div>
-          <% end %>
+  <body<% if app_mode? %> class="app-mode"<% end %>>
+    <% unless app_mode? %>
+      <!-- Navbar -->
+      <nav class="app-nav">
+        <div class="nav-container">
+          <a href="<%= root_path %>" class="nav-logo">
+            <span class="logo-emoji">🍳</span>
+            <span class="logo-text">DailyMeals</span>
+          </a>
+          <div class="nav-links">
+            <a href="<%= root_path %>" class="nav-link <%= 'active' if controller_name == 'meal_plans' %>"><%= t('layout.calendar') %></a>
+            <a href="<%= shopping_list_path %>" class="nav-link <%= 'active' if controller_name == 'shopping_lists' %>"><%= t('layout.shopping_list') %></a>
+            <% if authenticated? %>
+              <a href="<%= ai_chat_path %>" class="nav-link <%= 'active' if %w[ai_chat_sessions ai_chat_messages agent_runs].include?(controller_name) %>"><%= t('layout.ai_chat') %></a>
+              <a href="<%= settings_path %>" class="nav-link <%= 'active' if %w[settings api_keys dishes ingredients].include?(controller_name) %>"><%= t('layout.settings') %></a>
+              <div class="nav-logout-wrapper">
+                <%= button_to t('layout.logout'), session_path, method: :delete, class: "nav-logout-btn" %>
+              </div>
+            <% else %>
+              <div class="nav-logout-wrapper">
+                <a href="<%= new_session_path %>" class="nav-login-btn"><%= t('layout.login') %></a>
+              </div>
+            <% end %>
+          </div>
         </div>
-      </div>
-    </nav>
+      </nav>
+    <% end %>
 
     <!-- Main Container -->
     <main class="main-content <%= content_for(:main_class) %>">
@@ -63,6 +65,8 @@
 
       <%= yield %>
     </main>
+
+    <%= render "layouts/app_bottom_nav" if app_mode? %>
 
     <script>
       (function() {
@@ -85,6 +89,15 @@
             event.preventDefault();
           }
         }, true);
+
+        // Hide fixed App Mode bottom nav while the mobile virtual keyboard is open
+        if (document.body.classList.contains("app-mode") && window.visualViewport) {
+          const syncKeyboardState = function() {
+            const keyboardOpen = (window.innerHeight - window.visualViewport.height) > 150;
+            document.body.classList.toggle("app-keyboard-open", keyboardOpen);
+          };
+          window.visualViewport.addEventListener("resize", syncKeyboardState);
+        }
 
         if ("serviceWorker" in navigator) {
           window.addEventListener("load", function() {

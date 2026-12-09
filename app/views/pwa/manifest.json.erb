@@ -16,10 +16,36 @@
   ],
   "shortcuts": [
     {
-      "name": "Actualizar Despensa",
+      "name": "Chat IA",
+      "short_name": "Chat IA",
+      "description": "Planifica tu menú semanal conversando con la IA",
+      "url": "/ai_chat?source=app",
+      "icons": [
+        {
+          "src": "/icon.png?v=2",
+          "type": "image/png",
+          "sizes": "512x512"
+        }
+      ]
+    },
+    {
+      "name": "Despensa (voz)",
       "short_name": "Despensa",
       "description": "Actualiza tu nevera y despensa por voz o texto",
-      "url": "/ai_chat?mode=pantry",
+      "url": "/ai_chat?mode=pantry&source=app",
+      "icons": [
+        {
+          "src": "/icon.png?v=2",
+          "type": "image/png",
+          "sizes": "512x512"
+        }
+      ]
+    },
+    {
+      "name": "Lista de Compras",
+      "short_name": "Compras",
+      "description": "Abre la lista de compras semanal del mercado",
+      "url": "/shopping_list?source=app",
       "icons": [
         {
           "src": "/icon.png?v=2",
@@ -29,7 +55,7 @@
       ]
     }
   ],
-  "start_url": "/",
+  "start_url": "/?source=app",
   "display": "standalone",
   "scope": "/",
   "description": "Planificador semanal de comidas y lista de compras.",
