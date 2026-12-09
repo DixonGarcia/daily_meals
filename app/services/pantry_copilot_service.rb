@@ -15,7 +15,22 @@ class PantryCopilotService
     audio/ogg
     audio/wav
     audio/x-m4a
+    audio/aac
   ].freeze
+
+  # Canonical MIME aliases normalized before sending inline audio to Gemini.
+  AUDIO_MIME_ALIASES = {
+    "audio/m4a" => "audio/mp4"
+  }.freeze
+
+  # Normalizes a raw Content-Type header to its canonical lowercase base MIME type.
+  #
+  # @param raw_mime [String, nil] Raw Content-Type or MIME string.
+  # @return [String] Normalized base MIME type.
+  def self.normalize_audio_mime_type(raw_mime)
+    base = raw_mime.to_s.split(";").first.to_s.strip.downcase
+    AUDIO_MIME_ALIASES.fetch(base, base)
+  end
 
   # Initializes the service with an optional GeminiClient dependency.
   #
@@ -46,36 +61,119 @@ class PantryCopilotService
 
     cleaned_message = user_message.to_s.strip
     history = session.ai_chat_messages.last(12).map { |msg| { role: msg.role, content: msg.content } }
-    history << { role: "user", content: cleaned_message } if cleaned_message.present? && audio_bytes.nil?
-
-    response = client.generate_pantry_update(
-      system_instruction: build_pantry_system_instruction,
-      messages: history,
+    extraction = extract_pantry_update(
+      user_message: cleaned_message,
       audio_bytes: audio_bytes,
-      audio_mime_type: audio_mime_type
+      audio_mime_type: audio_mime_type,
+      history: history
     )
 
-    sanitized_changes = sanitize_changes(response[:changes])
-    merged_changes = merge_pending_changes(session.pending_pantry_changes, sanitized_changes)
-
     persisted_user_text = if audio_bytes.present?
-                            transcript = response[:transcript].presence || I18n.t("ai_chat_sessions.pantry.voice_note_fallback")
+                            transcript = extraction[:transcript].presence || I18n.t("ai_chat_sessions.pantry.voice_note_fallback")
                             "🎤 #{transcript}"
     else
                             cleaned_message
     end
 
+    stage_changes!(
+      session: session,
+      user_text: persisted_user_text,
+      reply: extraction[:reply],
+      sanitized_changes: extraction[:changes]
+    ).fetch(:assistant_message)
+  end
+
+  # Extracts and sanitizes structured pantry changes from Spanish text or in-memory audio
+  # using Gemini Flash-Lite without mutating the database.
+  #
+  # @param user_message [String, nil] Optional Spanish text message.
+  # @param audio_bytes [String, nil] Optional validated raw audio bytes.
+  # @param audio_mime_type [String, nil] Optional validated base audio MIME type.
+  # @param history [Array<Hash>] Prior conversation turns for multi-turn chat sessions.
+  # @return [Hash] Structured hash containing :reply, :transcript, and sanitized :changes.
+  def extract_pantry_update(user_message: nil, audio_bytes: nil, audio_mime_type: nil, history: [])
+    cleaned_message = user_message.to_s.strip
+    turns = Array(history).dup
+    turns << { role: "user", content: cleaned_message } if cleaned_message.present? && audio_bytes.nil?
+
+    response = client.generate_pantry_update(
+      system_instruction: build_pantry_system_instruction,
+      messages: turns,
+      audio_bytes: audio_bytes,
+      audio_mime_type: audio_mime_type
+    )
+
+    {
+      reply: response[:reply].presence || I18n.t("ai_chat_sessions.pantry.default_reply"),
+      transcript: response[:transcript].presence,
+      changes: sanitize_changes(response[:changes])
+    }
+  end
+
+  # Persists user/assistant messages and merges sanitized pending pantry changes into a pantry session.
+  #
+  # @param session [AiChatSession] Target pantry-mode session.
+  # @param user_text [String] Persisted user message or prefixed transcript.
+  # @param reply [String] Assistant reply text in Spanish.
+  # @param sanitized_changes [Array<Hash>] Sanitized change hashes to merge.
+  # @return [Hash] Hash containing :assistant_message and :pending_changes.
+  # @raise [InvalidSessionModeError] if session is not in pantry mode.
+  def stage_changes!(session:, user_text:, reply:, sanitized_changes:)
+    raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
+
     assistant_message = nil
-    ActiveRecord::Base.transaction do
-      session.ai_chat_messages.create!(role: "user", content: persisted_user_text)
+    merged_changes = nil
+
+    session.with_lock do
+      merged_changes = merge_pending_changes(session.pending_pantry_changes, sanitized_changes)
+      session.ai_chat_messages.create!(role: "user", content: user_text)
       assistant_message = session.ai_chat_messages.create!(
         role: "assistant",
-        content: response[:reply].presence || I18n.t("ai_chat_sessions.pantry.default_reply")
+        content: reply.presence || I18n.t("ai_chat_sessions.pantry.default_reply")
       )
       session.update!(pending_pantry_changes: merged_changes)
     end
 
-    assistant_message
+    { assistant_message: assistant_message, pending_changes: merged_changes }
+  end
+
+  # Atomically applies an array of sanitized pantry changes directly to the Ingredient catalog.
+  #
+  # @param sanitized_changes [Array<Hash>] Sanitized change hashes from #extract_pantry_update.
+  # @return [Array<Hash>] Applied change records with English keys for API serialization.
+  def apply_sanitized_changes!(sanitized_changes)
+    changes = merge_pending_changes([], Array(sanitized_changes).select { |c| c.is_a?(Hash) })
+    return [] if changes.empty?
+
+    applied = []
+    ActiveRecord::Base.transaction do
+      prefetched_by_id = preload_ingredients_by_id(changes)
+
+      changes.each do |change|
+        status = change["stock_status"].to_s
+        next unless Ingredient::STOCK_STATUSES.include?(status)
+
+        ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
+        created = ingredient.previously_new_record?
+        previous_status = ingredient.stock_status
+        raw_qty = change["stock_quantity"].to_s.strip.presence
+        quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
+        ingredient.update_stock!(status: status, quantity: quantity)
+
+        applied << {
+          ingredient_id: ingredient.id,
+          name: ingredient.name,
+          supermarket_section: ingredient.supermarket_section,
+          pantry_staple: ingredient.pantry_staple?,
+          stock_status: ingredient.stock_status,
+          stock_quantity: ingredient.stock_quantity,
+          previous_status: previous_status,
+          created: created
+        }
+      end
+    end
+
+    applied
   end
 
   # Atomically applies selected pending pantry changes to the Ingredient catalog
@@ -101,13 +199,15 @@ class PantryCopilotService
 
     applied_count = 0
     ActiveRecord::Base.transaction do
+      prefetched_by_id = preload_ingredients_by_id(changes_to_apply)
+
       changes_to_apply.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
 
-        ingredient = resolve_ingredient_for_change!(change)
+        ingredient = resolve_ingredient_for_change!(change, prefetched_by_id: prefetched_by_id)
         raw_qty = change["stock_quantity"].to_s.strip.presence
-        quantity = change["pantry_staple"] || status == "out_of_stock" ? nil : raw_qty&.slice(0, 120)
+        quantity = (ingredient.pantry_staple? || status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
         ingredient.update_stock!(status: status, quantity: quantity)
         applied_count += 1
       end
@@ -145,7 +245,7 @@ class PantryCopilotService
   # @raise [InvalidAudioError]
   def extract_and_validate_audio!(upload)
     raw_mime = upload.respond_to?(:content_type) ? upload.content_type.to_s : ""
-    base_mime = raw_mime.split(";").first.to_s.strip.downcase
+    base_mime = self.class.normalize_audio_mime_type(raw_mime)
 
     unless ALLOWED_AUDIO_MIME_TYPES.include?(base_mime)
       raise InvalidAudioError, "Unsupported audio MIME type: #{base_mime}"
@@ -266,20 +366,40 @@ class PantryCopilotService
     end
   end
 
+  # Preloads existing Ingredients referenced by a batch of change hashes in one query.
+  #
+  # @param changes [Array<Hash>]
+  # @return [Hash{Integer => Ingredient}]
+  def preload_ingredients_by_id(changes)
+    ids = changes.filter_map { |change| change["ingredient_id"].presence&.to_i }.uniq
+    return {} if ids.empty?
+
+    Ingredient.where(id: ids).index_by(&:id)
+  end
+
   # Finds or creates the Ingredient referenced by a sanitized pending change.
   #
   # @param change [Hash]
+  # @param prefetched_by_id [Hash{Integer => Ingredient}]
   # @return [Ingredient]
-  def resolve_ingredient_for_change!(change)
+  def resolve_ingredient_for_change!(change, prefetched_by_id: {})
     if change["ingredient_id"].present?
-      found = Ingredient.find_by(id: change["ingredient_id"])
+      ingredient_id = change["ingredient_id"].to_i
+      found = prefetched_by_id[ingredient_id] || Ingredient.find_by(id: ingredient_id)
       return found if found
     end
 
-    Ingredient.find_or_create_normalized!(
-      name: change["name"],
-      supermarket_section: change["supermarket_section"],
-      pantry_staple: ActiveModel::Type::Boolean.new.cast(change["pantry_staple"]) || false
-    )
+    ActiveRecord::Base.transaction(requires_new: true) do
+      Ingredient.find_or_create_normalized!(
+        name: change["name"],
+        supermarket_section: change["supermarket_section"],
+        pantry_staple: ActiveModel::Type::Boolean.new.cast(change["pantry_staple"]) || false
+      )
+    end
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    existing = Ingredient.where("LOWER(name) = ?", change["name"].to_s.strip.downcase).first
+    return existing if existing
+
+    raise
   end
 end
