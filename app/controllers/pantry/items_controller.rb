@@ -29,11 +29,13 @@ class Pantry::ItemsController < ApplicationController
         stock_quantity: item_params[:stock_quantity],
         notes: item_params[:notes]
       )
-      item.update_stock!(
-        status: target_status,
-        quantity: item_params.key?(:stock_quantity) ? item_params[:stock_quantity] : :keep,
-        notes: item_params.key?(:notes) ? item_params[:notes] : :keep
-      )
+      unless item.previously_new_record?
+        item.update_stock!(
+          status: target_status,
+          quantity: item_params.key?(:stock_quantity) ? item_params[:stock_quantity] : :keep,
+          notes: item_params.key?(:notes) ? item_params[:notes] : :keep
+        )
+      end
     end
 
     respond_to do |format|

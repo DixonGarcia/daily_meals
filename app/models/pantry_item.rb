@@ -53,8 +53,11 @@ class PantryItem < ApplicationRecord
         notes: notes
       )
     end
-  rescue ActiveRecord::RecordNotUnique
-    where("LOWER(name) = ?", cleaned_name.downcase).first!
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+    found = where("LOWER(name) = ?", cleaned_name.downcase).first
+    return found if found
+
+    raise
   end
 
   # Checks whether this ad-hoc item is currently in stock at home.

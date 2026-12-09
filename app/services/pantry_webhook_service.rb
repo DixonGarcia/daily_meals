@@ -29,7 +29,7 @@ class PantryWebhookService
   end
 
   # Extracts structured pantry changes from text or audio and either applies them atomically
-  # to the Ingredient catalog ("apply") or stages them in an active pantry AiChatSession ("queue").
+  # to Ingredient and PantryItem records ("apply") or stages them in an active pantry AiChatSession ("queue").
   # Raw audio bytes are held only in memory for the Gemini request and discarded immediately.
   #
   # @param text [String, nil] Optional natural-language Spanish update.

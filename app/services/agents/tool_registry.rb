@@ -22,7 +22,7 @@ module Agents
       [
         {
           name: "get_pantry_inventory",
-          description: "Reads current household fridge and pantry inventory (in_stock, low, and aging perishable items).",
+          description: "Reads current household fridge and pantry inventory (catalog in_stock, low, aging perishables, and ad_hoc_items leftovers/prepared items).",
           parameters: {
             type: "OBJECT",
             properties: {}

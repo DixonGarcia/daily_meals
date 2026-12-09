@@ -137,7 +137,7 @@ class PantryCopilotService
     { assistant_message: assistant_message, pending_changes: merged_changes }
   end
 
-  # Atomically applies an array of sanitized pantry changes directly to the Ingredient catalog.
+  # Atomically applies an array of sanitized pantry changes directly to Ingredient or PantryItem records.
   #
   # @param sanitized_changes [Array<Hash>] Sanitized change hashes from #extract_pantry_update.
   # @return [Array<Hash>] Applied change records with English keys for API serialization.
@@ -153,6 +153,7 @@ class PantryCopilotService
       changes.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
+        next if change["name"].to_s.strip.blank? && change["ingredient_id"].blank? && change["pantry_item_id"].blank?
 
         if ad_hoc_change?(change)
           applied << apply_ad_hoc_change!(change, status: status, prefetched_by_id: prefetched_ad_hoc_by_id)
@@ -165,12 +166,12 @@ class PantryCopilotService
     applied
   end
 
-  # Atomically applies selected pending pantry changes to the Ingredient catalog
+  # Atomically applies selected pending pantry changes to Ingredient and PantryItem records
   # and clears session.pending_pantry_changes.
   #
   # @param session [AiChatSession]
   # @param selected_change_ids [Array<String>, nil] Optional list of change_ids to apply (nil applies all).
-  # @return [Integer] Number of ingredients updated or created.
+  # @return [Integer] Number of pantry items or ingredients updated or created.
   def apply_pending_changes!(session:, selected_change_ids: nil)
     raise InvalidSessionModeError, "Session must be in pantry mode" unless session.pantry_mode?
 
@@ -194,6 +195,7 @@ class PantryCopilotService
       changes_to_apply.each do |change|
         status = change["stock_status"].to_s
         next unless Ingredient::STOCK_STATUSES.include?(status)
+        next if change["name"].to_s.strip.blank? && change["ingredient_id"].blank? && change["pantry_item_id"].blank?
 
         if ad_hoc_change?(change)
           apply_ad_hoc_change!(change, status: status, prefetched_by_id: prefetched_ad_hoc_by_id)
@@ -209,7 +211,7 @@ class PantryCopilotService
     applied_count
   end
 
-  # Clears all unconfirmed pending pantry changes from the session without mutating ingredients.
+  # Clears all unconfirmed pending pantry changes from the session without mutating pantry records.
   #
   # @param session [AiChatSession]
   # @return [Boolean]
@@ -309,7 +311,7 @@ class PantryCopilotService
   # @param raw_changes [Array<Hash>]
   # @return [Array<Hash>]
   def sanitize_changes(raw_changes)
-    return [] unless raw_changes.is_a?(Array)
+    return [] unless raw_changes.is_a?(Array) && raw_changes.any?
 
     all_ingredients = Ingredient.all.to_a
     ing_by_id = all_ingredients.index_by(&:id)
@@ -333,9 +335,12 @@ class PantryCopilotService
       raw_ad_hoc_id = entry["pantry_item_id"] || entry[:pantry_item_id]
 
       matched_ing = (raw_ing_id.present? ? ing_by_id[raw_ing_id.to_i] : nil) || ing_by_downcase_name[raw_name.downcase]
-      matched_ad_hoc = (raw_ad_hoc_id.present? ? ad_hoc_by_id[raw_ad_hoc_id.to_i] : nil) || ad_hoc_by_downcase_name[raw_name.downcase]
+      matched_ad_hoc_by_id = raw_ad_hoc_id.present? ? ad_hoc_by_id[raw_ad_hoc_id.to_i] : nil
+      matched_ad_hoc = matched_ad_hoc_by_id || ad_hoc_by_downcase_name[raw_name.downcase]
 
       is_ad_hoc = if raw_type == "ad_hoc"
+                    true
+      elsif matched_ing.nil? && matched_ad_hoc_by_id.present?
                     true
       elsif raw_type == "ingredient"
                     false

@@ -105,5 +105,18 @@ RSpec.describe PantryItem, type: :model do
         expect(created.notes).to eq("Del domingo")
       }.to change(described_class, :count).by(1).and change(Ingredient, :count).by(0)
     end
+
+    it "recovers cleanly if a concurrent insert raises RecordInvalid on uniqueness" do
+      existing = described_class.create!(name: "Sopa de pollo", stock_status: "in_stock")
+      allow(described_class).to receive(:where).and_call_original
+      calls = 0
+      allow(described_class).to receive(:where).with("LOWER(name) = ?", "sopa de pollo") do |*args|
+        calls += 1
+        calls == 1 ? described_class.none : described_class.unscoped.where(*args)
+      end
+
+      found = described_class.find_or_create_normalized!(name: "Sopa de pollo")
+      expect(found.id).to eq(existing.id)
+    end
   end
 end

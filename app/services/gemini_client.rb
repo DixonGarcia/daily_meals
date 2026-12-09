@@ -148,6 +148,7 @@ class GeminiClient
     properties: {
       item_type: {
         type: "STRING",
+        enum: %w[ingredient ad_hoc],
         description: "Classification: 'ingredient' for reusable catalog cooking ingredients, or 'ad_hoc' for cooked leftovers, prepared sauces, or one-off fridge items."
       },
       ingredient_id: { type: "INTEGER", nullable: true },
@@ -158,7 +159,7 @@ class GeminiClient
       stock_status: { type: "STRING" },
       stock_quantity: { type: "STRING", nullable: true }
     },
-    required: %w[name supermarket_section pantry_staple stock_status]
+    required: %w[item_type name supermarket_section pantry_staple stock_status]
   }.freeze
 
   PANTRY_UPDATE_SCHEMA = {

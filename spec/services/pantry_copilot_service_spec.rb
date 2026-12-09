@@ -316,5 +316,42 @@ RSpec.describe PantryCopilotService do
       expect(applied.first[:ingredient_id]).to be_nil
       expect(applied.first[:created]).to be(true)
     end
+
+    it "routes an explicit pantry_item_id match to ad_hoc even if item_type is misclassified and skips malformed entries" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Actualizo las sobras de pasta.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "pantry_item_id" => existing_leftover.id,
+            "ingredient_id" => nil,
+            "name" => "Sobras de pasta",
+            "supermarket_section" => "Otros",
+            "pantry_staple" => false,
+            "stock_status" => "low",
+            "stock_quantity" => "1 porción"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      extraction = service.extract_pantry_update(user_message: "Queda 1 porción de sobras de pasta")
+
+      expect(extraction[:changes].size).to eq(1)
+      expect(extraction[:changes].first["item_type"]).to eq("ad_hoc")
+      expect(extraction[:changes].first["pantry_item_id"]).to eq(existing_leftover.id)
+
+      expect {
+        applied = service.apply_sanitized_changes!([
+          { "item_type" => "ad_hoc", "pantry_item_id" => nil, "name" => "   ", "stock_status" => "in_stock" },
+          extraction[:changes].first
+        ])
+        expect(applied.size).to eq(1)
+        expect(applied.first[:pantry_item_id]).to eq(existing_leftover.id)
+      }.to change(Ingredient, :count).by(0)
+      expect(existing_leftover.reload.stock_status).to eq("low")
+    end
   end
 end
