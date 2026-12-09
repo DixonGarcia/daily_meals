@@ -1,9 +1,32 @@
 <% servings_label = @servings == 1 ? t('shopping_lists.show.person_singular') : t('shopping_lists.show.person_plural') %>
 
-<div class="shopping-workspace" data-week-key="<%= @week_key %>" data-servings="<%= @servings %>" data-servings-label="<%= servings_label %>">
+<div class="shopping-workspace"
+     data-week-key="<%= @week_key %>"
+     data-servings="<%= @servings %>"
+     data-servings-label="<%= servings_label %>"
+     data-sync-enabled="<%= @sync_enabled %>"
+     <% if @sync_enabled %>
+       data-checkoffs-url="<%= shopping_list_checkoffs_path %>"
+       data-sync-url="<%= sync_shopping_list_checkoffs_path %>"
+       data-initial-etag="<%= @initial_etag %>"
+       data-rendered-at="<%= @rendered_at %>"
+       data-initial-checkoffs="<%= @initial_checkoffs.to_json %>"
+     <% end %>>
   <div class="card shopping-hero-card">
     <div class="shopping-hero-top">
-      <h1 class="section-title shopping-page-title"><%= t('shopping_lists.show.title') %></h1>
+      <div class="shopping-hero-title-group">
+        <h1 class="section-title shopping-page-title"><%= t('shopping_lists.show.title') %></h1>
+        <span class="shopping-sync-pill <%= @sync_enabled ? 'is-synced' : 'is-local' %>"
+              id="shopping-sync-pill"
+              role="status"
+              aria-live="polite"
+              aria-label="<%= t('shopping_lists.sync.status_aria') %>">
+          <span class="shopping-sync-dot" aria-hidden="true"></span>
+          <span id="shopping-sync-pill-text">
+            <%= @sync_enabled ? t('shopping_lists.sync.synced') : t('shopping_lists.sync.local_only') %>
+          </span>
+        </span>
+      </div>
       <div class="servings-stepper" role="group" aria-label="<%= t('shopping_lists.show.title') %>">
         <% if @servings > 1 %>
           <a href="<%= shopping_list_path(week: @week.key, servings: @servings - 1) %>" class="stepper-btn" aria-label="<%= t('shopping_lists.show.decrease_servings') %>">−</a>
@@ -18,6 +41,18 @@
         <% end %>
       </div>
     </div>
+
+    <% if @sync_enabled %>
+      <div class="shopping-sync-banner" id="shopping-sync-banner" role="alert" hidden>
+        <span class="shopping-sync-banner-text" id="shopping-sync-banner-text"></span>
+        <button type="button" class="shopping-sync-banner-action" id="btn-sync-retry" hidden>
+          <%= t('shopping_lists.sync.retry_button') %>
+        </button>
+        <a href="<%= new_session_path %>" class="shopping-sync-banner-action" id="link-sync-login" hidden>
+          <%= t('shopping_lists.sync.login_button') %>
+        </a>
+      </div>
+    <% end %>
 
     <nav class="shopping-week-tabs" aria-label="<%= t('shopping_lists.show.week_switcher_aria') %>">
       <a href="<%= shopping_list_path(week: @current_week.key) %>"
@@ -156,8 +191,19 @@
     const weekKey = workspace.dataset.weekKey || "current";
     const servings = workspace.dataset.servings || "2";
     const servingsLabel = workspace.dataset.servingsLabel || "";
+    const syncEnabled = workspace.dataset.syncEnabled === "true";
+    const checkoffsUrl = workspace.dataset.checkoffsUrl || "";
+    const syncUrl = workspace.dataset.syncUrl || "";
+    const initialEtag = workspace.dataset.initialEtag || null;
+    const renderedAt = workspace.dataset.renderedAt || null;
     const checkedStorageKey = "dailymeals_checked_" + weekKey;
+    const queueStorageKey = "dailymeals_sync_queue_" + weekKey;
+    const metaStorageKey = "dailymeals_sync_meta_" + weekKey;
     const extrasStorageKey = "dailymeals_extras_" + weekKey;
+    const POLL_INTERVAL_MS = 8000;
+    const SYNC_DEBOUNCE_MS = 350;
+    const MAX_CHANGES_PER_SYNC = <%= ShoppingListCheckoffSyncService::MAX_CHANGES_PER_SYNC %>;
+    const RATE_LIMIT_BACKOFF_MS = 15000;
 
     const I18N = {
       progressTemplate: "<%= j t('shopping_lists.show.progress_label', done: '__DONE__', total: '__TOTAL__') %>",
@@ -170,7 +216,17 @@
       whatsappExtrasHeader: "<%= j t('shopping_lists.show.whatsapp_extras_header') %>",
       extrasRemove: "<%= j t('shopping_lists.show.extras_remove') %>",
       restockEmpty: "<%= j t('pantry.restock.empty_selection') %>",
-      restockError: "<%= j t('pantry.restock.error') %>"
+      restockError: "<%= j t('pantry.restock.error') %>",
+      syncSynced: "<%= j t('shopping_lists.sync.synced') %>",
+      syncSyncing: "<%= j t('shopping_lists.sync.syncing') %>",
+      syncOffline: "<%= j t('shopping_lists.sync.offline') %>",
+      syncOfflineQueuedOne: "<%= j t('shopping_lists.sync.offline_queued.one') %>",
+      syncOfflineQueuedOther: "<%= j t('shopping_lists.sync.offline_queued.other', count: '__COUNT__') %>",
+      syncSessionExpired: "<%= j t('shopping_lists.sync.session_expired') %>",
+      syncOfflineBanner: "<%= j t('shopping_lists.sync.offline_banner') %>",
+      syncOfflineBannerQueuedOne: "<%= j t('shopping_lists.sync.offline_banner_queued.one') %>",
+      syncOfflineBannerQueuedOther: "<%= j t('shopping_lists.sync.offline_banner_queued.other', count: '__COUNT__') %>",
+      syncSessionExpiredBanner: "<%= j t('shopping_lists.sync.session_expired_banner') %>"
     };
 
     function loadJSON(key, fallback) {
@@ -190,9 +246,389 @@
       }
     }
 
+    function parseInitialCheckoffs() {
+      if (!syncEnabled || !workspace.dataset.initialCheckoffs) return null;
+      try {
+        return JSON.parse(workspace.dataset.initialCheckoffs);
+      } catch (e) {
+        return null;
+      }
+    }
+
     let checkedMap = loadJSON(checkedStorageKey, {});
+    if (!checkedMap || typeof checkedMap !== "object" || Array.isArray(checkedMap)) {
+      checkedMap = {};
+    }
+    let pendingQueue = syncEnabled ? loadJSON(queueStorageKey, {}) : {};
+    if (!pendingQueue || typeof pendingQueue !== "object" || Array.isArray(pendingQueue)) {
+      pendingQueue = {};
+    }
+    let syncMeta = syncEnabled ? loadJSON(metaStorageKey, {}) : {};
+    if (!syncMeta || typeof syncMeta !== "object" || Array.isArray(syncMeta)) {
+      syncMeta = {};
+    }
+    if (!syncMeta.timestamps || typeof syncMeta.timestamps !== "object" || Array.isArray(syncMeta.timestamps)) {
+      syncMeta.timestamps = {};
+    }
     let extrasList = loadJSON(extrasStorageKey, []);
+    if (!Array.isArray(extrasList)) {
+      extrasList = [];
+    }
     let toastTimer = null;
+    let syncDebounceTimer = null;
+    let pollTimer = null;
+    let pollAbortController = null;
+    let syncGeneration = 0;
+    let lastLocalTimestampMs = 0;
+    let rateLimitUntil = 0;
+    let isFlushing = false;
+    let sessionExpired = false;
+    let lastEtag = null;
+    let syncState = syncEnabled ? (navigator.onLine ? "synced" : "offline") : "local";
+
+    const syncPillEl = document.getElementById("shopping-sync-pill");
+    const syncPillTextEl = document.getElementById("shopping-sync-pill-text");
+    const syncBannerEl = document.getElementById("shopping-sync-banner");
+    const syncBannerTextEl = document.getElementById("shopping-sync-banner-text");
+    const syncRetryBtn = document.getElementById("btn-sync-retry");
+    const syncLoginLink = document.getElementById("link-sync-login");
+
+    function pendingQueueCount() {
+      return Object.keys(pendingQueue).length;
+    }
+
+    function abortInFlightPoll() {
+      if (pollAbortController) {
+        pollAbortController.abort();
+        pollAbortController = null;
+      }
+    }
+
+    function nextClientTimestampIso(itemKey) {
+      const knownMs = Number(syncMeta.timestamps[itemKey]) || 0;
+      const nextMs = Math.max(Date.now(), knownMs + 1, lastLocalTimestampMs + 1);
+      lastLocalTimestampMs = nextMs;
+      return new Date(nextMs).toISOString();
+    }
+
+    function recordServerMetadata(serverCheckoffs, serverTime) {
+      if (!syncEnabled) return;
+      if (serverTime && (!syncMeta.lastServerSnapshotAt || serverTime >= syncMeta.lastServerSnapshotAt)) {
+        syncMeta.lastServerSnapshotAt = serverTime;
+      }
+      if (serverCheckoffs && typeof serverCheckoffs === "object") {
+        Object.keys(serverCheckoffs).forEach(function(key) {
+          const entry = serverCheckoffs[key];
+          if (!entry || !entry.client_updated_at) return;
+          const parsedMs = Date.parse(entry.client_updated_at);
+          if (!Number.isNaN(parsedMs)) {
+            const prevMs = Number(syncMeta.timestamps[key]) || 0;
+            if (parsedMs > prevMs) syncMeta.timestamps[key] = parsedMs;
+          }
+        });
+      }
+      saveJSON(metaStorageKey, syncMeta);
+    }
+
+    function overlayPendingQueueOntoCheckedMap() {
+      Object.keys(pendingQueue).forEach(function(key) {
+        const queued = pendingQueue[key];
+        if (queued && queued.checked) {
+          checkedMap[key] = true;
+        } else {
+          delete checkedMap[key];
+        }
+      });
+      saveJSON(checkedStorageKey, checkedMap);
+    }
+
+    function applyServerCheckoffs(serverCheckoffs, serverTime) {
+      if (!serverCheckoffs || typeof serverCheckoffs !== "object") return;
+      recordServerMetadata(serverCheckoffs, serverTime);
+      const nextChecked = {};
+      Object.keys(serverCheckoffs).forEach(function(key) {
+        const entry = serverCheckoffs[key];
+        if (entry && entry.checked) {
+          nextChecked[key] = true;
+        }
+      });
+      checkedMap = nextChecked;
+      overlayPendingQueueOntoCheckedMap();
+    }
+
+    function updateSyncUi() {
+      if (!syncEnabled || !syncPillEl || !syncPillTextEl) return;
+
+      const queuedCount = pendingQueueCount();
+      syncPillEl.classList.remove("is-synced", "is-syncing", "is-offline", "is-expired", "is-local");
+
+      if (sessionExpired) {
+        syncPillEl.classList.add("is-expired");
+        syncPillTextEl.textContent = I18N.syncSessionExpired;
+        if (syncBannerEl && syncBannerTextEl) {
+          syncBannerEl.classList.add("is-expired");
+          syncBannerTextEl.textContent = I18N.syncSessionExpiredBanner;
+          if (syncRetryBtn) syncRetryBtn.hidden = true;
+          if (syncLoginLink) syncLoginLink.hidden = false;
+          syncBannerEl.hidden = false;
+        }
+        return;
+      }
+
+      if (syncState === "offline" || !navigator.onLine) {
+        syncPillEl.classList.add("is-offline");
+        if (queuedCount === 0) {
+          syncPillTextEl.textContent = I18N.syncOffline;
+        } else if (queuedCount === 1) {
+          syncPillTextEl.textContent = I18N.syncOfflineQueuedOne;
+        } else {
+          syncPillTextEl.textContent = I18N.syncOfflineQueuedOther.replace("__COUNT__", queuedCount);
+        }
+
+        if (syncBannerEl && syncBannerTextEl) {
+          syncBannerEl.classList.remove("is-expired");
+          if (queuedCount === 0) {
+            syncBannerTextEl.textContent = I18N.syncOfflineBanner;
+          } else if (queuedCount === 1) {
+            syncBannerTextEl.textContent = I18N.syncOfflineBannerQueuedOne;
+          } else {
+            syncBannerTextEl.textContent = I18N.syncOfflineBannerQueuedOther.replace("__COUNT__", queuedCount);
+          }
+          if (syncRetryBtn) syncRetryBtn.hidden = false;
+          if (syncLoginLink) syncLoginLink.hidden = true;
+          syncBannerEl.hidden = false;
+        }
+        return;
+      }
+
+      if (syncBannerEl) syncBannerEl.hidden = true;
+
+      if (syncState === "syncing" || queuedCount > 0) {
+        syncPillEl.classList.add("is-syncing");
+        syncPillTextEl.textContent = I18N.syncSyncing;
+      } else {
+        syncPillEl.classList.add("is-synced");
+        syncPillTextEl.textContent = I18N.syncSynced;
+      }
+    }
+
+    function enqueueChange(itemKey, ingredientId, isChecked) {
+      if (!syncEnabled || !ingredientId) return;
+      syncGeneration += 1;
+      abortInFlightPoll();
+      pendingQueue[itemKey] = {
+        ingredient_id: Number(ingredientId),
+        checked: Boolean(isChecked),
+        client_updated_at: nextClientTimestampIso(itemKey)
+      };
+      saveJSON(queueStorageKey, pendingQueue);
+      syncState = navigator.onLine ? "syncing" : "offline";
+      updateSyncUi();
+      scheduleFlush();
+    }
+
+    function scheduleFlush(delayMs) {
+      if (!syncEnabled || sessionExpired) return;
+      clearTimeout(syncDebounceTimer);
+      const wait = typeof delayMs === "number" ? delayMs : SYNC_DEBOUNCE_MS;
+      syncDebounceTimer = setTimeout(function() {
+        flushSyncQueue();
+      }, wait);
+    }
+
+    function flushSyncQueue() {
+      if (!syncEnabled || sessionExpired || isFlushing) return;
+      const keys = Object.keys(pendingQueue);
+      if (keys.length === 0) {
+        syncState = navigator.onLine ? "synced" : "offline";
+        updateSyncUi();
+        return;
+      }
+      if (!navigator.onLine) {
+        syncState = "offline";
+        updateSyncUi();
+        return;
+      }
+      const nowMs = Date.now();
+      if (nowMs < rateLimitUntil) {
+        scheduleFlush(rateLimitUntil - nowMs);
+        return;
+      }
+
+      syncGeneration += 1;
+      abortInFlightPoll();
+      isFlushing = true;
+      syncState = "syncing";
+      updateSyncUi();
+
+      const batchKeys = keys.slice(0, MAX_CHANGES_PER_SYNC);
+      const snapshot = {};
+      const changes = [];
+      batchKeys.forEach(function(k) {
+        const entry = pendingQueue[k];
+        if (!entry) return;
+        snapshot[k] = entry.client_updated_at;
+        changes.push(entry);
+      });
+
+      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+
+      fetch(syncUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify({ week_key: weekKey, changes: changes })
+      })
+        .then(function(res) {
+          const contentType = res.headers.get("Content-Type") || "";
+          const isJson = contentType.indexOf("application/json") !== -1;
+          if (res.status === 401 || (res.status === 422 && !isJson)) {
+            sessionExpired = true;
+            stopPolling();
+            return { status: 401, ok: false, data: null, etag: null };
+          }
+          if (res.status === 429) {
+            const retryAfterSec = parseInt(res.headers.get("Retry-After") || "", 10);
+            const backoffMs = !Number.isNaN(retryAfterSec) && retryAfterSec > 0
+              ? retryAfterSec * 1000
+              : RATE_LIMIT_BACKOFF_MS;
+            return { status: 429, ok: false, data: null, etag: null, backoffMs: backoffMs };
+          }
+          const etag = res.headers.get("ETag");
+          return res.json().then(function(data) {
+            return { status: res.status, ok: res.ok, data: data, etag: etag };
+          }).catch(function() {
+            return { status: res.status, ok: false, data: null, etag: null };
+          });
+        })
+        .then(function(result) {
+          isFlushing = false;
+          if (result.status === 401) {
+            updateSyncUi();
+            return;
+          }
+          if (result.status === 429) {
+            rateLimitUntil = Date.now() + (result.backoffMs || RATE_LIMIT_BACKOFF_MS);
+            syncState = "syncing";
+            updateSyncUi();
+            scheduleFlush(result.backoffMs || RATE_LIMIT_BACKOFF_MS);
+            return;
+          }
+          if (result.ok && result.data) {
+            if (result.etag) lastEtag = result.etag;
+            Object.keys(snapshot).forEach(function(k) {
+              if (pendingQueue[k] && pendingQueue[k].client_updated_at === snapshot[k]) {
+                delete pendingQueue[k];
+              }
+            });
+            saveJSON(queueStorageKey, pendingQueue);
+            applyServerCheckoffs(result.data.checkoffs, result.data.server_time);
+            renderAll();
+            if (pendingQueueCount() > 0) {
+              scheduleFlush();
+            } else {
+              syncState = "synced";
+              updateSyncUi();
+            }
+          } else {
+            syncState = "offline";
+            updateSyncUi();
+          }
+        })
+        .catch(function() {
+          isFlushing = false;
+          syncState = "offline";
+          updateSyncUi();
+        });
+    }
+
+    function pollServerCheckoffs() {
+      if (!syncEnabled || sessionExpired || document.hidden || !navigator.onLine || isFlushing) return;
+      if (Date.now() < rateLimitUntil) return;
+      if (pendingQueueCount() > 0) {
+        flushSyncQueue();
+        return;
+      }
+
+      abortInFlightPoll();
+      const myGen = syncGeneration;
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      pollAbortController = controller;
+
+      const headers = { "Accept": "application/json" };
+      if (lastEtag) headers["If-None-Match"] = lastEtag;
+
+      const separator = checkoffsUrl.indexOf("?") === -1 ? "?" : "&";
+      const fetchOptions = { method: "GET", headers: headers };
+      if (controller) fetchOptions.signal = controller.signal;
+
+      fetch(checkoffsUrl + separator + "week=" + encodeURIComponent(weekKey), fetchOptions)
+        .then(function(res) {
+          if (pollAbortController === controller) pollAbortController = null;
+          if (myGen !== syncGeneration || isFlushing || pendingQueueCount() > 0) return null;
+          if (res.status === 401) {
+            sessionExpired = true;
+            stopPolling();
+            updateSyncUi();
+            return null;
+          }
+          if (res.status === 304) {
+            syncState = "synced";
+            updateSyncUi();
+            return null;
+          }
+          if (!res.ok) return null;
+          const etag = res.headers.get("ETag");
+          return res.json().then(function(data) {
+            return { data: data, etag: etag };
+          }).catch(function() {
+            return null;
+          });
+        })
+        .then(function(payload) {
+          if (!payload || !payload.data || !payload.data.checkoffs) return;
+          if (myGen !== syncGeneration || isFlushing || pendingQueueCount() > 0) return;
+          if (payload.etag) lastEtag = payload.etag;
+          applyServerCheckoffs(payload.data.checkoffs, payload.data.server_time);
+          syncState = "synced";
+          renderAll();
+          updateSyncUi();
+        })
+        .catch(function(err) {
+          if (pollAbortController === controller) pollAbortController = null;
+          if (err && err.name === "AbortError") return;
+          if (myGen !== syncGeneration) return;
+          syncState = "offline";
+          updateSyncUi();
+        });
+    }
+
+    function startPolling() {
+      if (!syncEnabled || pollTimer) return;
+      pollTimer = setInterval(pollServerCheckoffs, POLL_INTERVAL_MS);
+    }
+
+    function stopPolling() {
+      abortInFlightPoll();
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    if (syncEnabled) {
+      const initialServerCheckoffs = parseInitialCheckoffs();
+      const isFreshRender = !syncMeta.lastServerSnapshotAt || (renderedAt && renderedAt >= syncMeta.lastServerSnapshotAt);
+      if (initialServerCheckoffs && isFreshRender) {
+        applyServerCheckoffs(initialServerCheckoffs, renderedAt);
+        if (initialEtag) lastEtag = initialEtag;
+      } else if (pendingQueueCount() > 0) {
+        overlayPendingQueueOntoCheckedMap();
+      }
+    }
 
     const itemRows = Array.from(document.querySelectorAll(".shopping-check-row[data-item-key]"));
     const tabButtons = Array.from(document.querySelectorAll(".shopping-seg-tab"));
@@ -361,9 +797,15 @@
     itemRows.forEach(function(row) {
       function toggleRow() {
         const key = row.dataset.itemKey;
-        checkedMap[key] = !checkedMap[key];
+        const nextChecked = !checkedMap[key];
+        if (nextChecked) {
+          checkedMap[key] = true;
+        } else {
+          delete checkedMap[key];
+        }
         saveJSON(checkedStorageKey, checkedMap);
         renderAll();
+        enqueueChange(key, row.dataset.ingredientId, nextChecked);
       }
       row.addEventListener("click", toggleRow);
       row.addEventListener("keydown", function(ev) {
@@ -466,12 +908,45 @@
     const clearBtn = document.getElementById("btn-clear-checked");
     if (clearBtn) {
       clearBtn.addEventListener("click", function() {
+        if (syncEnabled) {
+          syncGeneration += 1;
+          abortInFlightPoll();
+          itemRows.forEach(function(row) {
+            const key = row.dataset.itemKey;
+            const ingId = row.dataset.ingredientId;
+            if (key && ingId && checkedMap[key]) {
+              pendingQueue[key] = {
+                ingredient_id: Number(ingId),
+                checked: false,
+                client_updated_at: nextClientTimestampIso(key)
+              };
+            }
+          });
+          Object.keys(pendingQueue).forEach(function(key) {
+            const queued = pendingQueue[key];
+            if (queued && queued.checked) {
+              pendingQueue[key] = {
+                ingredient_id: Number(queued.ingredient_id),
+                checked: false,
+                client_updated_at: nextClientTimestampIso(key)
+              };
+            }
+          });
+          saveJSON(queueStorageKey, pendingQueue);
+        }
+
         checkedMap = {};
         extrasList.forEach(function(e) { e.checked = false; });
         saveJSON(checkedStorageKey, checkedMap);
         saveJSON(extrasStorageKey, extrasList);
         if (waPreviewEl) waPreviewEl.hidden = true;
         renderAll();
+
+        if (syncEnabled && pendingQueueCount() > 0) {
+          syncState = navigator.onLine ? "syncing" : "offline";
+          updateSyncUi();
+          scheduleFlush();
+        }
       });
     }
 
@@ -534,6 +1009,48 @@
         extraInput.value = "";
         renderAll();
       });
+    }
+
+    if (syncEnabled) {
+      if (syncRetryBtn) {
+        syncRetryBtn.addEventListener("click", function() {
+          if (pendingQueueCount() > 0) {
+            flushSyncQueue();
+          } else {
+            pollServerCheckoffs();
+          }
+        });
+      }
+
+      window.addEventListener("online", function() {
+        if (sessionExpired) return;
+        if (pendingQueueCount() > 0) {
+          flushSyncQueue();
+        } else {
+          pollServerCheckoffs();
+        }
+      });
+
+      window.addEventListener("offline", function() {
+        syncState = "offline";
+        updateSyncUi();
+      });
+
+      document.addEventListener("visibilitychange", function() {
+        if (!document.hidden && !sessionExpired && navigator.onLine) {
+          if (pendingQueueCount() > 0) {
+            flushSyncQueue();
+          } else {
+            pollServerCheckoffs();
+          }
+        }
+      });
+
+      updateSyncUi();
+      if (pendingQueueCount() > 0 && navigator.onLine) {
+        flushSyncQueue();
+      }
+      startPolling();
     }
 
     renderAll();

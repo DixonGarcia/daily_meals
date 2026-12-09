@@ -19,6 +19,7 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 - [x] **FEAT-21A** *(originally scoped as `FEAT-20A`)*: Autonomous Weekly Planner Agent — Core Runtime, Tool Calling & Split Inspector
 - [x] **FEAT-21B** *(originally scoped as `FEAT-20B`)*: Scheduled Background Autonomy (`Solid Queue`) & Agent Eval Harness
 - [x] **FEAT-22**: Hands-Free Pantry Voice Webhooks (`POST /api/v1/pantry` & `GET /api/v1/pantry`)
+- [x] **FEAT-23**: Server-Backed Shopping List Check-Offs & Offline-Resilient Household Sync
 
 *(The original `FEAT-18` backlog placeholder — Persistent Pantry & Fridge Inventory + server-backed shopping list check-offs — moved to **FEAT-19** and **Phase 2** below and expanded with voice-enabled chat.)*
 
@@ -70,6 +71,5 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 
 ## Deferred / Phase 2 Backlog (FEAT-21+)
 
-- **Server-Backed Shopping List Check-Offs**: Persist shopping list check-offs in PostgreSQL for real-time sync across household phones (requires solving offline supermarket queue/sync and guest write permissions).
 - **Ad-Hoc Pantry & Leftovers (`pantry_items`)**: Support non-catalog fridge items (e.g., *"sobras de pasta"*, *"salsa preparada"*) without polluting `Ingredient` dropdowns in `/dishes/new`.
 - **Auto-Apply + 1-Tap Undo for Pantry Chat**: Once real-world Flash-Lite accuracy is validated via confirmation cards in FEAT-19, optionally auto-apply high-confidence updates to existing ingredients with an instant **"Deshacer"** button, reserving confirmation cards for brand-new ingredients.

@@ -30,6 +30,17 @@ class ShoppingListsController < ApplicationController
     @total_count = @grouped_list[:total_count]
     @is_future_week = @week.start_date > @current_week.start_date
     @week_key = @week.key
+    @sync_enabled = authenticated?
+    if @sync_enabled
+      snapshot = ShoppingListCheckoff.snapshot_for_week(@week_key)
+      @initial_checkoffs = snapshot[:checkoffs]
+      @initial_etag = snapshot[:etag]
+      @rendered_at = Time.current.utc.iso8601(3)
+    else
+      @initial_checkoffs = {}
+      @initial_etag = nil
+      @rendered_at = nil
+    end
   end
 
   private

@@ -223,4 +223,64 @@ RSpec.describe "ShoppingLists", type: :request do
       end
     end
   end
+
+  describe "FEAT-23 server-backed check-offs hydration, Variant 1 sync bar, and guest isolation" do
+    before do
+      MealPlan.create!(date: Date.new(2026, 12, 7), lunch_dish: dish) # 2026-W50
+      ShoppingListCheckoff.create!(
+        week_key: "2026-W50",
+        ingredient: chicken,
+        checked: true,
+        client_updated_at: Time.utc(2026, 12, 7, 14, 0, 0)
+      )
+    end
+
+    it "hydrates server check-offs and exposes Variant 1 sync attributes for authenticated owners" do
+      travel_to Date.new(2026, 12, 7) do
+        get shopping_list_path(week: "2026-W50")
+
+        expect(response).to have_http_status(:ok)
+        doc = Nokogiri::HTML(response.body)
+        workspace = doc.at_css(".shopping-workspace")
+        expect(workspace["data-sync-enabled"]).to eq("true")
+        expect(workspace["data-checkoffs-url"]).to eq(shopping_list_checkoffs_path)
+        expect(workspace["data-sync-url"]).to eq(sync_shopping_list_checkoffs_path)
+        expect(workspace["data-initial-etag"]).to eq(ShoppingListCheckoff.etag_for_week("2026-W50"))
+        expect(workspace["data-rendered-at"]).to be_present
+        expect(workspace["data-login-url"]).to be_nil
+
+        initial = JSON.parse(workspace["data-initial-checkoffs"])
+        expect(initial.dig("ing-#{chicken.id}", "checked")).to be(true)
+
+        expect(doc.at_css("#shopping-sync-pill")).to be_present
+        expect(doc.at_css("#shopping-sync-banner")).to be_present
+        expect(doc.at_css("#shopping-sync-banner")["hidden"]).not_to be_nil
+      end
+    end
+
+    it "keeps guests in local-only read-only mode with zero DB writes and no sync endpoints", :unauthenticated do
+      travel_to Date.new(2026, 12, 7) do
+        expect {
+          get shopping_list_path(week: "2026-W50")
+        }.not_to change(ShoppingListCheckoff, :count)
+
+        expect(response).to have_http_status(:ok)
+        doc = Nokogiri::HTML(response.body)
+        workspace = doc.at_css(".shopping-workspace")
+        expect(workspace["data-sync-enabled"]).to eq("false")
+        expect(workspace["data-checkoffs-url"]).to be_nil
+        expect(workspace["data-sync-url"]).to be_nil
+        expect(workspace["data-initial-etag"]).to be_nil
+        expect(workspace["data-rendered-at"]).to be_nil
+        expect(doc.at_css("#shopping-sync-pill").text).to include(I18n.t("shopping_lists.sync.local_only"))
+      end
+    end
+
+    it "excludes /shopping_list/checkoffs from service worker caching", :unauthenticated do
+      get pwa_service_worker_path(format: :js)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('url.pathname.includes("/shopping_list/checkoffs")')
+    end
+  end
 end
