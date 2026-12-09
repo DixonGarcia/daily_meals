@@ -21,6 +21,7 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 - [x] **FEAT-22**: Hands-Free Pantry Voice Webhooks (`POST /api/v1/pantry` & `GET /api/v1/pantry`)
 - [x] **FEAT-23**: Server-Backed Shopping List Check-Offs & Offline-Resilient Household Sync
 - [x] **FEAT-24**: Ad-Hoc Pantry & Leftovers (`pantry_items`)
+- [x] **FEAT-25**: Android TWA Support — Digital Asset Links (`/.well-known/assetlinks.json`), 365-Day Rolling Owner Session & App Mode Bottom Navigation
 
 *(The original `FEAT-18` backlog placeholder — Persistent Pantry & Fridge Inventory + server-backed shopping list check-offs — moved to **FEAT-19** and **Phase 2** below and expanded with voice-enabled chat.)*
 

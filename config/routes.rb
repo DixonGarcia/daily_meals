@@ -9,6 +9,9 @@ Rails.application.routes.draw do
   get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
   get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
 
+  # Digital Asset Links for Android Trusted Web Activity (TWA) domain verification
+  get ".well-known/assetlinks.json" => "well_known#assetlinks", defaults: { format: :json }, as: :well_known_assetlinks
+
   root "meal_plans#index"
 
   resource :session, only: [ :new, :create, :destroy ]
