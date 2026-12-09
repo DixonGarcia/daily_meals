@@ -348,9 +348,11 @@ es:
         other: "Actualizado automáticamente (%{count} cambios)"
       undone_title: "Cambios deshechos"
       undone_partial_title: "Deshecho parcialmente"
+      undone_conflict_title: "No se pudo deshacer"
       undo_button: "Deshacer"
       undone_badge: "Deshecho"
       undone_partial_badge: "Parcial"
+      undone_conflict_badge: "Sin cambios"
       undo_skipped_note: "Omitido (editado luego)"
       undo_notice:
         one: "Se restauró 1 ingrediente a su estado anterior."

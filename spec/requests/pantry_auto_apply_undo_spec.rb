@@ -136,6 +136,47 @@ RSpec.describe "Pantry Chat Auto-Apply & 1-Tap Undo (Variant 1)", type: :request
       expect(undone_doc.at_css(".btn-pantry-undo")).to be_nil
     end
 
+    it "renders conflict state (not partial undo) when all auto-applied items were manually edited" do
+      fake_client = instance_double(GeminiClient)
+      allow(GeminiClient).to receive(:new).with(profile: :lite).and_return(fake_client)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Actualicé tu pollo.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      post ai_chat_session_ai_chat_messages_path(pantry_session),
+           params: { ai_chat_message: { content: "Compré 1 kg de pollo" } }
+
+      travel 5.minutes do
+        chicken.update_stock!(status: "low", quantity: "300 g")
+      end
+
+      assistant_message = pantry_session.ai_chat_messages.where(role: "assistant").last
+      post undo_pantry_ai_chat_session_path(pantry_session), params: { message_id: assistant_message.id }
+      expect(response).to redirect_to(ai_chat_path(mode: "pantry"))
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.pantry.undo_conflict_alert", skipped: "Pechuga de pollo"))
+
+      get ai_chat_path(mode: "pantry")
+      doc = Nokogiri::HTML(response.body)
+      card = doc.at_css(".pantry-auto-applied-card.is-undone")
+      expect(card).to be_present
+      expect(card.text).to include(I18n.t("ai_chat_sessions.pantry.undone_conflict_title"))
+      expect(card.text).to include(I18n.t("ai_chat_sessions.pantry.undone_conflict_badge"))
+      expect(card.text).not_to include(I18n.t("ai_chat_sessions.pantry.undone_partial_title"))
+    end
+
     it "rejects undo_pantry on a menu-mode session" do
       menu_session = AiChatSession.create!(title: "Menú", mode: "menu")
       post undo_pantry_ai_chat_session_path(menu_session), params: { message_id: 1 }

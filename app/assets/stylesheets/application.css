@@ -4819,6 +4819,11 @@ html {
   opacity: 0.85;
 }
 
+.pantry-auto-applied-card.is-undone .pantry-auto-applied-row.is-skipped {
+  border-color: #f5d07a;
+  background: #fffbeb;
+}
+
 .pantry-auto-applied-info {
   display: flex;
   flex-direction: column;

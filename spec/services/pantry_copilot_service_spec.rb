@@ -606,6 +606,109 @@ RSpec.describe PantryCopilotService do
       expect(plantain.stock_quantity).to eq("2 unidades")
     end
 
+    it "never auto-applies when ingredient_id is omitted even if name matches an existing ingredient" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Confirma si es el mismo pollo.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => nil,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      msg = service.converse!(session: pantry_session, user_message: "Hay pollo")
+
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+      expect(msg.pantry_applied_batch?).to be(false)
+      expect(pantry_session.reload.pending_pantry_changes.size).to eq(1)
+      expect(pantry_session.pending_pantry_changes.first["confidence"]).to eq("low")
+    end
+
+    it "deduplicates same-turn conflicting entries for the same ingredient before auto-applying" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Confirma el pollo.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          },
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "low",
+            "stock_quantity" => "300 g",
+            "confidence" => "low"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      msg = service.converse!(session: pantry_session, user_message: "Creo que queda poco pollo")
+
+      expect(chicken.reload.stock_status).to eq("out_of_stock")
+      expect(msg.pantry_applied_batch?).to be(false)
+      expect(pantry_session.reload.pending_pantry_changes.size).to eq(1)
+      expect(pantry_session.pending_pantry_changes.first["stock_status"]).to eq("low")
+    end
+
+    it "returns :conflict when every item in a batch was manually modified and :not_found for unknown message" do
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_pantry_update).and_return({
+        reply: "Actualicé tu pollo.",
+        transcript: nil,
+        changes: [
+          {
+            "item_type" => "ingredient",
+            "ingredient_id" => chicken.id,
+            "name" => "Pechuga de pollo",
+            "supermarket_section" => "Carnicería",
+            "pantry_staple" => false,
+            "stock_status" => "in_stock",
+            "stock_quantity" => "1 kg",
+            "confidence" => "high"
+          }
+        ]
+      })
+
+      service = described_class.new(gemini_client: fake_client)
+      assistant_message = service.converse!(session: pantry_session, user_message: "Compré pollo")
+
+      travel 5.minutes do
+        chicken.update_stock!(status: "low", quantity: "250 g")
+      end
+
+      conflict_result = service.undo_applied_batch!(session: pantry_session, message_id: assistant_message.id)
+      expect(conflict_result[:status]).to eq(:conflict)
+      expect(conflict_result[:restored_count]).to eq(0)
+      expect(conflict_result[:skipped_names]).to eq([ "Pechuga de pollo" ])
+      expect(assistant_message.reload.pantry_batch_undo_status).to eq(:conflict)
+      expect(chicken.reload.stock_status).to eq("low")
+
+      missing_result = service.undo_applied_batch!(session: pantry_session, message_id: 999_999)
+      expect(missing_result[:status]).to eq(:not_found)
+    end
+
     it "raises InvalidSessionModeError when #undo_applied_batch! is called on a menu-mode session" do
       menu_session = AiChatSession.create!(title: "Menú", mode: "menu")
       expect {

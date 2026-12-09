@@ -50,4 +50,17 @@ class AiChatMessage < ApplicationRecord
   def pantry_batch_undoable?
     pantry_applied_batch? && !pantry_batch_undone?
   end
+
+  # Returns the lifecycle status of this message's auto-applied pantry batch.
+  #
+  # @return [Symbol, nil] :applied, :undone, :partial, :conflict, or nil when no batch exists.
+  def pantry_batch_undo_status
+    return nil unless pantry_applied_batch?
+    return :applied unless pantry_batch_undone?
+
+    skipped_names = Array(pantry_applied_batch["skipped_names"])
+    return :undone if skipped_names.empty?
+
+    pantry_applied_batch["restored_count"].to_i.positive? ? :partial : :conflict
+  end
 end

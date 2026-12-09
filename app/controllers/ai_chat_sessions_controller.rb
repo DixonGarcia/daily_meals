@@ -165,6 +165,7 @@ class AiChatSessionsController < ApplicationController
   #
   # @return [void]
   def undo_pantry
+    session[:active_pantry_chat_session_id] = @chat_session.id
     result = PantryCopilotService.new.undo_applied_batch!(
       session: @chat_session,
       message_id: params.expect(:message_id)

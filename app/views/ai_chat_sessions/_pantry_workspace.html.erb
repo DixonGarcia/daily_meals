@@ -91,16 +91,18 @@
 
           <% if msg.assistant? && msg.pantry_applied_batch? %>
             <% applied_items = msg.pantry_applied_items %>
+            <% undo_status = msg.pantry_batch_undo_status %>
             <% batch_undone = msg.pantry_batch_undone? %>
-            <% skipped_names = Array(msg.pantry_applied_batch["skipped_names"]) %>
-            <% partial_undo = batch_undone && skipped_names.any? %>
             <div class="pantry-auto-applied-card <%= 'is-undone' if batch_undone %>"
                  data-message-id="<%= msg.id %>">
               <div class="pantry-auto-applied-header">
                 <strong class="pantry-auto-applied-title">
-                  <% if partial_undo %>
+                  <% case undo_status %>
+                  <% when :conflict %>
+                    <%= t("ai_chat_sessions.pantry.undone_conflict_title") %>
+                  <% when :partial %>
                     <%= t("ai_chat_sessions.pantry.undone_partial_title") %>
-                  <% elsif batch_undone %>
+                  <% when :undone %>
                     <%= t("ai_chat_sessions.pantry.undone_title") %>
                   <% else %>
                     <%= t("ai_chat_sessions.pantry.auto_applied_title", count: applied_items.size) %>
@@ -115,14 +117,22 @@
                                 form_class: "pantry-undo-form" %>
                 <% else %>
                   <span class="pantry-undone-pill">
-                    <%= partial_undo ? t("ai_chat_sessions.pantry.undone_partial_badge") : t("ai_chat_sessions.pantry.undone_badge") %>
+                    <% case undo_status %>
+                    <% when :conflict %>
+                      <%= t("ai_chat_sessions.pantry.undone_conflict_badge") %>
+                    <% when :partial %>
+                      <%= t("ai_chat_sessions.pantry.undone_partial_badge") %>
+                    <% else %>
+                      <%= t("ai_chat_sessions.pantry.undone_badge") %>
+                    <% end %>
                   </span>
                 <% end %>
               </div>
 
               <div class="pantry-auto-applied-list">
                 <% applied_items.each do |item| %>
-                  <% after_status = item.dig("after", "stock_status").to_s %>
+                  <% raw_after_status = item.dig("after", "stock_status").to_s %>
+                  <% after_status = Ingredient::STOCK_STATUSES.include?(raw_after_status) ? raw_after_status : "out_of_stock" %>
                   <div class="pantry-auto-applied-row <%= 'is-skipped' if item['undo_result'] == 'skipped' %>">
                     <div class="pantry-auto-applied-info">
                       <span class="pantry-auto-applied-name"><%= item["name"] %></span>

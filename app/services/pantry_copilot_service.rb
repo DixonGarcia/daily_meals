@@ -410,7 +410,6 @@ class PantryCopilotService
       raw_confidence = (entry["confidence"] || entry[:confidence]).to_s.strip.downcase
 
       matched_ing_by_id = raw_ing_id.present? ? ing_by_id[raw_ing_id.to_i] : nil
-      hallucinated_ing_id = raw_ing_id.present? && matched_ing_by_id.nil?
       matched_ing = matched_ing_by_id || ing_by_downcase_name[raw_name.downcase]
       matched_ad_hoc_by_id = raw_ad_hoc_id.present? ? ad_hoc_by_id[raw_ad_hoc_id.to_i] : nil
       matched_ad_hoc = matched_ad_hoc_by_id || ad_hoc_by_downcase_name[raw_name.downcase]
@@ -446,7 +445,7 @@ class PantryCopilotService
         pantry_staple = matched_ing ? matched_ing.pantry_staple? : ActiveModel::Type::Boolean.new.cast(entry["pantry_staple"] || entry[:pantry_staple]) || false
         section = matched_ing ? matched_ing.supermarket_section : Ingredient.normalize_section(entry["supermarket_section"] || entry[:supermarket_section])
         resolved_qty = (pantry_staple || raw_status == "out_of_stock") ? nil : raw_qty&.slice(0, 120)
-        normalized_confidence = (!hallucinated_ing_id && matched_ing.present? && raw_confidence == "high") ? "high" : "low"
+        normalized_confidence = (matched_ing_by_id.present? && raw_confidence == "high") ? "high" : "low"
 
         {
           "item_type" => "ingredient",
@@ -644,10 +643,11 @@ class PantryCopilotService
   # @param auto_apply_enabled [Boolean]
   # @return [Hash]
   def persist_turn_changes!(session:, user_text:, reply:, sanitized_changes:, auto_apply_enabled:)
+    deduped_changes = merge_pending_changes([], Array(sanitized_changes))
     auto_candidates, review_changes = if auto_apply_enabled
-                                        Array(sanitized_changes).partition { |change| auto_applicable_change?(change) }
+                                        deduped_changes.partition { |change| auto_applicable_change?(change) }
     else
-                                        [ [], Array(sanitized_changes) ]
+                                        [ [], deduped_changes ]
     end
 
     assistant_message = nil
@@ -762,7 +762,7 @@ class PantryCopilotService
   # @return [Boolean]
   def ingredient_matches_snapshot?(ingredient, snapshot)
     ingredient.stock_status == snapshot["stock_status"].to_s &&
-      ingredient.stock_quantity == snapshot["stock_quantity"].presence &&
+      ingredient.stock_quantity.presence == snapshot["stock_quantity"].presence &&
       timestamps_match?(ingredient.stock_updated_at, snapshot["stock_updated_at"])
   end
 
@@ -779,5 +779,7 @@ class PantryCopilotService
     return false if parsed.nil?
 
     (current_time.to_r - parsed.to_r).abs < Rational(1, 1000)
+  rescue ArgumentError
+    false
   end
 end
