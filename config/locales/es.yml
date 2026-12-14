@@ -228,7 +228,6 @@ es:
       error_import: "Error al importar el plan de comidas de IA."
   ai_chat_sessions:
     default_title: "Plan Semanal"
-    new_session: "+ Nueva"
     new_chat_short: "+ Nuevo"
     more_menu_button: "Más"
     more_menu_aria: "Más opciones del chat"
@@ -247,7 +246,6 @@ es:
     diet_profile_setup: "Configurar dieta del hogar (%{servings} personas)"
     delete_session: "🗑️"
     delete_confirm: "¿Eliminar esta conversación de planificación?"
-    history_label: "Conversación activa:"
     history:
       title: "Historial de conversaciones"
       close_aria: "Cerrar historial"
@@ -268,7 +266,6 @@ es:
     refinement_placeholder: "Ej. Cambia la cena del miércoles por algo más rápido..."
     send_button: "Enviar"
     sending_button: "Enviando..."
-    manual_json_summary: "Herramienta manual JSON (Respaldo)"
     mode_menu: "Menú"
     mode_pantry: "Despensa"
     mode_switcher_aria: "Cambiar modo del asistente IA"

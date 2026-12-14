@@ -786,12 +786,6 @@ html {
   margin-bottom: 0.85rem;
 }
 
-.copilot-main-title {
-  font-size: 1.25rem;
-  margin-bottom: 0;
-  color: var(--blue-high);
-}
-
 .copilot-session-actions {
   display: flex;
   align-items: center;
@@ -842,14 +836,6 @@ html {
   flex-direction: column;
   gap: 0.65rem;
   margin-bottom: 0.9rem;
-}
-
-.copilot-empty-state {
-  font-size: 0.84rem;
-  color: var(--color-subtitle);
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
 }
 
 .quick-prompts-list {
@@ -972,12 +958,6 @@ html {
     padding: 0.75rem;
     width: 100%;
   }
-}
-
-.param-chips-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.38rem;
 }
 
 .param-chip {
@@ -2806,11 +2786,12 @@ html {
 }
 
 .copilot-top-bar {
+  position: relative;
   flex: 0 0 auto;
   background: var(--color-body);
   border-bottom: 1px solid var(--color-border);
   padding: 0.7rem 1rem 0.6rem;
-  z-index: 2;
+  z-index: 10;
 }
 
 .copilot-top-bar .copilot-header-row {
@@ -3494,10 +3475,6 @@ html {
     margin-bottom: 0;
     flex-wrap: nowrap;
     gap: 0.35rem;
-  }
-
-  .copilot-main-title {
-    font-size: 1rem;
   }
 
   .ai-chat-page .copilot-scroll-viewport {
@@ -4230,6 +4207,8 @@ html {
 
 .pantry-confirm-btn {
   width: 100%;
+  font-size: 0.88rem;
+  padding: 0.7rem;
 }
 
 .pantry-discard-row {
@@ -4238,6 +4217,25 @@ html {
 
 .pantry-discard-form {
   margin: 0;
+}
+
+.pantry-discard-btn {
+  width: 100%;
+  appearance: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pantry-discard-btn:hover {
+  border-color: var(--color-secondary);
+  background: #ffffff;
 }
 
 /* Voice Composer Bar */
@@ -4595,12 +4593,12 @@ html {
 }
 
 @media (max-width: 640px) {
-  .copilot-header-row {
+  .pantry-top-bar .copilot-header-row {
     flex-wrap: wrap;
     gap: 0.45rem;
   }
 
-  .copilot-session-actions {
+  .pantry-top-bar .copilot-session-actions {
     flex-wrap: wrap;
     margin-left: auto;
   }

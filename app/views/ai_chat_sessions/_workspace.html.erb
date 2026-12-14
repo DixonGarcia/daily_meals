@@ -89,7 +89,7 @@
         <% msg_proposals = Array(@proposals_by_message_id&.[](msg.id)) %>
         <% active_msg_proposal = msg.assistant? ? msg_proposals.find(&:active?) : nil %>
         <% history_msg_proposals = msg.assistant? ? msg_proposals.reject(&:active?) : [] %>
-        <% show_quick_replies = msg.assistant? && idx == messages.length - 1 && msg.quick_replies? %>
+        <% quick_reply_options = (msg.assistant? && idx == messages.length - 1) ? Array(msg.quick_replies).filter_map { |r| r.to_s.strip.presence } : [] %>
         <% has_embedded_card = active_msg_proposal.present? %>
 
         <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %><%= ' has-embedded-card' if has_embedded_card %>">
@@ -110,9 +110,9 @@
             </div>
           <% end %>
 
-          <% if show_quick_replies %>
+          <% if quick_reply_options.any? %>
             <div class="copilot-quick-replies-strip" role="group" aria-label="<%= t('ai_chat_sessions.quick_replies_aria') %>">
-              <% msg.quick_replies.each do |reply_label| %>
+              <% quick_reply_options.each do |reply_label| %>
                 <%= form_with url: ai_chat_session_ai_chat_messages_path(@active_chat_session),
                               method: :post,
                               local: true,

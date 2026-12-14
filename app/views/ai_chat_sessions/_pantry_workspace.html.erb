@@ -205,7 +205,7 @@
             </div>
 
             <div class="pantry-confirm-actions">
-              <button type="submit" class="update-day-btn btn-apply-menu pantry-confirm-btn">
+              <button type="submit" class="update-day-btn pantry-confirm-btn">
                 <%= t('ai_chat_sessions.pantry.confirm_button') %>
               </button>
             </div>
@@ -215,7 +215,7 @@
             <%= button_to t('ai_chat_sessions.pantry.discard_button'),
                           discard_pantry_ai_chat_session_path(@active_chat_session),
                           method: :delete,
-                          class: "btn-back-discussion pantry-discard-btn",
+                          class: "pantry-discard-btn",
                           form_class: "pantry-discard-form" %>
           </div>
         </div>

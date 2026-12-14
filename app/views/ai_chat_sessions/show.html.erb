@@ -35,6 +35,7 @@
     const sendBtn = document.getElementById("copilot-send-btn");
     const suggestionsStrip = document.getElementById("copilot-suggestions-strip");
     const moreMenu = document.getElementById("copilot-more-menu");
+    const moreMenuSummary = moreMenu ? moreMenu.querySelector("summary") : null;
 
     function hideSuggestions() {
       if (suggestionsStrip) {
@@ -52,6 +53,7 @@
       document.addEventListener("keydown", function(event) {
         if (event.key === "Escape" && moreMenu.open) {
           moreMenu.open = false;
+          if (moreMenuSummary) moreMenuSummary.focus();
         }
       });
     }
@@ -96,7 +98,7 @@
             entries.forEach(function(entry) {
               pendingJumpBar.hidden = entry.isIntersecting;
             });
-          }, { root: chatThread, threshold: 0.15 });
+          }, { root: chatThread, threshold: 0.01 });
           observer.observe(targetCard);
         }
 
@@ -165,7 +167,8 @@
     function closeHistoryModal() {
       if (!historyModal || historyModal.hidden) return;
       historyModal.hidden = true;
-      if (openHistoryBtn) openHistoryBtn.focus();
+      const focusTarget = moreMenuSummary || openHistoryBtn;
+      if (focusTarget) focusTarget.focus();
     }
 
     if (openHistoryBtn) {
