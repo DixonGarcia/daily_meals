@@ -107,7 +107,11 @@ class AiChatSessionsController < ApplicationController
   def apply
     safe_plan_overrides = permitted_plan_overrides
     safe_dish_overrides = permitted_dish_overrides
-    was_proposed = @chat_session.proposed? && (@chat_session.proposed_plan.present? || safe_plan_overrides.present?)
+    was_proposed = @chat_session.proposed? && (
+      @chat_session.proposed_changes.present? ||
+      @chat_session.proposed_plan.present? ||
+      safe_plan_overrides.present?
+    )
 
     if AiCopilotService.new.apply_session_plan!(
       @chat_session,

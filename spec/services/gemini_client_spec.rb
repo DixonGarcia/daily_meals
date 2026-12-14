@@ -1,17 +1,30 @@
 require 'rails_helper'
 
 RSpec.describe GeminiClient do
-  describe "DISCUSSION_SCHEMA" do
-    it "does not include meal_plan and requires reply, new_dishes, shortlisted_dish_ids, and ready_to_generate" do
-      expect(described_class::DISCUSSION_SCHEMA[:properties]).not_to have_key(:meal_plan)
-      expect(described_class::DISCUSSION_SCHEMA[:required]).to contain_exactly(
-        "reply", "new_dishes", "shortlisted_dish_ids", "ready_to_generate"
+  describe "INTENT_CHAT_SCHEMA" do
+    it "defines the unified intent-driven response schema with all 6 supported intents" do
+      props = described_class::INTENT_CHAT_SCHEMA[:properties]
+      expect(described_class::INTENT_CHAT_SCHEMA[:required]).to contain_exactly(
+        "intent", "reply", "needs_clarification", "quick_replies", "proposed_changes", "new_dishes", "rules"
       )
+      expect(props.dig(:intent, :enum)).to contain_exactly(
+        "ask_today", "plan_slot", "adjust_partial", "plan_full_week", "clarify_ambiguous", "decline_out_of_horizon"
+      )
+      change_props = props.dig(:proposed_changes, :items, :properties)
+      expect(change_props.dig(:slot, :enum)).to contain_exactly("lunch", "dinner")
+      expect(props.dig(:proposed_changes, :items, :required)).to contain_exactly("date", "slot")
     end
   end
 
-  describe "#generate_discussion_response" do
-    it "sends DISCUSSION_SCHEMA and parses shortlisted items and ready_to_generate" do
+  describe "#generate_intent_response" do
+    it "raises ConfigurationError when GEMINI_API_KEY is blank" do
+      client = described_class.new(api_key: "")
+      expect {
+        client.generate_intent_response(system_instruction: "System", messages: [ { role: "user", content: "Hola" } ])
+      }.to raise_error(GeminiClient::ConfigurationError)
+    end
+
+    it "sends INTENT_CHAT_SCHEMA and parses intent, reply, quick_replies, proposed_changes, new_dishes, and rules" do
       fake_body = {
         candidates: [
           {
@@ -19,19 +32,17 @@ RSpec.describe GeminiClient do
               parts: [
                 {
                   text: {
-                    reply: "¡Genial! Anoto Pollo guisado y Taco de pescado. ¿Qué proteína tienes para el jueves?",
-                    new_dishes: [
-                      {
-                        name: "Taco de pescado",
-                        categories: [ "Dinner" ],
-                        ingredients: [
-                          { name: "Pescado", supermarket_section: "Carnicería", suggested_quantity: "150g" }
-                        ]
-                      }
+                    intent: "plan_slot",
+                    reply: "Perfecto, propongo Hamburguesas para la cena del Martes 15 dic.",
+                    needs_clarification: false,
+                    quick_replies: [ "Cambiar a almuerzo" ],
+                    proposed_changes: [
+                      { date: "2026-12-15", slot: "dinner", dish_id: 12, new_dish_name: nil }
                     ],
-                    shortlisted_dish_ids: [ 12 ],
-                    shortlisted_new_dish_names: [ "Taco de pescado" ],
-                    ready_to_generate: true
+                    new_dishes: [],
+                    rules: [
+                      { scope: "temporary", text: "Sin picante esta semana" }
+                    ]
                   }.to_json
                 }
               ]
@@ -55,70 +66,27 @@ RSpec.describe GeminiClient do
       end
 
       client = described_class.new(api_key: "test-gemini-key")
-      result = client.generate_discussion_response(
-        system_instruction: "Phase 1 prompt",
-        messages: [ { role: "user", content: "Tengo pescado y pollo" } ]
+      result = client.generate_intent_response(
+        system_instruction: "Intent system prompt",
+        messages: [ { role: "user", content: "Hamburguesas el próximo martes para cenar" } ]
       )
 
       sent_body = JSON.parse(captured_request.body)
       schema_props = sent_body.dig("generationConfig", "responseSchema", "properties")
-      expect(schema_props).not_to have_key("meal_plan")
-      expect(schema_props).to have_key("shortlisted_dish_ids")
+      expect(schema_props).to have_key("intent")
+      expect(schema_props).to have_key("proposed_changes")
+      expect(schema_props).to have_key("quick_replies")
+      expect(schema_props).to have_key("rules")
 
-      expect(result[:reply]).to include("Pollo guisado")
-      expect(result[:shortlisted_dish_ids]).to eq([ 12 ])
-      expect(result[:shortlisted_new_dish_names]).to eq([ "Taco de pescado" ])
-      expect(result[:new_dishes].size).to eq(1)
-      expect(result[:ready_to_generate]).to be true
-    end
-  end
-
-  describe "#generate_plan_response" do
-    it "raises ConfigurationError when GEMINI_API_KEY is blank" do
-      client = described_class.new(api_key: "")
-      expect {
-        client.generate_plan_response(system_instruction: "System", messages: [ { role: "user", content: "Hola" } ])
-      }.to raise_error(GeminiClient::ConfigurationError)
-    end
-
-    it "parses the structured JSON response from Gemini API" do
-      fake_body = {
-        candidates: [
-          {
-            content: {
-              parts: [
-                {
-                  text: {
-                    reply: "Aquí tienes tu menú de lunes a viernes.",
-                    meal_plan: [
-                      { day: "Monday", lunch_dish_id: 1, dinner_dish_id: 2 }
-                    ]
-                  }.to_json
-                }
-              ]
-            }
-          }
-        ]
-      }.to_json
-
-      fake_response = instance_double(Net::HTTPOK, is_a?: true, body: fake_body, code: "200")
-      allow(fake_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
-
-      http_double = instance_double(Net::HTTP)
-      allow(Net::HTTP).to receive(:new).and_return(http_double)
-      allow(http_double).to receive(:use_ssl=)
-      allow(http_double).to receive(:open_timeout=)
-      allow(http_double).to receive(:read_timeout=)
-      allow(http_double).to receive(:request).and_return(fake_response)
-
-      client = described_class.new(api_key: "test-gemini-key", model: "gemini-2.5-flash")
-      result = client.generate_plan_response(
-        system_instruction: "Eres un asistente culinario.",
-        messages: [ { role: "user", content: "Planifica lunes" } ]
-      )
-
-      expect(result[:reply]).to eq("Aquí tienes tu menú de lunes a viernes.")
-      expect(result[:meal_plan]).to eq([ { "day" => "Monday", "lunch_dish_id" => 1, "dinner_dish_id" => 2 } ])
+      expect(result[:intent]).to eq("plan_slot")
+      expect(result[:reply]).to include("Martes 15 dic")
+      expect(result[:needs_clarification]).to be false
+      expect(result[:quick_replies]).to eq([ "Cambiar a almuerzo" ])
+      expect(result[:proposed_changes]).to eq([
+        { "date" => "2026-12-15", "slot" => "dinner", "dish_id" => 12, "new_dish_name" => nil }
+      ])
+      expect(result[:new_dishes]).to eq([])
+      expect(result[:rules]).to eq([ { "scope" => "temporary", "text" => "Sin picante esta semana" } ])
     end
 
     it "raises ApiError when the HTTP response is unsuccessful" do
@@ -134,7 +102,7 @@ RSpec.describe GeminiClient do
 
       client = described_class.new(api_key: "test-gemini-key")
       expect {
-        client.generate_plan_response(system_instruction: "Sys", messages: [ { role: "user", content: "Hola" } ])
+        client.generate_intent_response(system_instruction: "Sys", messages: [ { role: "user", content: "Hola" } ])
       }.to raise_error(GeminiClient::ApiError)
     end
 
@@ -149,8 +117,13 @@ RSpec.describe GeminiClient do
               parts: [
                 {
                   text: {
+                    intent: "ask_today",
                     reply: "Respuesta usando modelo de respaldo.",
-                    meal_plan: []
+                    needs_clarification: false,
+                    quick_replies: [],
+                    proposed_changes: [],
+                    new_dishes: [],
+                    rules: []
                   }.to_json
                 }
               ]
@@ -169,7 +142,7 @@ RSpec.describe GeminiClient do
       allow(http_double).to receive(:request).and_return(not_found_response, ok_response)
 
       client = described_class.new(api_key: "test-gemini-key", model: "gemini-legacy-404-model")
-      result = client.generate_plan_response(system_instruction: "Sys", messages: [ { role: "user", content: "Hola" } ])
+      result = client.generate_intent_response(system_instruction: "Sys", messages: [ { role: "user", content: "Hola" } ])
 
       expect(result[:reply]).to eq("Respuesta usando modelo de respaldo.")
     end

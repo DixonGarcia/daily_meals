@@ -25,6 +25,30 @@ RSpec.describe AiChatMessage, type: :model do
       message = described_class.new(ai_chat_session: chat_session, role: "assistant", content: "")
       expect(message).not_to be_valid
     end
+
+    it "validates intent inclusion when present and allows nil" do
+      expect(described_class.new(ai_chat_session: chat_session, role: "user", content: "Hola", intent: nil)).to be_valid
+      expect(described_class.new(ai_chat_session: chat_session, role: "assistant", content: "Hola", intent: "plan_slot")).to be_valid
+      expect(described_class.new(ai_chat_session: chat_session, role: "assistant", content: "Hola", intent: "unknown_intent")).not_to be_valid
+    end
+  end
+
+  describe "intent metadata helpers" do
+    it "exposes proposed_changes? and quick_replies? predicates" do
+      msg = described_class.create!(
+        ai_chat_session: chat_session,
+        role: "assistant",
+        content: "¿Almuerzo o cena para el Martes 15 dic?",
+        intent: "plan_slot",
+        needs_clarification: true,
+        quick_replies: [ "Almuerzo", "Cena" ],
+        proposed_changes: []
+      )
+
+      expect(msg.needs_clarification?).to be true
+      expect(msg.quick_replies?).to be true
+      expect(msg.proposed_changes?).to be false
+    end
   end
 
   describe "pantry_applied_batch helpers" do

@@ -115,46 +115,93 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
     end
   end
 
-  describe "POST /ai_chat_sessions/:ai_chat_session_id/ai_chat_messages (Phase 1 discussing)" do
-    let!(:chat_session) { AiChatSession.create!(title: "Sesión Activa", week_start_date: Date.new(2026, 11, 30)) }
+  describe "POST /ai_chat_sessions/:ai_chat_session_id/ai_chat_messages (intent-driven menu chat)" do
+    let!(:chat_session) { AiChatSession.create!(title: "Sesión Activa", week_start_date: Date.new(2026, 12, 14)) }
 
-    it "conducts a Phase 1 turn, renders shortlist chips and ready generate CTA, and never writes proposed_plan" do
-      fake_client = instance_double(GeminiClient)
-      allow(GeminiClient).to receive(:new).and_return(fake_client)
-      allow(fake_client).to receive(:generate_discussion_response).and_return({
-        reply: "¡Buenísimo! Anoté Milanesa de pollo. ¿Algún antojo para las cenas?",
-        new_dishes: [],
-        shortlisted_dish_ids: [ dish1.id ],
-        shortlisted_new_dish_names: [],
-        ready_to_generate: true
-      })
+    it "works sending ONLY ai_chat_message[content] without parameter panel inputs (ask_today)" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        fake_client = instance_double(GeminiClient)
+        allow(GeminiClient).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:generate_intent_response).and_return({
+          intent: "ask_today",
+          reply: "Para hoy (Lunes 14 dic) puedes preparar Milanesa de pollo o Ensalada César.",
+          needs_clarification: false,
+          quick_replies: [ "Milanesa de pollo", "Ensalada César" ],
+          proposed_changes: [],
+          new_dishes: [],
+          rules: []
+        })
 
-      expect {
-        post ai_chat_session_ai_chat_messages_path(chat_session), params: {
-          ai_chat_message: {
-            content: "Quiero milanesa de pollo esta semana",
-            days_scope: "weekdays",
-            include_lunch: "1",
-            include_dinner: "1",
-            avoid_repetition: "1",
-            target_week: "2026-W50"
+        expect {
+          post ai_chat_session_ai_chat_messages_path(chat_session), params: {
+            ai_chat_message: { content: "¿Qué cocino hoy?" }
           }
+        }.to change(AiChatMessage, :count).by(2)
+
+        assistant_msg = chat_session.ai_chat_messages.last
+        expect(assistant_msg.intent).to eq("ask_today")
+        expect(assistant_msg.quick_replies).to eq([ "Milanesa de pollo", "Ensalada César" ])
+        expect(assistant_msg.proposed_changes).to eq([])
+
+        chat_session.reload
+        expect(chat_session.discussing?).to be true
+        expect(chat_session.proposed_changes).to eq([])
+        expect(chat_session.effective_parameters["include_lunch"]).to be true
+        expect(chat_session.effective_parameters["include_dinner"]).to be true
+
+        expect(response).to redirect_to(ai_chat_path)
+        follow_redirect!
+        expect(response.body).to include("Para hoy (Lunes 14 dic) puedes preparar Milanesa de pollo")
+      end
+    end
+
+    it "handles plan_slot clarification then proposal without parameter panel and applies only that slot" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        MealPlan.create!(date: Date.new(2026, 12, 15), lunch_dish: dish1, dinner_dish: nil)
+        fake_client = instance_double(GeminiClient)
+        allow(GeminiClient).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:generate_intent_response).and_return(
+          {
+            intent: "plan_slot",
+            reply: "Para el Martes 15 dic, ¿almuerzo o cena?",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [],
+            new_dishes: [],
+            rules: []
+          },
+          {
+            intent: "plan_slot",
+            reply: "Listo, propongo Ensalada César para la cena del Martes 15 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "dinner", "dish_id" => dish2.id }
+            ],
+            new_dishes: [],
+            rules: []
+          }
+        )
+
+        post ai_chat_session_ai_chat_messages_path(chat_session), params: {
+          ai_chat_message: { content: "Ensalada César el próximo martes" }
         }
-      }.to change(AiChatMessage, :count).by(2)
+        expect(chat_session.reload.proposed_changes).to eq([])
+        expect(chat_session.ai_chat_messages.last.needs_clarification?).to be true
 
-      chat_session.reload
-      expect(chat_session.week_start_date).to eq(Date.new(2026, 12, 7))
-      expect(chat_session.discussing?).to be true
-      expect(chat_session.proposed_plan).to eq([])
-      expect(chat_session.ready_to_generate?).to be true
+        post ai_chat_session_ai_chat_messages_path(chat_session), params: {
+          ai_chat_message: { content: "Cena" }
+        }
+        expect(chat_session.reload.proposed?).to be true
+        expect(chat_session.proposed_changes.map { |c| c["change_id"] }).to eq([ "chg-2026-12-15-dinner" ])
 
-      expect(response).to redirect_to(ai_chat_path)
-      follow_redirect!
-      expect(response.body).to include("¡Buenísimo! Anoté Milanesa de pollo.")
-      expect(response.body).to include(I18n.t("ai_chat_sessions.shortlist_title"))
-      expect(response.body).to include("Milanesa de pollo")
-      expect(response.body).to include("btn-generate-ready")
-      expect(response.body).not_to include("🚫 Sin calendario")
+        post apply_ai_chat_session_path(chat_session)
+        expect(response).to redirect_to(root_path(view: "week", week: "2026-W51"))
+
+        tuesday = MealPlan.find_by!(date: Date.new(2026, 12, 15))
+        expect(tuesday.lunch_dish).to eq(dish1)
+        expect(tuesday.dinner_dish).to eq(dish2)
+      end
     end
   end
 
@@ -189,38 +236,45 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
     end
 
     it "transitions to proposed phase and renders the editable review grid with back-to-discussion outside the apply form" do
-      fake_client = instance_double(GeminiClient)
-      allow(GeminiClient).to receive(:new).and_return(fake_client)
-      allow(fake_client).to receive(:generate_plan_response).and_return({
-        reply: "Aquí tienes tu menú de la semana.",
-        new_dishes: [
-          {
-            "name" => "Tacos de pollo",
-            "categories" => [ "Dinner" ],
-            "ingredients" => [
-              { "name" => "Tortillas", "supermarket_section" => "Panadería", "suggested_quantity" => "4 unidades" }
-            ]
-          }
-        ],
-        meal_plan: [
-          { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_new_dish_name" => "Tacos de pollo" }
-        ]
-      })
+      travel_to Time.find_zone("Caracas").local(2026, 12, 7, 10, 0, 0) do
+        fake_client = instance_double(GeminiClient)
+        allow(GeminiClient).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:generate_intent_response).and_return({
+          intent: "plan_full_week",
+          reply: "Aquí tienes tu menú de la semana para el Lunes 7 dic.",
+          needs_clarification: false,
+          quick_replies: [],
+          new_dishes: [
+            {
+              "name" => "Tacos de pollo",
+              "categories" => [ "Dinner" ],
+              "ingredients" => [
+                { "name" => "Tortillas", "supermarket_section" => "Panadería", "suggested_quantity" => "4 unidades" }
+              ]
+            }
+          ],
+          proposed_changes: [
+            { "date" => "2026-12-07", "slot" => "lunch", "dish_id" => dish1.id },
+            { "date" => "2026-12-07", "slot" => "dinner", "dish_id" => nil, "new_dish_name" => "Tacos de pollo" }
+          ],
+          rules: []
+        })
 
-      post generate_menu_ai_chat_session_path(chat_session)
+        post generate_menu_ai_chat_session_path(chat_session)
 
-      expect(response).to redirect_to(ai_chat_path)
-      expect(chat_session.reload.proposed?).to be true
-      expect(chat_session.ready_to_generate?).to be false
+        expect(response).to redirect_to(ai_chat_path)
+        expect(chat_session.reload.proposed?).to be true
+        expect(chat_session.ready_to_generate?).to be false
 
-      follow_redirect!
-      expect(response.body).to include('name="plan_overrides[Monday][lunch_dish_id]"')
-      expect(response.body).to include('name="plan_overrides[Monday][dinner_dish_id]"')
-      expect(response.body).to include('value="new:Tacos de pollo"')
-      expect(response.body).to include(I18n.t("ai_chat_sessions.back_to_discussion_button"))
+        follow_redirect!
+        expect(response.body).to include('name="plan_overrides[Monday][lunch_dish_id]"')
+        expect(response.body).to include('name="plan_overrides[Monday][dinner_dish_id]"')
+        expect(response.body).to include('value="new:Tacos de pollo"')
+        expect(response.body).to include(I18n.t("ai_chat_sessions.back_to_discussion_button"))
 
-      doc = Nokogiri::HTML(response.body)
-      expect(doc.css("form form")).to be_empty
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.css("form form")).to be_empty
+      end
     end
   end
 

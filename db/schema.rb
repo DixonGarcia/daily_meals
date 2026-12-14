@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_09_135214) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_14_141123) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -67,6 +67,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_135214) do
     t.datetime "updated_at", null: false
     t.jsonb "proposed_dishes", default: [], null: false
     t.jsonb "pantry_applied_batch", default: {}, null: false
+    t.string "intent"
+    t.boolean "needs_clarification", default: false, null: false
+    t.jsonb "quick_replies", default: [], null: false
+    t.jsonb "proposed_changes", default: [], null: false
+    t.jsonb "rules", default: [], null: false
     t.index ["ai_chat_session_id"], name: "index_ai_chat_messages_on_ai_chat_session_id"
   end
 
@@ -84,6 +89,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_09_135214) do
     t.boolean "ready_to_generate", default: false, null: false
     t.string "mode", default: "menu", null: false
     t.jsonb "pending_pantry_changes", default: [], null: false
+    t.jsonb "proposed_changes", default: [], null: false
     t.index ["mode"], name: "index_ai_chat_sessions_on_mode"
   end
 

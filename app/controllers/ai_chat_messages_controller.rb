@@ -41,18 +41,15 @@ class AiChatMessagesController < ApplicationController
       return
     end
 
-    include_lunch = ActiveModel::Type::Boolean.new.cast(msg_params[:include_lunch])
-    include_dinner = ActiveModel::Type::Boolean.new.cast(msg_params[:include_dinner])
-    days_scope = msg_params[:days_scope].presence || "weekdays"
-    days_scope = "weekdays" if days_scope == "none"
-
-    parameters = {
-      "days_scope" => days_scope,
-      "include_lunch" => include_lunch,
-      "include_dinner" => include_dinner,
-      "avoid_repetition" => ActiveModel::Type::Boolean.new.cast(msg_params[:avoid_repetition]),
-      "prioritize_pantry" => ActiveModel::Type::Boolean.new.cast(msg_params[:prioritize_pantry]) || false
-    }
+    parameters = {}
+    if msg_params.key?(:days_scope) && msg_params[:days_scope].present?
+      days_scope = msg_params[:days_scope].to_s
+      parameters["days_scope"] = days_scope == "none" ? "weekdays" : days_scope
+    end
+    parameters["include_lunch"] = ActiveModel::Type::Boolean.new.cast(msg_params[:include_lunch]) if msg_params.key?(:include_lunch)
+    parameters["include_dinner"] = ActiveModel::Type::Boolean.new.cast(msg_params[:include_dinner]) if msg_params.key?(:include_dinner)
+    parameters["avoid_repetition"] = ActiveModel::Type::Boolean.new.cast(msg_params[:avoid_repetition]) if msg_params.key?(:avoid_repetition)
+    parameters["prioritize_pantry"] = ActiveModel::Type::Boolean.new.cast(msg_params[:prioritize_pantry]) || false if msg_params.key?(:prioritize_pantry)
 
     AiCopilotService.new.converse!(
       session: chat_session,

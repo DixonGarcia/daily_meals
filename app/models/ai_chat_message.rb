@@ -1,11 +1,20 @@
 # Represents an individual user or assistant message within an AiChatSession.
 class AiChatMessage < ApplicationRecord
   ROLES = %w[user assistant].freeze
+  INTENTS = %w[
+    ask_today
+    plan_slot
+    adjust_partial
+    plan_full_week
+    clarify_ambiguous
+    decline_out_of_horizon
+  ].freeze
 
   belongs_to :ai_chat_session
 
   validates :role, presence: true, inclusion: { in: ROLES }
   validates :content, presence: true
+  validates :intent, inclusion: { in: INTENTS }, allow_nil: true
 
   # Checks whether the message was sent by the user.
   #
@@ -19,6 +28,20 @@ class AiChatMessage < ApplicationRecord
   # @return [Boolean]
   def assistant?
     role == "assistant"
+  end
+
+  # Checks whether this assistant message includes quick-reply chip suggestions.
+  #
+  # @return [Boolean]
+  def quick_replies?
+    Array(quick_replies).any?
+  end
+
+  # Checks whether this assistant message carries date-anchored proposed slot changes.
+  #
+  # @return [Boolean]
+  def proposed_changes?
+    Array(proposed_changes).any?
   end
 
   # Returns the list of auto-applied pantry change snapshots stored on this message.
