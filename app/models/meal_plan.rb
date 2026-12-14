@@ -5,6 +5,10 @@
 # @attr [Integer, nil] dinner_dish_id The ID of the Dish planned for dinner.
 # @attr [Boolean] lunch_cooked Whether the planned lunch was cooked (defaults to true).
 # @attr [Boolean] dinner_cooked Whether the planned dinner was cooked (defaults to true).
+# @attr [String, nil] lunch_exception_kind Optional exception category ("eating_out", "delivery", "other") for lunch.
+# @attr [String, nil] lunch_exception_label Optional Spanish display label for a lunch exception.
+# @attr [String, nil] dinner_exception_kind Optional exception category ("eating_out", "delivery", "other") for dinner.
+# @attr [String, nil] dinner_exception_label Optional Spanish display label for a dinner exception.
 class MealPlan < ApplicationRecord
   # Canonical ordered English weekday names used for translations and API compatibility.
   DAYS_OF_WEEK = [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ].freeze
@@ -227,7 +231,11 @@ class MealPlan < ApplicationRecord
   # @param slot [String, Symbol]
   # @return [Boolean]
   def slot_exception?(slot)
-    slot.to_s == "lunch" ? lunch_exception? : dinner_exception?
+    case slot.to_s
+    when "lunch" then lunch_exception?
+    when "dinner" then dinner_exception?
+    else false
+    end
   end
 
   # Returns the display label for the given slot's exception, or nil when no exception is set.
@@ -235,11 +243,12 @@ class MealPlan < ApplicationRecord
   # @param slot [String, Symbol]
   # @return [String, nil]
   def slot_exception_label(slot)
-    if slot.to_s == "lunch"
+    case slot.to_s
+    when "lunch"
       return nil unless lunch_exception?
 
       lunch_exception_label.presence || self.class.default_exception_label(lunch_exception_kind)
-    else
+    when "dinner"
       return nil unless dinner_exception?
 
       dinner_exception_label.presence || self.class.default_exception_label(dinner_exception_kind)

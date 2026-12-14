@@ -737,5 +737,67 @@ RSpec.describe AiCopilotService do
         expect(chat_session.conversation_rules.first["label"]).to eq("Fuera de casa")
       end
     end
+
+    it "rejects out-of-horizon day_exception rules from both ai_chat_messages and session.conversation_rules" do
+      travel_to Date.new(2026, 12, 14) do
+        chat_session = AiChatSession.create!(title: "Fuera de horizonte")
+
+        allow(gemini_client).to receive(:generate_intent_response).and_return(
+          intent: "plan_slot",
+          proposal_action: "keep_unchanged",
+          reply: "Anotado para el 25 de enero.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [],
+          new_dishes: [],
+          rules: [
+            {
+              "action" => "add",
+              "kind" => "day_exception",
+              "date" => "2027-01-25",
+              "slot" => "all_day",
+              "exception_kind" => "eating_out",
+              "label" => "Fuera de casa",
+              "text" => "El 25 de enero comemos fuera"
+            }
+          ]
+        )
+
+        msg = service_with_client.converse!(session: chat_session, user_message: "El 25 de enero comemos fuera")
+
+        expect(msg.intent).to eq("decline_out_of_horizon")
+        expect(msg.rules).to eq([])
+        expect(chat_session.reload.conversation_rules).to eq([])
+      end
+    end
+
+    it "clears existing slot exceptions when applying a legacy proposed_plan over an exception slot" do
+      travel_to Date.new(2026, 12, 14) do
+        target_monday = Date.new(2026, 12, 14)
+        plan = MealPlan.create!(
+          date: target_monday,
+          lunch_exception_kind: "eating_out",
+          lunch_exception_label: "Fuera de casa",
+          dinner_exception_kind: "delivery",
+          dinner_exception_label: "Pedido · Pizza"
+        )
+        chat_session = AiChatSession.create!(
+          title: "Legacy apply over exception",
+          phase: "proposed",
+          week_start_date: target_monday,
+          proposed_plan: [
+            { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => dish2.id }
+          ]
+        )
+
+        expect(service.apply_session_plan!(chat_session)).to be(true)
+
+        plan.reload
+        expect(plan.lunch_dish).to eq(dish1)
+        expect(plan.lunch_exception?).to be(false)
+        expect(plan.dinner_dish).to eq(dish2)
+        expect(plan.dinner_exception?).to be(false)
+      end
+    end
   end
 end

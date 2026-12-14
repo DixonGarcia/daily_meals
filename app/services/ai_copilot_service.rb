@@ -390,7 +390,7 @@ class AiCopilotService
 
     reply = response[:reply].to_s.strip
     new_dishes = sanitize_proposed_dishes(response[:new_dishes])
-    rules = sanitize_rules(response[:rules])
+    rules, rule_out_of_horizon = sanitize_rules(response[:rules], horizon: horizon)
     quick_replies = sanitize_quick_replies(response[:quick_replies])
 
     if needs_clarification || NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
@@ -407,7 +407,8 @@ class AiCopilotService
         existing_proposed_dishes: existing_proposed_dishes
       )
 
-      if sanitized_changes.empty? && rejected_out_of_horizon
+      if (sanitized_changes.empty? && rejected_out_of_horizon) ||
+         (sanitized_changes.empty? && rules.empty? && rule_out_of_horizon)
         intent = "decline_out_of_horizon"
         new_dishes = []
         quick_replies = []
@@ -415,13 +416,23 @@ class AiCopilotService
           "ai_chat_sessions.intent.out_of_horizon_decline",
           max_date: horizon.format_spanish_date(horizon.end_date)
         )
-      elsif sanitized_changes.any? && rejected_out_of_horizon
+      elsif rejected_out_of_horizon || rule_out_of_horizon
         notice = I18n.t(
           "ai_chat_sessions.intent.partial_out_of_horizon_notice",
           max_date: horizon.format_spanish_date(horizon.end_date)
         )
         reply = reply.blank? ? notice : "#{reply}\n#{notice}"
       end
+    end
+
+    if sanitized_changes.empty? && rules.empty? && rule_out_of_horizon && intent != "decline_out_of_horizon"
+      intent = "decline_out_of_horizon"
+      needs_clarification = false
+      quick_replies = []
+      reply = I18n.t(
+        "ai_chat_sessions.intent.out_of_horizon_decline",
+        max_date: horizon.format_spanish_date(horizon.end_date)
+      )
     end
 
     reply = ensure_date_echo(reply, sanitized_changes) if sanitized_changes.any?
@@ -961,19 +972,25 @@ class AiCopilotService
   end
 
   # Sanitizes extracted temporary/permanent rules, day exceptions, week constraints, and rule removals.
+  # Enforces the 2-week Caracas horizon, enum bounds, and length limits on day_exception rules so
+  # ai_chat_messages.rules stays strictly aligned with ConversationRuleManager.
   #
   # @param raw_rules [Array<Hash>]
-  # @return [Array<Hash>]
-  def sanitize_rules(raw_rules)
-    return [] unless raw_rules.is_a?(Array)
+  # @param horizon [PlanningHorizon]
+  # @return [Array(Array<Hash>, Boolean)] Tuple of [sanitized_rules, any_day_exception_out_of_horizon].
+  def sanitize_rules(raw_rules, horizon:)
+    return [ [], false ] unless raw_rules.is_a?(Array)
 
-    raw_rules.filter_map do |rule|
+    rejected_out_of_horizon = false
+
+    sanitized_rules = raw_rules.filter_map do |rule|
       next unless rule.is_a?(Hash)
 
       r = rule.stringify_keys
       action = r["action"].to_s.strip.downcase
       rule_id = r["rule_id"].to_s.strip.presence
-      text = r["text"].to_s.strip
+      text = r["text"].to_s.strip.truncate(ConversationRuleManager::MAX_TEXT_LENGTH, omission: "")
+      label = r["label"].to_s.strip.truncate(ConversationRuleManager::MAX_LABEL_LENGTH, omission: "")
 
       if action == "remove" && rule_id
         next({ "action" => "remove", "rule_id" => rule_id, "text" => text.presence || rule_id })
@@ -983,18 +1000,43 @@ class AiCopilotService
       scope = r["scope"].to_s.strip.downcase
       valid_kind = ConversationRuleManager::RULE_KINDS.include?(kind)
       valid_scope = VALID_RULE_SCOPES.include?(scope)
-      next unless (valid_kind || valid_scope) && (text.present? || r["label"].to_s.strip.present?)
+      next unless (valid_kind || valid_scope) && (text.present? || label.present?)
 
-      sanitized = { "text" => text.presence || r["label"].to_s.strip }
+      if kind == "day_exception" || (!valid_kind && scope != "permanent" && r["date"].present? && r["exception_kind"].present?)
+        parsed_date = PlanningWeek.parse_date(r["date"])
+        next unless parsed_date
+
+        unless horizon.include?(parsed_date)
+          rejected_out_of_horizon = true
+          next
+        end
+
+        raw_slot = r["slot"].to_s.strip.downcase
+        slot = ConversationRuleManager::EXCEPTION_SLOTS.include?(raw_slot) ? raw_slot : "all_day"
+        raw_exc_kind = r["exception_kind"].to_s.strip.downcase
+        exc_kind = MealPlan::EXCEPTION_KINDS.include?(raw_exc_kind) ? raw_exc_kind : "eating_out"
+        normalized_label = label.presence || MealPlan.default_exception_label(exc_kind)
+
+        next({
+          "action" => "add",
+          "kind" => "day_exception",
+          "date" => parsed_date.iso8601,
+          "slot" => slot,
+          "exception_kind" => exc_kind,
+          "label" => normalized_label,
+          "text" => text.presence || normalized_label
+        })
+      end
+
+      sanitized = { "text" => text.presence || label }
       sanitized["action"] = "add" if action == "add" || valid_kind
       sanitized["kind"] = kind if valid_kind
       sanitized["scope"] = scope if valid_scope
-      sanitized["date"] = r["date"].to_s.strip if r["date"].present?
-      sanitized["slot"] = r["slot"].to_s.strip.downcase if r["slot"].present?
-      sanitized["exception_kind"] = r["exception_kind"].to_s.strip.downcase if r["exception_kind"].present?
-      sanitized["label"] = r["label"].to_s.strip if r["label"].present?
+      sanitized["label"] = label if label.present?
       sanitized
     end.uniq
+
+    [ sanitized_rules, rejected_out_of_horizon ]
   end
 
   # Builds a transitional weekday-keyed proposed_plan array for a given week from date-anchored
@@ -1171,12 +1213,14 @@ class AiCopilotService
       if allow_lunch && lunch_id.present?
         plan.lunch_dish_id = lunch_id
         plan.lunch_cooked = true
+        plan.clear_slot_exception("lunch")
         changed = true
       end
 
       if allow_dinner && dinner_id.present?
         plan.dinner_dish_id = dinner_id
         plan.dinner_cooked = true
+        plan.clear_slot_exception("dinner")
         changed = true
       end
 

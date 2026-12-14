@@ -37,6 +37,10 @@ class ConversationRuleManager
           normalized = normalize_rule(entry, horizon: horizon)
           next unless normalized
 
+          if normalized["kind"] == "day_exception"
+            prune_conflicting_day_exceptions!(rules_by_id, normalized)
+          end
+
           existing = rules_by_id[normalized["id"]]
           if existing && normalized["kind"] == "week_constraint"
             next
@@ -46,7 +50,7 @@ class ConversationRuleManager
           rules_by_id[normalized["id"]] = normalized
         end
 
-        updated = rules_by_id.values.first(MAX_RULES_PER_SESSION)
+        updated = rules_by_id.values.last(MAX_RULES_PER_SESSION)
         session.update!(conversation_rules: updated)
         updated
       end
@@ -101,6 +105,26 @@ class ConversationRuleManager
   end
 
   private
+
+  # Prevents contradictory day_exception rules on the same date:
+  # adding an "all_day" exception supersedes per-slot ("lunch"/"dinner") rules on that date,
+  # and adding a per-slot exception supersedes an existing "all_day" rule on that date
+  # while allowing independent "lunch" and "dinner" exceptions to coexist.
+  #
+  # @param rules_by_id [Hash<String, Hash>]
+  # @param normalized [Hash]
+  # @return [void]
+  def prune_conflicting_day_exceptions!(rules_by_id, normalized)
+    date = normalized["date"].to_s
+    return if date.blank?
+
+    if normalized["slot"] == "all_day"
+      rules_by_id.delete("rule-exc-#{date}-lunch")
+      rules_by_id.delete("rule-exc-#{date}-dinner")
+    else
+      rules_by_id.delete("rule-exc-#{date}-all_day")
+    end
+  end
 
   # Normalizes a single incoming rule hash into either a day_exception or week_constraint rule.
   #

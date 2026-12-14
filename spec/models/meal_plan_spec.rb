@@ -285,6 +285,10 @@ RSpec.describe MealPlan, type: :model do
       plan.save!
       expect(plan.lunch_exception?).to be(false)
       expect(plan.lunch_exception_label).to be_nil
+      expect(plan.slot_exception?("invalid")).to be(false)
+      expect(plan.slot_exception_label("invalid")).to be_nil
+      expect(plan.slot_exception?(nil)).to be(false)
+      expect(plan.slot_exception_label(nil)).to be_nil
     end
 
     it "excludes exception slots from active_dishes and defrost_ingredient_names while counting week as planned" do

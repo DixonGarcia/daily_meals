@@ -226,6 +226,12 @@
               if (toggleLabel) toggleLabel.hidden = (select.value === "");
             }
             slotEl.classList.remove("meal-slot-skipped");
+            const exceptionPill = slotEl.querySelector(".week-slot-exception-pill");
+            if (exceptionPill) {
+              const keepingException = (select.value === "");
+              slotEl.classList.toggle("meal-slot-exception", keepingException);
+              exceptionPill.hidden = !keepingException;
+            }
           }
           weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
           weekSaveHint.classList.add("week-save-hint-dirty");

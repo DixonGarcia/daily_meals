@@ -120,6 +120,78 @@ RSpec.describe ConversationRuleManager do
       expect(remaining.first["date"]).to eq("2026-12-17")
       expect(session.reload.conversation_rules.size).to eq(1)
     end
+
+    it "prevents conflicting all_day and per-slot exceptions on the same date while allowing lunch + dinner coexistence" do
+      manager.apply_turn_rules!(
+        session: session,
+        horizon: horizon,
+        raw_rules: [
+          {
+            "action" => "add",
+            "kind" => "day_exception",
+            "date" => "2026-12-17",
+            "slot" => "all_day",
+            "exception_kind" => "eating_out",
+            "label" => "Fuera de casa",
+            "text" => "El jueves comemos fuera"
+          }
+        ]
+      )
+
+      # Narrowing Thursday to lunch-only supersedes the all_day rule on that date
+      narrowed = manager.apply_turn_rules!(
+        session: session,
+        horizon: horizon,
+        raw_rules: [
+          {
+            "action" => "add",
+            "kind" => "day_exception",
+            "date" => "2026-12-17",
+            "slot" => "lunch",
+            "exception_kind" => "eating_out",
+            "label" => "Almuerzo fuera",
+            "text" => "Solo almorzamos fuera el jueves"
+          }
+        ]
+      )
+      expect(narrowed.map { |r| r["id"] }).to eq([ "rule-exc-2026-12-17-lunch" ])
+
+      # Adding dinner on the same date coexists with lunch
+      both_slots = manager.apply_turn_rules!(
+        session: session,
+        horizon: horizon,
+        raw_rules: [
+          {
+            "action" => "add",
+            "kind" => "day_exception",
+            "date" => "2026-12-17",
+            "slot" => "dinner",
+            "exception_kind" => "delivery",
+            "label" => "Pedido · Pizza",
+            "text" => "Pedimos pizza el jueves para cenar"
+          }
+        ]
+      )
+      expect(both_slots.map { |r| r["id"] }).to contain_exactly("rule-exc-2026-12-17-lunch", "rule-exc-2026-12-17-dinner")
+
+      # Upgrading back to all_day supersedes both lunch and dinner rules for that date
+      full_day = manager.apply_turn_rules!(
+        session: session,
+        horizon: horizon,
+        raw_rules: [
+          {
+            "action" => "add",
+            "kind" => "day_exception",
+            "date" => "2026-12-17",
+            "slot" => "all_day",
+            "exception_kind" => "eating_out",
+            "label" => "Fuera de casa",
+            "text" => "Todo el jueves fuera"
+          }
+        ]
+      )
+      expect(full_day.map { |r| r["id"] }).to eq([ "rule-exc-2026-12-17-all_day" ])
+    end
   end
 
   describe "#remove_rule!" do
