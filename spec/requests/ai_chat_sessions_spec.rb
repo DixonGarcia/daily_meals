@@ -203,6 +203,36 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
         expect(tuesday.dinner_dish).to eq(dish2)
       end
     end
+
+    it "ignores invalid days_scope and blank boolean params without corrupting session parameters" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        fake_client = instance_double(GeminiClient)
+        allow(GeminiClient).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:generate_intent_response).and_return({
+          intent: "ask_today",
+          reply: "Hoy puedes cocinar Milanesa de pollo.",
+          needs_clarification: false,
+          quick_replies: [ "Milanesa de pollo" ],
+          proposed_changes: [],
+          new_dishes: [],
+          rules: []
+        })
+
+        post ai_chat_session_ai_chat_messages_path(chat_session), params: {
+          ai_chat_message: {
+            content: "¿Qué cocino hoy?",
+            days_scope: "invalid_scope",
+            include_lunch: "",
+            include_dinner: ""
+          }
+        }
+
+        chat_session.reload
+        expect(chat_session.effective_parameters["days_scope"]).to eq("weekdays")
+        expect(chat_session.effective_parameters["include_lunch"]).to be true
+        expect(chat_session.effective_parameters["include_dinner"]).to be true
+      end
+    end
   end
 
   describe "DELETE /ai_chat_sessions/:id/remove_shortlist_item" do
@@ -443,6 +473,9 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
 
     it "redirects unauthenticated guests to login for GET /ai_chat and all phase transition and shortlist endpoints" do
       get ai_chat_path
+      expect(response).to redirect_to(new_session_path)
+
+      post ai_chat_session_ai_chat_messages_path(chat_session), params: { ai_chat_message: { content: "¿Qué cocino hoy?" } }
       expect(response).to redirect_to(new_session_path)
 
       post generate_menu_ai_chat_session_path(chat_session)

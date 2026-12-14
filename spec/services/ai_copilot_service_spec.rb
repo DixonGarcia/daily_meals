@@ -255,9 +255,58 @@ RSpec.describe AiCopilotService do
 
         expect(msg.intent).to eq("decline_out_of_horizon")
         expect(msg.proposed_changes).to eq([])
+        expect(msg.proposed_dishes).to eq([])
+        expect(msg.quick_replies).to eq([])
         expect(msg.content).to include("Domingo 27 dic")
         expect(chat_session.reload.proposed_changes).to eq([])
+        expect(chat_session.proposed_dishes).to eq([])
         expect(chat_session.discussing?).to be true
+      end
+    end
+
+    it "does not persist hallucinated new_dishes on clarification or out-of-horizon turns" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        allow(gemini_client).to receive(:generate_intent_response).and_return({
+          intent: "plan_slot",
+          reply: "Para el Martes 15 dic, ¿almuerzo o cena?",
+          needs_clarification: true,
+          quick_replies: [ "Almuerzo", "Cena" ],
+          proposed_changes: [],
+          new_dishes: [
+            { "name" => "Hamburguesas caseras", "categories" => [ "Dinner" ], "ingredients" => [] }
+          ],
+          rules: []
+        })
+
+        msg = service_with_client.converse!(session: chat_session, user_message: "Hamburguesas el próximo martes")
+
+        expect(msg.proposed_dishes).to eq([])
+        expect(chat_session.reload.proposed_dishes).to eq([])
+      end
+    end
+
+    it "appends a localized notice when a response mixes valid in-horizon dates with out-of-horizon dates and resolves existing dish names" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        allow(gemini_client).to receive(:generate_intent_response).and_return({
+          intent: "adjust_partial",
+          reply: "Propongo Pasta boloñesa el Miércoles 16 dic.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-16", "slot" => "dinner", "dish_id" => nil, "new_dish_name" => "pasta boloñesa" },
+            { "date" => "2027-01-05", "slot" => "lunch", "dish_id" => dish1.id }
+          ],
+          new_dishes: [],
+          rules: []
+        })
+
+        msg = service_with_client.converse!(session: chat_session, user_message: "Pasta el miércoles y carne el 5 de enero")
+
+        expect(msg.intent).to eq("adjust_partial")
+        expect(msg.proposed_changes.size).to eq(1)
+        expect(msg.proposed_changes.first).to include("dish_id" => dish2.id, "new_dish_name" => nil)
+        expect(msg.content).to include("Miércoles 16 dic")
+        expect(msg.content).to include(I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice", max_date: "Domingo 27 dic"))
       end
     end
 
@@ -322,6 +371,36 @@ RSpec.describe AiCopilotService do
           { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => nil },
           { "day" => "Tuesday", "lunch_dish_id" => dish2.id, "dinner_dish_id" => dish1.id }
         ])
+      end
+    end
+
+    it "keeps session in discussing phase when generate_menu! produces no valid in-horizon changes" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        stale_session = AiChatSession.create!(
+          title: "Sesión antigua",
+          phase: "discussing",
+          week_start_date: Date.new(2026, 10, 5)
+        )
+
+        captured_messages = nil
+        allow(gemini_client).to receive(:generate_intent_response) do |args|
+          captured_messages = args[:messages]
+          {
+            intent: "plan_full_week",
+            reply: "¿Quieres incluir el fin de semana?",
+            needs_clarification: true,
+            quick_replies: [ "Solo lunes a viernes", "Toda la semana" ],
+            proposed_changes: [],
+            new_dishes: [],
+            rules: []
+          }
+        end
+
+        service_with_client.generate_menu!(session: stale_session)
+
+        expect(captured_messages.last[:content]).to include("2026-W51")
+        expect(stale_session.reload.discussing?).to be true
+        expect(stale_session.proposed_changes).to eq([])
       end
     end
   end
@@ -455,6 +534,34 @@ RSpec.describe AiCopilotService do
       monday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday("Monday"))
       expect(monday.lunch_dish).to eq(dish1)
       expect(monday.dinner_dish).to eq(dish2)
+    end
+
+    it "applies cross-week proposed_changes alongside target_week plan_overrides and skips deleted dish IDs safely" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        chat_session = AiChatSession.create!(
+          title: "Ajuste multi-semana",
+          phase: "proposed",
+          week_start_date: Date.new(2026, 12, 14),
+          proposed_plan: [
+            { "day" => "Wednesday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => nil }
+          ],
+          proposed_changes: [
+            { "change_id" => "chg-2026-12-16-lunch", "date" => "2026-12-16", "slot" => "lunch", "dish_id" => dish1.id },
+            { "change_id" => "chg-2026-12-21-dinner", "date" => "2026-12-21", "slot" => "dinner", "dish_id" => dish2.id },
+            { "change_id" => "chg-2026-12-22-lunch", "date" => "2026-12-22", "slot" => "lunch", "dish_id" => 999_999 }
+          ]
+        )
+
+        result = service.apply_session_plan!(
+          chat_session,
+          plan_overrides: { "Wednesday" => { "lunch_dish_id" => dish1.id.to_s, "dinner_dish_id" => "" } }
+        )
+
+        expect(result).to be true
+        expect(MealPlan.find_by!(date: Date.new(2026, 12, 16)).lunch_dish).to eq(dish1)
+        expect(MealPlan.find_by!(date: Date.new(2026, 12, 21)).dinner_dish).to eq(dish2)
+        expect(MealPlan.find_by(date: Date.new(2026, 12, 22))).to be_nil
+      end
     end
   end
 

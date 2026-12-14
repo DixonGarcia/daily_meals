@@ -28,9 +28,9 @@ class PlanningHorizon
 
   # Initializes a 2-week planning horizon starting on `today` and ending on next week's Sunday.
   #
-  # @param today [Date, Time, ActiveSupport::TimeWithZone]
+  # @param today [Date, Time, ActiveSupport::TimeWithZone, nil]
   def initialize(today: Date.current)
-    @today = today.to_date
+    @today = (today || Date.current).to_date
     @current_week = PlanningWeek.new(@today)
     @next_week = @current_week.next
   end

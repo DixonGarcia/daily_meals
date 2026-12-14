@@ -84,10 +84,8 @@ class AiCopilotService
 
     response = client.generate_intent_response(
       system_instruction: build_intent_system_instruction(
-        merged_params,
         horizon: horizon,
-        session: session,
-        target_week: parsed_target_week || session.target_week
+        session: session
       ),
       messages: history
     )
@@ -118,7 +116,12 @@ class AiCopilotService
       session.effective_parameters.merge((parameters || {}).to_h.stringify_keys)
     )
     parsed_target_week = PlanningWeek.parse_strict(target_week)
-    resolved_target_week = parsed_target_week || session.target_week
+    candidate_week = parsed_target_week || session.target_week
+    resolved_target_week = if [ horizon.current_week, horizon.next_week ].include?(candidate_week)
+                             candidate_week
+    else
+                             PlanningWeek.default_for_planning
+    end
 
     history = session.ai_chat_messages.map { |msg| { role: msg.role, content: msg.content } }
     history << {
@@ -128,10 +131,8 @@ class AiCopilotService
 
     response = client.generate_intent_response(
       system_instruction: build_intent_system_instruction(
-        merged_params,
         horizon: horizon,
-        session: session,
-        target_week: resolved_target_week
+        session: session
       ),
       messages: history
     )
@@ -151,13 +152,18 @@ class AiCopilotService
       session_attrs = {
         parameters: merged_params,
         status: "active",
-        phase: "proposed",
-        proposed_changes: sanitized_changes,
-        proposed_plan: bridged_plan,
-        proposed_dishes: sanitized_dishes,
-        ready_to_generate: false,
-        week_start_date: primary_week.start_date
+        ready_to_generate: false
       }
+
+      if sanitized_changes.any?
+        session_attrs.merge!(
+          phase: "proposed",
+          proposed_changes: sanitized_changes,
+          proposed_plan: bridged_plan,
+          proposed_dishes: sanitized_dishes,
+          week_start_date: primary_week.start_date
+        )
+      end
 
       assistant_message = session.ai_chat_messages.create!(
         role: "assistant",
@@ -167,7 +173,7 @@ class AiCopilotService
         quick_replies: processed[:quick_replies],
         proposed_changes: sanitized_changes,
         proposed_plan: bridged_plan,
-        proposed_dishes: sanitized_dishes,
+        proposed_dishes: processed[:new_dishes],
         rules: processed[:rules]
       )
 
@@ -248,6 +254,13 @@ class AiCopilotService
           allow_dinner: allow_dinner,
           week: session.target_week
         )
+        if has_changes
+          other_week_changes = session.proposed_changes.reject do |change|
+            date = PlanningWeek.parse_date(change["date"] || change[:date])
+            date && session.target_week.include?(date)
+          end
+          apply_proposed_changes!(other_week_changes, created_dishes_by_name) if other_week_changes.any?
+        end
       elsif has_changes
         apply_proposed_changes!(session.proposed_changes, created_dishes_by_name)
       elsif session.proposed_plan.present?
@@ -272,7 +285,7 @@ class AiCopilotService
       applied = true
     end
     applied
-  rescue ActiveRecord::RecordInvalid
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::InvalidForeignKey
     false
   end
 
@@ -349,6 +362,7 @@ class AiCopilotService
 
     if needs_clarification || NON_PROPOSING_INTENTS.include?(intent)
       sanitized_changes = []
+      new_dishes = []
       if intent == "clarify_ambiguous" && quick_replies.empty?
         quick_replies = Array(I18n.t("ai_chat_sessions.intent.ambiguous_scope_chips"))
       end
@@ -361,10 +375,18 @@ class AiCopilotService
 
       if sanitized_changes.empty? && rejected_out_of_horizon
         intent = "decline_out_of_horizon"
+        new_dishes = []
+        quick_replies = []
         reply = I18n.t(
           "ai_chat_sessions.intent.out_of_horizon_decline",
           max_date: horizon.format_spanish_date(horizon.end_date)
         )
+      elsif sanitized_changes.any? && rejected_out_of_horizon
+        notice = I18n.t(
+          "ai_chat_sessions.intent.partial_out_of_horizon_notice",
+          max_date: horizon.format_spanish_date(horizon.end_date)
+        )
+        reply = reply.blank? ? notice : "#{reply}\n#{notice}"
       end
     end
 
@@ -385,6 +407,12 @@ class AiCopilotService
   # Persists the user and assistant messages and updates session state atomically.
   # Preserves existing session proposals when the current turn produced no new changes.
   #
+  # @param session [AiChatSession]
+  # @param cleaned_message [String]
+  # @param processed [Hash]
+  # @param horizon [PlanningHorizon]
+  # @param merged_params [Hash]
+  # @param parsed_target_week [PlanningWeek, nil]
   # @return [AiChatMessage]
   def persist_intent_turn!(session:, cleaned_message:, processed:, horizon:, merged_params:, parsed_target_week:)
     sanitized_changes = processed[:proposed_changes]
@@ -511,30 +539,18 @@ class AiCopilotService
     ActiveModel::Type::Boolean.new.cast(value)
   end
 
-  # Shared context block (household diet profile, catalog, ingredients, schedule, recent weeks).
+  # Shared context block (household diet profile, catalog, ingredients, pantry, recent weeks).
   #
-  # @param params [Hash]
-  # @param target_week [PlanningWeek]
+  # @param horizon [PlanningHorizon]
   # @return [Hash]
-  def build_shared_context(params, target_week:)
+  def build_shared_context(horizon:)
     catalog = Dish.order(:name).map do |d|
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
     all_ingredients = Ingredient.order(:name).to_a
     ingredients = all_ingredients.map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
-    current_schedule = MealPlan.in_week(target_week).map do |mp|
-      { day: mp.day_of_week, lunch_dish_id: mp.lunch_dish_id, dinner_dish_id: mp.dinner_dish_id }
-    end
-    recent_weeks = MealPlan.recent_weeks_summary(before: target_week, count: 2)
+    recent_weeks = MealPlan.recent_weeks_summary(before: horizon.current_week, count: 2)
 
-    days_rule = params["days_scope"] == "full_week" ? "Monday through Sunday (all 7 days)" : "Monday through Friday (5 weekdays)"
-
-    slots_rule = []
-    slots_rule << "Lunch (`lunch_dish_id` / `lunch_new_dish_name`)" if cast_bool(params["include_lunch"])
-    slots_rule << "Dinner (`dinner_dish_id` / `dinner_new_dish_name`)" if cast_bool(params["include_dinner"])
-    slots_text = slots_rule.presence&.join(" and ") || "None"
-
-    repetition_rule = cast_bool(params["avoid_repetition"]) ? "Avoid repeating the same dish on consecutive days or over-repeating dishes from RECENT_WEEKS." : "Repetition is allowed."
     household_setting = HouseholdSetting.current
     household_profile_lines = [
       "- Household size: #{household_setting.servings_multiplier} people (catalog ingredient quantities represent 1 single serving per person; the shopping list automatically multiplies by household size)."
@@ -569,23 +585,13 @@ class AiCopilotService
         stale: item.stale_perishable?
       }
     end
-    prioritize_pantry = cast_bool(params["prioritize_pantry"]) || false
-    prioritize_pantry_rule = prioritize_pantry ?
-      "YES — strongly prioritize dishes that use `in_stock` perishables first, then `in_stock` pantry staples." :
-      "No (use PANTRY_INVENTORY as helpful context, but variety and cravings come first)."
 
     {
       catalog: catalog,
       ingredients: ingredients,
-      current_schedule: current_schedule,
       recent_weeks: recent_weeks,
       pantry_inventory: pantry_inventory,
       ad_hoc_pantry_items: ad_hoc_pantry_items,
-      prioritize_pantry_rule: prioritize_pantry_rule,
-      current_date_caracas: Date.current.iso8601,
-      days_rule: days_rule,
-      slots_text: slots_text,
-      repetition_rule: repetition_rule,
       household_profile: household_profile_lines.join("\n")
     }
   end
@@ -593,13 +599,11 @@ class AiCopilotService
   # Constructs the unified intent-driven system instruction with deterministic 2-week horizon
   # calendar, nearest-upcoming weekday lookup, today/horizon schedules, pantry, and diet profile.
   #
-  # @param params [Hash]
   # @param horizon [PlanningHorizon]
   # @param session [AiChatSession]
-  # @param target_week [PlanningWeek]
   # @return [String]
-  def build_intent_system_instruction(params, horizon:, session:, target_week:)
-    ctx = build_shared_context(params, target_week: target_week)
+  def build_intent_system_instruction(horizon:, session:)
+    ctx = build_shared_context(horizon: horizon)
     horizon_plans = MealPlan.includes(:lunch_dish, :dinner_dish)
                             .where(date: horizon.start_date..horizon.end_date)
                             .order(:date)
@@ -695,7 +699,9 @@ class AiCopilotService
   def sanitize_proposed_changes(raw_changes, horizon:, new_dishes: [])
     return [ [], false ] unless raw_changes.is_a?(Array)
 
-    dishes_by_id = Dish.pluck(:id, :name).to_h
+    dish_rows = Dish.pluck(:id, :name)
+    dishes_by_id = dish_rows.to_h
+    dishes_by_downcase = dish_rows.each_with_object({}) { |(id, name), map| map[name.downcase] = id }
     new_dish_names_by_downcase = Array(new_dishes).each_with_object({}) do |dish, map|
       name = (dish["name"] || dish[:name]).to_s.strip
       map[name.downcase] = name if name.present?
@@ -721,6 +727,10 @@ class AiCopilotService
       raw_dish_id = entry["dish_id"] || entry[:dish_id]
       dish_id = raw_dish_id.present? && dishes_by_id.key?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
       raw_new_name = (entry["new_dish_name"] || entry[:new_dish_name]).to_s.strip.presence
+      if dish_id.nil? && raw_new_name && dishes_by_downcase.key?(raw_new_name.downcase)
+        dish_id = dishes_by_downcase[raw_new_name.downcase]
+        raw_new_name = nil
+      end
       new_dish_name = dish_id.nil? && raw_new_name ? (new_dish_names_by_downcase[raw_new_name.downcase] || raw_new_name) : nil
       next if dish_id.nil? && new_dish_name.nil?
 
@@ -848,21 +858,36 @@ class AiCopilotService
   # @param created_dishes_by_name [Hash<String, Integer>]
   # @return [void]
   def apply_proposed_changes!(proposed_changes, created_dishes_by_name)
-    by_name = Dish.pluck(:id, :name).each_with_object({}) { |(id, name), h| h[name.downcase] = id }
+    dish_rows = Dish.pluck(:id, :name)
+    valid_dish_ids = dish_rows.map(&:first).to_set
+    valid_dish_ids.merge(created_dishes_by_name.values)
+    by_name = dish_rows.each_with_object({}) { |(id, name), h| h[name.downcase] = id }
 
-    Array(proposed_changes).each do |change|
+    resolved_changes = Array(proposed_changes).filter_map do |change|
+      next unless change.is_a?(Hash)
+
       date = PlanningWeek.parse_date(change["date"] || change[:date])
       slot = (change["slot"] || change[:slot]).to_s.strip.downcase
       next unless date && VALID_SLOTS.include?(slot)
 
-      dish_id = change["dish_id"] || change[:dish_id]
+      raw_dish_id = change["dish_id"] || change[:dish_id]
+      dish_id = raw_dish_id.present? && valid_dish_ids.include?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
       new_name = (change["new_dish_name"] || change[:new_dish_name]).to_s.strip
-      if dish_id.blank? && new_name.present?
+      if dish_id.nil? && new_name.present?
         dish_id = created_dishes_by_name[new_name.downcase] || by_name[new_name.downcase]
       end
       next if dish_id.blank?
 
-      plan = MealPlan.find_or_initialize_by(date: date)
+      [ date, slot, dish_id ]
+    end
+    return if resolved_changes.empty?
+
+    target_dates = resolved_changes.map(&:first).uniq
+    plans_by_date = MealPlan.where(date: target_dates).index_by(&:date)
+    touched_plans = {}
+
+    resolved_changes.each do |date, slot, dish_id|
+      plan = plans_by_date[date] ||= MealPlan.new(date: date)
       if slot == "lunch"
         plan.lunch_dish_id = dish_id
         plan.lunch_cooked = true
@@ -870,8 +895,10 @@ class AiCopilotService
         plan.dinner_dish_id = dish_id
         plan.dinner_cooked = true
       end
-      plan.save!
+      touched_plans[date] = plan
     end
+
+    touched_plans.each_value(&:save!)
   end
 
   # Merges newly proposed dishes into existing proposed_dishes, deduplicated case-insensitively by name.

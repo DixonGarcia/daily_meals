@@ -106,6 +106,26 @@ RSpec.describe GeminiClient do
       }.to raise_error(GeminiClient::ApiError)
     end
 
+    it "raises ApiError when Gemini returns a non-object JSON payload" do
+      fake_body = {
+        candidates: [ { content: { parts: [ { text: "[]" } ] } } ]
+      }.to_json
+      fake_response = instance_double(Net::HTTPOK, body: fake_body, code: "200")
+      allow(fake_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
+
+      http_double = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http_double)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request).and_return(fake_response)
+
+      client = described_class.new(api_key: "test-gemini-key")
+      expect {
+        client.generate_intent_response(system_instruction: "Sys", messages: [ { role: "user", content: "Hola" } ])
+      }.to raise_error(GeminiClient::ApiError, /Unexpected JSON structure/)
+    end
+
     it "automatically falls back to DEFAULT_MODEL when a custom model returns HTTP 404" do
       not_found_response = instance_double(Net::HTTPNotFound, body: '{"error":{"code":404}}', code: "404")
       allow(not_found_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(false)

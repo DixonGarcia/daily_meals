@@ -107,10 +107,11 @@ class AiChatSessionsController < ApplicationController
   def apply
     safe_plan_overrides = permitted_plan_overrides
     safe_dish_overrides = permitted_dish_overrides
-    was_proposed = @chat_session.proposed? && (
-      @chat_session.proposed_changes.present? ||
-      @chat_session.proposed_plan.present? ||
-      safe_plan_overrides.present?
+    was_proposed = @chat_session.proposed_changes.present? || (
+      @chat_session.proposed? && (
+        @chat_session.proposed_plan.present? ||
+        safe_plan_overrides.present?
+      )
     )
 
     if AiCopilotService.new.apply_session_plan!(
@@ -308,7 +309,7 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def pretarget_week_from_params(chat_session)
     return if params[:week].blank?
-    return unless chat_session.discussing? && chat_session.proposed_plan.blank?
+    return unless chat_session.discussing? && chat_session.proposed_plan.blank? && chat_session.proposed_changes.blank?
 
     requested_week = PlanningWeek.parse_strict(params[:week])
     return unless requested_week && [ PlanningWeek.current, PlanningWeek.upcoming ].include?(requested_week)

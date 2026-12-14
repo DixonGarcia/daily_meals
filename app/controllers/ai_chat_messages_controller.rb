@@ -43,13 +43,18 @@ class AiChatMessagesController < ApplicationController
 
     parameters = {}
     if msg_params.key?(:days_scope) && msg_params[:days_scope].present?
-      days_scope = msg_params[:days_scope].to_s
-      parameters["days_scope"] = days_scope == "none" ? "weekdays" : days_scope
+      raw_scope = msg_params[:days_scope].to_s
+      normalized_scope = raw_scope == "none" ? "weekdays" : raw_scope
+      parameters["days_scope"] = normalized_scope if %w[weekdays full_week].include?(normalized_scope)
     end
-    parameters["include_lunch"] = ActiveModel::Type::Boolean.new.cast(msg_params[:include_lunch]) if msg_params.key?(:include_lunch)
-    parameters["include_dinner"] = ActiveModel::Type::Boolean.new.cast(msg_params[:include_dinner]) if msg_params.key?(:include_dinner)
-    parameters["avoid_repetition"] = ActiveModel::Type::Boolean.new.cast(msg_params[:avoid_repetition]) if msg_params.key?(:avoid_repetition)
-    parameters["prioritize_pantry"] = ActiveModel::Type::Boolean.new.cast(msg_params[:prioritize_pantry]) || false if msg_params.key?(:prioritize_pantry)
+
+    boolean_type = ActiveModel::Type::Boolean.new
+    %i[include_lunch include_dinner avoid_repetition prioritize_pantry].each do |flag|
+      next unless msg_params.key?(flag)
+
+      casted = boolean_type.cast(msg_params[flag])
+      parameters[flag.to_s] = casted unless casted.nil?
+    end
 
     AiCopilotService.new.converse!(
       session: chat_session,

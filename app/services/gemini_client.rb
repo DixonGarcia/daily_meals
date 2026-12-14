@@ -500,6 +500,9 @@ class GeminiClient
     text_payload = outer.dig("candidates", 0, "content", "parts", 0, "text")
     raise ApiError, "Empty response candidate from Gemini" if text_payload.blank?
 
-    JSON.parse(text_payload.to_s.dup.force_encoding(Encoding::UTF_8))
+    parsed = JSON.parse(text_payload.to_s.dup.force_encoding(Encoding::UTF_8))
+    raise ApiError, "Unexpected JSON structure from Gemini" unless parsed.is_a?(Hash)
+
+    parsed
   end
 end
