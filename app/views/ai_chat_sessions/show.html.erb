@@ -33,8 +33,8 @@
     const messageInput = document.getElementById("copilot-message-input");
     const chatForm = document.getElementById("copilot-chat-form");
     const sendBtn = document.getElementById("copilot-send-btn");
-    const generateBtn = document.getElementById("copilot-generate-btn");
     const suggestionsStrip = document.getElementById("copilot-suggestions-strip");
+    const moreMenu = document.getElementById("copilot-more-menu");
 
     function hideSuggestions() {
       if (suggestionsStrip) {
@@ -42,10 +42,17 @@
       }
     }
 
-    if (generateBtn && generateBtn.form) {
-      generateBtn.form.addEventListener("submit", function() {
-        generateBtn.disabled = true;
-        generateBtn.textContent = "<%= j t('ai_chat_sessions.generating_menu_button') %>";
+    if (moreMenu) {
+      document.addEventListener("click", function(event) {
+        if (moreMenu.open && !moreMenu.contains(event.target)) {
+          moreMenu.open = false;
+        }
+      });
+
+      document.addEventListener("keydown", function(event) {
+        if (event.key === "Escape" && moreMenu.open) {
+          moreMenu.open = false;
+        }
       });
     }
 
@@ -59,11 +66,46 @@
       });
     });
 
+    document.querySelectorAll(".copilot-quick-reply-form").forEach(function(form) {
+      form.addEventListener("submit", function() {
+        document.querySelectorAll(".copilot-quick-reply-chip").forEach(function(btn) {
+          btn.disabled = true;
+        });
+      });
+    });
+
     if (chatForm && sendBtn) {
       chatForm.addEventListener("submit", function() {
         hideSuggestions();
         sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
       });
+    }
+
+    // Sticky Pending Proposal Jump Bar (Variant 1)
+    const pendingJumpBar = document.getElementById("copilot-pending-jump-bar");
+    const pendingJumpBtn = document.getElementById("copilot-pending-jump-btn");
+    const pendingJumpText = pendingJumpBar ? pendingJumpBar.querySelector("[data-pending-jump-text]") : null;
+
+    if (pendingJumpBar && chatThread) {
+      const targetCardId = pendingJumpBar.dataset.targetCardId;
+      const targetCard = targetCardId ? document.getElementById(targetCardId) : null;
+
+      if (targetCard) {
+        if ("IntersectionObserver" in window) {
+          const observer = new IntersectionObserver(function(entries) {
+            entries.forEach(function(entry) {
+              pendingJumpBar.hidden = entry.isIntersecting;
+            });
+          }, { root: chatThread, threshold: 0.15 });
+          observer.observe(targetCard);
+        }
+
+        if (pendingJumpBtn) {
+          pendingJumpBtn.addEventListener("click", function() {
+            targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          });
+        }
+      }
     }
 
     // Living Proposal Card checkbox counter (Variant 1)
@@ -91,6 +133,15 @@
             ? singularCta
             : pluralCta.replace("__COUNT__", String(checkedCount));
         }
+        if (pendingJumpBar && pendingJumpText && pendingJumpBar.dataset.targetCardId === card.id) {
+          const jumpSingular = pendingJumpBar.dataset.singularLabel;
+          const jumpPlural = pendingJumpBar.dataset.pluralLabel;
+          if (jumpSingular && jumpPlural) {
+            pendingJumpText.textContent = checkedCount === 1
+              ? jumpSingular
+              : jumpPlural.replace("__COUNT__", String(checkedCount));
+          }
+        }
       }
 
       checkboxes.forEach(function(cb) {
@@ -99,45 +150,6 @@
       syncProposalSelection();
     });
 
-    const paramsSummaryEl = document.getElementById("copilot-params-summary-text");
-    const copilotPanel = document.getElementById("ai-copilot-panel");
-    if (copilotPanel && paramsSummaryEl) {
-      const SUMMARY_I18N = {
-        weekdays: "<%= j t('ai_chat_sessions.params_summary_weekdays') %>",
-        fullWeek: "<%= j t('ai_chat_sessions.params_summary_full_week') %>",
-        both: "<%= j t('ai_chat_sessions.params_summary_both') %>",
-        lunch: "<%= j t('ai_chat_sessions.params_summary_lunch') %>",
-        dinner: "<%= j t('ai_chat_sessions.params_summary_dinner') %>",
-        none: "<%= j t('ai_chat_sessions.params_summary_none') %>"
-      };
-
-      function updateParamsSummary() {
-        const weekRadio = copilotPanel.querySelector('input[name="ai_chat_message[target_week]"]:checked');
-        const scopeRadio = copilotPanel.querySelector('input[name="ai_chat_message[days_scope]"]:checked');
-        const lunchBox = copilotPanel.querySelector('input[type="checkbox"][name="ai_chat_message[include_lunch]"]');
-        const dinnerBox = copilotPanel.querySelector('input[type="checkbox"][name="ai_chat_message[include_dinner]"]');
-
-        const weekLabel = weekRadio ? weekRadio.dataset.summaryWeek : "";
-        const scopeLabel = scopeRadio && scopeRadio.value === "full_week" ? SUMMARY_I18N.fullWeek : SUMMARY_I18N.weekdays;
-        const lunchOn = lunchBox ? lunchBox.checked : true;
-        const dinnerOn = dinnerBox ? dinnerBox.checked : true;
-        let slotsLabel = SUMMARY_I18N.none;
-        if (lunchOn && dinnerOn) {
-          slotsLabel = SUMMARY_I18N.both;
-        } else if (lunchOn) {
-          slotsLabel = SUMMARY_I18N.lunch;
-        } else if (dinnerOn) {
-          slotsLabel = SUMMARY_I18N.dinner;
-        }
-
-        paramsSummaryEl.textContent = "⚙️ " + weekLabel + " · " + scopeLabel + " · " + slotsLabel;
-      }
-
-      copilotPanel.querySelectorAll(".copilot-params-disclosure input").forEach(function(input) {
-        input.addEventListener("change", updateParamsSummary);
-      });
-    }
-
     // Conversation History Modal
     const historyModal = document.getElementById("chat-history-modal");
     const openHistoryBtn = document.getElementById("copilot-history-open-btn");
@@ -145,6 +157,7 @@
 
     function openHistoryModal() {
       if (!historyModal) return;
+      if (moreMenu) moreMenu.open = false;
       historyModal.hidden = false;
       if (closeHistoryBtn) closeHistoryBtn.focus();
     }

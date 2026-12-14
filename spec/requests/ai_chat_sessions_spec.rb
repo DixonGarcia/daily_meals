@@ -7,17 +7,26 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
   let!(:dish2) { Dish.create!(name: "Ensalada César", category: "Dinner") }
 
   describe "GET /ai_chat" do
-    it "renders the dedicated 3-phase AI chat workspace and pre-targets ?week= during discussing phase" do
+    it "renders the conversational AI chat workspace without legacy 3-phase controls and pre-targets ?week=" do
       travel_to Date.new(2026, 11, 30) do
         get ai_chat_path(week: "2026-W50")
         expect(response).to have_http_status(:ok)
-        expect(response.body).to include("ai-chat-page")
-        expect(response.body).to include("ai-copilot-panel")
-        expect(response.body).to include("copilot-params-disclosure")
-        expect(response.body).to include("copilot-params-summary")
-        expect(response.body).to include(I18n.t("ai_chat_sessions.phase_step_discuss"))
-        expect(response.body).to include("copilot-step-badge")
-        expect(response.body).to include("copilot-phase-connector")
+
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css(".ai-chat-page")).to be_present
+        expect(doc.at_css("#ai-copilot-panel")).to be_present
+        expect(doc.at_css(".copilot-mode-switcher")).to be_present
+        expect(doc.at_css("#copilot-more-menu")).to be_present
+        expect(doc.at_css("#copilot-chat-form")).to be_present
+        expect(doc.css("form form")).to be_empty
+
+        expect(doc.at_css(".copilot-phase-bar")).to be_nil
+        expect(doc.at_css(".copilot-params-disclosure")).to be_nil
+        expect(doc.at_css(".copilot-params-summary")).to be_nil
+        expect(doc.at_css("#copilot-generate-btn")).to be_nil
+        expect(doc.at_css(".copilot-shortlist-box")).to be_nil
+        expect(doc.at_css(".copilot-back-discussion-bar")).to be_nil
+        expect(doc.at_css(".proposed-menu-preview")).to be_nil
         expect(AiChatSession.last.week_start_date).to eq(Date.new(2026, 12, 7))
       end
     end
@@ -530,7 +539,6 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       doc = Nokogiri::HTML(response.body)
       expect(doc.at_css("#chat-history-modal").text).to include(menu_session.title)
       expect(doc.at_css("#chat-history-modal").text).not_to include("Despensa Privada")
-      expect(response.body).to include(I18n.t("ai_chat_sessions.prioritize_pantry_label"))
 
       get ai_chat_path(mode: "pantry")
       expect(response).to have_http_status(:ok)
@@ -699,6 +707,167 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       delete remove_rule_ai_chat_session_path(rules_session), params: { rule_id: "rule-wk-sin-cerdo" }
       expect(response).to redirect_to(new_session_path)
       expect(rules_session.reload.conversation_rules.size).to eq(2)
+    end
+  end
+
+  describe "Conversational Chat UI (FEAT-29 — Variant 1)" do
+    let!(:chat_session) do
+      AiChatSession.create!(
+        title: "Conversación natural",
+        mode: "menu",
+        phase: "proposed",
+        ready_to_generate: true,
+        week_start_date: Date.new(2026, 12, 14),
+        shortlist: [ { "dish_id" => dish1.id, "name" => dish1.name } ],
+        proposed_plan: [ { "day" => "Monday", "lunch_dish_id" => dish1.id } ],
+        proposed_dishes: [
+          {
+            "name" => "Sopa de plátano",
+            "categories" => [ "Dinner" ],
+            "ingredients" => [
+              { "name" => "Plátano", "supermarket_section" => "Verdulería", "suggested_quantity" => "2 unidades" }
+            ]
+          }
+        ],
+        conversation_rules: [
+          {
+            "id" => "rule-wk-sin-cerdo",
+            "kind" => "week_constraint",
+            "label" => "Sin cerdo",
+            "text" => "Esta semana sin cerdo"
+          }
+        ]
+      )
+    end
+
+    it "embeds the living proposal card inside the assistant bubble below text, shows sticky jump bar, and omits legacy FEAT-14 controls" do
+      older_msg = chat_session.ai_chat_messages.create!(role: "assistant", content: "Primera propuesta ya aplicada.")
+      AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        ai_chat_message: older_msg,
+        status: "applied",
+        applied_at: 10.minutes.ago,
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-14-lunch",
+            "date" => "2026-12-14",
+            "day" => "Monday",
+            "date_label" => "Lunes 14 dic",
+            "slot" => "lunch",
+            "dish_id" => dish1.id,
+            "dish_name" => dish1.name
+          }
+        ]
+      )
+
+      latest_msg = chat_session.ai_chat_messages.create!(role: "assistant", content: "Te propongo Ensalada César para la cena del Martes 15 dic.")
+      active_proposal = AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        ai_chat_message: latest_msg,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish2.id,
+            "dish_name" => dish2.name
+          }
+        ]
+      )
+
+      patch switch_ai_chat_session_path(chat_session)
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css("form form")).to be_empty
+
+      # Legacy FEAT-14 controls must never render even with legacy columns populated
+      expect(doc.at_css(".copilot-phase-bar")).to be_nil
+      expect(doc.at_css(".copilot-params-disclosure")).to be_nil
+      expect(doc.at_css("#copilot-generate-btn")).to be_nil
+      expect(doc.at_css(".copilot-back-discussion-bar")).to be_nil
+      expect(doc.at_css(".copilot-shortlist-box")).to be_nil
+      expect(doc.at_css(".proposed-menu-preview")).to be_nil
+      expect(doc.at_css(".proposed-new-dishes-box")).to be_nil
+
+      # Active living proposal card is embedded INSIDE the assistant bubble, below .chat-bubble-text
+      assistant_bubbles = doc.css(".chat-bubble-assistant")
+      expect(assistant_bubbles.size).to eq(2)
+
+      first_bubble = assistant_bubbles.first
+      expect(first_bubble.at_css(".living-proposal-card")).to be_nil
+      expect(first_bubble.at_css(".living-proposal-history-pill.is-applied")).to be_present
+
+      second_bubble = assistant_bubbles.last
+      expect(second_bubble["class"]).to include("has-embedded-card")
+      bubble_html = second_bubble.to_html
+      expect(bubble_html.index("chat-bubble-text")).to be < bubble_html.index("living-proposal-card-#{active_proposal.id}")
+      expect(doc.css(".living-proposal-card").size).to eq(1)
+
+      # Sticky jump bar is present for active proposal
+      jump_bar = doc.at_css("#copilot-pending-jump-bar")
+      expect(jump_bar).to be_present
+      expect(jump_bar["data-target-card-id"]).to eq("living-proposal-card-#{active_proposal.id}")
+      expect(jump_bar.text).to include(I18n.t("ai_chat_sessions.pending_bar.label", count: 1))
+      expect(jump_bar.text).to include(I18n.t("ai_chat_sessions.pending_bar.view_button"))
+
+      # Simplified header with Más menu containing Historial, Dieta, and Agente
+      more_menu = doc.at_css("#copilot-more-menu")
+      expect(more_menu).to be_present
+      expect(more_menu.at_css("#copilot-history-open-btn")).to be_present
+      expect(more_menu.at_css("a[href='#{settings_path(tab: 'diet')}']")).to be_present
+      expect(more_menu.at_css("a[href*='#{agent_runs_path}']")).to be_present
+
+      # Rules strip sits above the composer form
+      dock_html = doc.at_css(".copilot-bottom-dock").to_html
+      expect(dock_html.index("copilot-rules-strip")).to be < dock_html.index("copilot-chat-form")
+    end
+
+    it "renders quick replies inside the last assistant bubble as real POST forms and omits them on earlier messages" do
+      chat_session.ai_chat_messages.create!(
+        role: "assistant",
+        content: "Pregunta anterior",
+        quick_replies: [ "Opción vieja" ]
+      )
+      chat_session.ai_chat_messages.create!(role: "user", content: "Respuesta")
+      chat_session.ai_chat_messages.create!(
+        role: "assistant",
+        content: "Para el Martes 15 dic, ¿almuerzo o cena?",
+        needs_clarification: true,
+        quick_replies: [ "Almuerzo", "Cena" ]
+      )
+
+      patch switch_ai_chat_session_path(chat_session)
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css("form form")).to be_empty
+      expect(doc.at_css("#copilot-pending-jump-bar")).to be_nil
+
+      strips = doc.css(".copilot-quick-replies-strip")
+      expect(strips.size).to eq(1)
+
+      last_assistant_bubble = doc.css(".chat-bubble-assistant").last
+      expect(last_assistant_bubble.at_css(".copilot-quick-replies-strip")).to be_present
+      expect(last_assistant_bubble.to_html.index("chat-bubble-text")).to be < last_assistant_bubble.to_html.index("copilot-quick-replies-strip")
+      expect(response.body).not_to include("Opción vieja")
+
+      reply_forms = last_assistant_bubble.css(".copilot-quick-replies-strip form")
+      expect(reply_forms.size).to eq(2)
+      expect(reply_forms.map { |f| f["action"] }).to all(eq(ai_chat_session_ai_chat_messages_path(chat_session)))
+      expect(reply_forms.map { |f| f.at_css('input[name="ai_chat_message[content]"]')["value"] }).to eq([ "Almuerzo", "Cena" ])
+    end
+
+    it "redirects unauthenticated guests from GET /ai_chat without creating a session", :unauthenticated do
+      expect {
+        get ai_chat_path
+      }.not_to change(AiChatSession, :count)
+      expect(response).to redirect_to(new_session_path)
     end
   end
 end

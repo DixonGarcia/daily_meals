@@ -901,127 +901,6 @@ html {
   max-width: 94%;
 }
 
-.proposed-menu-preview {
-  background: #f0fdf4;
-  border: 1px solid #bbf7d0;
-  border-radius: 12px;
-  padding: 0.85rem;
-  margin-bottom: 0.9rem;
-}
-
-.proposed-menu-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.55rem;
-  gap: 0.4rem;
-}
-
-.proposed-menu-title {
-  font-family: var(--font-family-title);
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: #166534;
-}
-
-.proposed-status-badge {
-  font-size: 0.7rem;
-  font-weight: 500;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-}
-
-.badge-ready {
-  background: #dcfce7;
-  color: #166534;
-}
-
-.badge-applied {
-  background: #166534;
-  color: #ffffff;
-}
-
-.proposed-days-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin-bottom: 0.75rem;
-}
-
-.proposed-day-row {
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid #dcfce7;
-  border-radius: 8px;
-  padding: 0.4rem 0.6rem;
-  font-size: 0.78rem;
-}
-
-.proposed-day-name {
-  display: block;
-  font-weight: 600;
-  color: var(--color-secondary);
-  margin-bottom: 0.15rem;
-}
-
-.proposed-day-dishes {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  color: var(--color-text);
-}
-
-.btn-apply-menu {
-  font-size: 0.88rem;
-  padding: 0.7rem;
-}
-
-.proposed-new-dishes-box {
-  margin-bottom: 0.85rem;
-  padding-bottom: 0.65rem;
-  border-bottom: 1px dashed #86efac;
-}
-
-.proposed-new-dishes-title {
-  font-family: var(--font-family-title);
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: #166534;
-  margin-bottom: 0.2rem;
-}
-
-.proposed-new-dishes-hint {
-  font-size: 0.74rem;
-  color: #15803d;
-  margin-bottom: 0.55rem;
-}
-
-.proposed-dish-card {
-  background: #ffffff;
-  border: 1px solid #bbf7d0;
-  border-radius: 10px;
-  padding: 0.6rem 0.7rem;
-  margin-bottom: 0.5rem;
-}
-
-.proposed-dish-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 0.4rem;
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid #f0fdf4;
-}
-
-.proposed-dish-check-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.82rem;
-  color: var(--color-secondary);
-  cursor: pointer;
-}
-
 .proposed-dish-cat-badge {
   font-size: 0.68rem;
   font-weight: 500;
@@ -1030,49 +909,6 @@ html {
   color: #166534;
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
-}
-
-.proposed-ing-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.proposed-ing-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.76rem;
-}
-
-.proposed-ing-check-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  cursor: pointer;
-  flex: 1;
-  min-width: 0;
-}
-
-.proposed-ing-name {
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.proposed-ing-sec {
-  color: var(--color-subtitle);
-  font-size: 0.7rem;
-}
-
-.proposed-qty-input {
-  width: 96px;
-  padding: 0.22rem 0.45rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.75rem;
-  text-align: right;
-  font-family: inherit;
 }
 
 .dish-name-ai-row {
@@ -1136,25 +972,6 @@ html {
     padding: 0.75rem;
     width: 100%;
   }
-}
-
-.copilot-params-panel {
-  background: var(--color-body);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: 0.65rem 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.copilot-params-title {
-  display: block;
-  font-family: var(--font-family-title);
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--color-subtitle);
-  margin-bottom: 0.45rem;
-  letter-spacing: 0.04em;
 }
 
 .param-chips-grid {
@@ -2826,81 +2643,6 @@ html {
   font-weight: 500;
 }
 
-.copilot-target-week-group {
-  margin-bottom: 0.65rem;
-}
-
-.copilot-target-week-label {
-  display: block;
-  font-size: 0.74rem;
-  font-weight: 500;
-  color: var(--color-subtitle);
-  margin-bottom: 0.35rem;
-}
-
-.copilot-target-week-pills {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
-}
-
-.copilot-week-pill {
-  position: relative;
-  display: block;
-  cursor: pointer;
-}
-
-.copilot-week-pill input[type="radio"] {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.copilot-week-pill-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.08rem;
-  padding: 0.42rem 0.65rem;
-  border-radius: 10px;
-  border: 1px solid var(--color-border);
-  background: var(--color-body);
-  color: var(--color-text);
-  transition: all 0.15s ease;
-}
-
-.copilot-week-pill-title {
-  font-family: var(--font-family-title);
-  font-size: 0.8rem;
-  font-weight: 500;
-  line-height: 1.2;
-}
-
-.copilot-week-pill-body small {
-  font-size: 0.7rem;
-  color: var(--color-subtitle);
-  font-weight: 400;
-  line-height: 1.2;
-}
-
-.copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-secondary);
-}
-
-.copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body .copilot-week-pill-title {
-  font-weight: 600;
-}
-
-.copilot-week-pill input[type="radio"]:checked + .copilot-week-pill-body small {
-  color: #262626;
-}
-
-.copilot-week-pill input[type="radio"]:focus-visible + .copilot-week-pill-body {
-  outline: 2px solid var(--blue-high);
-  outline-offset: 2px;
-}
-
 /* =========================================================
    FEAT-13: Per-Slot "No se cocinó" (Cooked/Skipped) Status
    ========================================================= */
@@ -3025,275 +2767,6 @@ html {
 
 
 /* =========================================================
-   FEAT-14: 3-Phase Conversational AI Copilot & Review Grid
-   ========================================================= */
-.copilot-phase-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin-bottom: 0.65rem;
-  background: #fafafa;
-  border: 1px solid #eceef0;
-  border-radius: 12px;
-}
-
-.copilot-phase-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  font-size: 0.85rem;
-  line-height: 1.2;
-}
-
-.copilot-step-badge {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.78rem;
-  font-weight: 600;
-  flex-shrink: 0;
-  background: #f1f3f5;
-  border: 1.5px solid #cfd4da;
-  color: #495057;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.copilot-step-label {
-  color: #5c5c5c;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: color 0.15s ease;
-}
-
-.copilot-phase-step.is-ready .copilot-step-badge {
-  background: #f4f9e2;
-  border-color: #9bc024;
-  color: #141414;
-}
-
-.copilot-phase-step.is-ready .copilot-step-label {
-  color: #141414;
-  font-weight: 500;
-}
-
-.copilot-phase-step.is-active .copilot-step-badge {
-  background: #9bc024;
-  border-color: #9bc024;
-  color: #141414;
-  box-shadow: 0 0 0 3px rgba(155, 192, 36, 0.22);
-}
-
-.copilot-phase-step.is-active .copilot-step-label {
-  color: #141414;
-  font-weight: 600;
-}
-
-.copilot-phase-step.is-done .copilot-step-badge {
-  background: #141414;
-  border-color: #141414;
-  color: #9bc024;
-}
-
-.copilot-phase-step.is-done .copilot-step-label {
-  color: #141414;
-  font-weight: 500;
-}
-
-.copilot-phase-connector {
-  flex: 1;
-  height: 2px;
-  min-width: 14px;
-  background: #e2e5e9;
-  border-radius: 999px;
-  transition: background-color 0.15s ease;
-}
-
-.copilot-phase-connector.is-completed {
-  background: #9bc024;
-}
-
-.copilot-shortlist-box {
-  background: var(--color-body-alt);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: 0.65rem 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.copilot-shortlist-title {
-  font-size: 0.76rem;
-  font-weight: 600;
-  color: var(--color-secondary);
-  margin-bottom: 0.45rem;
-}
-
-.copilot-shortlist-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.shortlist-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.24rem 0.55rem;
-  background: #ffffff;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--color-secondary);
-}
-
-.shortlist-chip-new {
-  border-color: var(--color-primary);
-  background: #f5fbe4;
-}
-
-.shortlist-chip-remove-form {
-  display: inline-flex;
-  margin: 0;
-}
-
-.shortlist-chip-remove {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--color-subtitle);
-  font-size: 0.95rem;
-  font-weight: 500;
-  line-height: 1;
-  padding: 0 0.1rem;
-  cursor: pointer;
-}
-
-.shortlist-chip-remove:hover {
-  color: var(--color-secondary);
-}
-
-.copilot-generate-bar {
-  margin-bottom: 0.85rem;
-}
-
-.copilot-generate-form {
-  margin: 0;
-}
-
-.btn-generate-menu {
-  width: 100%;
-  appearance: none;
-  border: 1px solid var(--color-secondary);
-  background: #ffffff;
-  color: var(--color-secondary);
-  font-size: 0.88rem;
-  font-weight: 600;
-  padding: 0.65rem 1rem;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.btn-generate-menu:hover {
-  background: var(--color-secondary);
-  color: #ffffff;
-}
-
-.btn-generate-menu.btn-generate-ready {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-secondary);
-  font-weight: 700;
-  box-shadow: 0 4px 14px rgba(155, 192, 36, 0.28);
-}
-
-.btn-generate-menu.btn-generate-ready:hover {
-  background: #8ab01c;
-  border-color: #8ab01c;
-  color: var(--color-secondary);
-}
-
-.review-grid-hint {
-  margin: 0 0 0.55rem 0;
-  font-size: 0.78rem;
-  color: var(--color-subtitle);
-}
-
-.proposed-review-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.45rem;
-}
-
-.proposed-review-slots {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.proposed-review-slot {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.proposed-slot-icon {
-  font-size: 0.85rem;
-  flex-shrink: 0;
-}
-
-.proposed-slot-select {
-  flex: 1;
-  min-width: 0;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: #ffffff;
-  color: var(--color-secondary);
-  font-size: 0.82rem;
-  font-weight: 500;
-}
-
-.proposed-slot-select:focus {
-  outline: none;
-  border-color: var(--color-action);
-  box-shadow: 0 0 0 2px rgba(0, 148, 228, 0.15);
-}
-
-.copilot-back-discussion-bar {
-  margin-top: 0.55rem;
-  margin-bottom: 0.85rem;
-}
-
-.copilot-back-discussion-form {
-  margin: 0;
-}
-
-.btn-back-discussion {
-  width: 100%;
-  appearance: none;
-  border: 1px solid var(--color-border);
-  background: var(--color-body-alt);
-  color: var(--color-secondary);
-  font-size: 0.82rem;
-  font-weight: 500;
-  padding: 0.5rem 0.9rem;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.btn-back-discussion:hover {
-  border-color: var(--color-secondary);
-  background: #ffffff;
-}
-
-/* =========================================================
    FEAT-15 & FEAT-17: WhatsApp-Style Full-Screen AI Chat,
    Ephemeral Suggestion Chips & Conversation History Modal
    ========================================================= */
@@ -3341,53 +2814,12 @@ html {
 }
 
 .copilot-top-bar .copilot-header-row {
-  margin-bottom: 0.45rem;
-}
-
-.copilot-top-bar .copilot-phase-bar {
   margin-bottom: 0;
 }
 
 .copilot-header-action-form {
   display: inline-flex;
   margin: 0;
-}
-
-.btn-session-history,
-.btn-session-diet {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-body);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 0.35rem 0.6rem;
-  font-family: var(--font-family-title);
-  font-size: 0.76rem;
-  font-weight: 500;
-  line-height: 1.2;
-  cursor: pointer;
-  color: var(--color-text);
-  white-space: nowrap;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-}
-
-.btn-session-history:hover,
-.btn-session-diet:hover {
-  border-color: var(--blue-high);
-  color: var(--blue-high);
-}
-
-.btn-session-diet {
-  background: #f5fbe4;
-  border-color: #d6ea9b;
-  color: #3a5206;
-}
-
-.btn-session-diet-empty {
-  background: var(--color-body-alt);
-  border-color: var(--color-border);
-  color: var(--color-subtitle);
 }
 
 .ai-chat-page .copilot-scroll-viewport {
@@ -3480,39 +2912,6 @@ html {
 .copilot-suggestion-chip:hover {
   border-color: var(--color-primary);
   background: #f5fbe4;
-}
-
-.copilot-dock-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.5rem;
-}
-
-.copilot-dock-toolbar .copilot-params-disclosure {
-  flex: 1 1 0;
-  min-width: 0;
-  margin-bottom: 0;
-}
-
-.copilot-dock-toolbar .copilot-params-disclosure[open] {
-  flex: 1 1 100%;
-  max-height: 44dvh;
-  overflow-y: auto;
-}
-
-.copilot-dock-toolbar .copilot-generate-form {
-  flex: 0 0 auto;
-}
-
-.btn-generate-compact {
-  width: auto;
-  padding: 0.44rem 0.8rem;
-  font-size: 0.8rem;
-  border-radius: 10px;
-  white-space: nowrap;
-  min-height: 38px;
 }
 
 /* Conversation History Modal */
@@ -3766,68 +3165,6 @@ html {
 .empty-week-copy-form {
   display: inline-flex;
   margin: 0;
-}
-
-/* AI Chat Collapsible Parameters Disclosure */
-.copilot-params-disclosure {
-  background: var(--color-body);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  margin-bottom: 0.65rem;
-  overflow: hidden;
-}
-
-.copilot-params-summary {
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.55rem 0.75rem;
-  cursor: pointer;
-  user-select: none;
-  font-family: var(--font-family-title);
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--color-secondary);
-  background: var(--color-body-alt);
-}
-
-.copilot-params-summary::-webkit-details-marker {
-  display: none;
-}
-
-.copilot-params-summary:focus-visible {
-  outline: 2px solid var(--blue-high);
-  outline-offset: -2px;
-}
-
-.copilot-params-summary-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.copilot-params-summary-chevron {
-  font-size: 0.85rem;
-  color: var(--color-subtitle);
-  transition: transform 0.15s ease;
-  flex-shrink: 0;
-}
-
-.copilot-params-disclosure[open] .copilot-params-summary {
-  border-bottom: 1px solid var(--color-border);
-}
-
-.copilot-params-disclosure[open] .copilot-params-summary-chevron {
-  transform: rotate(180deg);
-}
-
-.copilot-params-disclosure .copilot-params-panel {
-  border: none;
-  border-radius: 0;
-  margin-bottom: 0;
 }
 
 /* Dish Show Page (replacing inline styles & fixing mobile overlap) */
@@ -4154,32 +3491,13 @@ html {
   }
 
   .copilot-header-row {
-    margin-bottom: 0.35rem;
+    margin-bottom: 0;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
   }
 
   .copilot-main-title {
     font-size: 1rem;
-  }
-
-  .copilot-phase-bar {
-    padding: 8px 10px;
-    margin-bottom: 0;
-    gap: 6px;
-  }
-
-  .copilot-phase-step {
-    gap: 5px;
-    font-size: 0.78rem;
-  }
-
-  .copilot-step-badge {
-    width: 22px;
-    height: 22px;
-    font-size: 0.72rem;
-  }
-
-  .copilot-phase-connector {
-    min-width: 10px;
   }
 
   .ai-chat-page .copilot-scroll-viewport {
@@ -4202,23 +3520,6 @@ html {
   .copilot-suggestion-chip {
     font-size: 0.75rem;
     padding: 0.36rem 0.68rem;
-  }
-
-  .copilot-dock-toolbar {
-    gap: 0.35rem;
-    margin-bottom: 0.4rem;
-  }
-
-  .copilot-params-summary {
-    padding: 0.38rem 0.55rem;
-    font-size: 0.72rem;
-    min-height: 36px;
-  }
-
-  .btn-generate-compact {
-    padding: 0.38rem 0.65rem;
-    font-size: 0.76rem;
-    min-height: 36px;
   }
 
   .chat-history-modal {
@@ -5593,30 +4894,6 @@ html {
 /* ==========================================================================
    FEAT-21A: Autonomous Weekly Planner Agent (Variant 2 — Split Inspector)
    ========================================================================== */
-
-.btn-session-agent {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.35rem 0.65rem;
-  border-radius: 999px;
-  background: #f5fbe4;
-  border: 1px solid #9bc024;
-  color: #141414;
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.btn-session-agent:hover,
-.btn-session-agent:focus-visible {
-  background: #9bc024;
-  color: #141414;
-  outline: 2px solid #9bc024;
-  outline-offset: 2px;
-}
 
 .agent-pending-banner {
   display: flex;
@@ -7675,4 +6952,228 @@ html {
   font-size: 0.94rem;
   font-weight: 600;
   color: var(--color-secondary);
+}
+
+/* ==========================================================================
+   FEAT-29: Conversational Chat UI (Variant 1 — Burbuja Integrada)
+   ========================================================================== */
+
+.copilot-more-menu {
+  position: relative;
+}
+
+.btn-session-more {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--color-body);
+  border: 1px solid #e0e2e5;
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  font-family: var(--font-family-title);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--color-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-session-more::-webkit-details-marker {
+  display: none;
+}
+
+.btn-session-more:hover,
+.btn-session-more:focus-visible,
+.copilot-more-menu[open] .btn-session-more {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.copilot-more-chevron {
+  font-size: 0.72rem;
+  color: var(--color-subtitle);
+  transition: transform 0.15s ease;
+}
+
+.copilot-more-menu[open] .copilot-more-chevron {
+  transform: rotate(180deg);
+}
+
+.copilot-more-dropdown {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  min-width: 190px;
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  padding: 0.3rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.copilot-more-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-secondary);
+  font-family: var(--font-family-body);
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.copilot-more-item:hover,
+.copilot-more-item:focus-visible {
+  background: var(--color-body-alt);
+  color: var(--color-secondary);
+  outline: none;
+}
+
+.copilot-pending-jump-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.42rem 0.9rem;
+  background: #f5fbe4;
+  border-bottom: 1px solid #d6ea9b;
+  z-index: 2;
+}
+
+.copilot-pending-jump-bar[hidden] {
+  display: none;
+}
+
+.copilot-pending-jump-text {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.copilot-pending-jump-btn {
+  flex: 0 0 auto;
+  padding: 0.24rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.copilot-pending-jump-btn:hover,
+.copilot-pending-jump-btn:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.ai-chat-page .chat-bubble-assistant.has-embedded-card {
+  max-width: 96%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.chat-bubble-embedded-proposal {
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-bubble-embedded-proposal .living-proposal-card {
+  box-shadow: none;
+  background: var(--color-body-alt);
+  border-radius: 12px;
+  padding: 0.75rem 0.8rem;
+}
+
+.chat-bubble-embedded-proposal .living-proposal-row {
+  background: var(--color-body);
+}
+
+.chat-bubble-embedded-proposal .living-proposal-new-dishes {
+  background: var(--color-body);
+}
+
+.chat-bubble-assistant .living-proposal-history-pill {
+  margin-top: 0.45rem;
+}
+
+.chat-bubble-assistant .copilot-quick-replies-strip {
+  margin-top: 0.55rem;
+}
+
+.copilot-quick-reply-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.copilot-quick-reply-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.36rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-family: var(--font-family-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.copilot-quick-reply-chip:hover:not(:disabled),
+.copilot-quick-reply-chip:focus-visible:not(:disabled) {
+  border-color: var(--color-primary);
+  background: #f5fbe4;
+  outline: none;
+}
+
+.copilot-quick-reply-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .ai-chat-page .chat-bubble-assistant.has-embedded-card {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .btn-session-new,
+  .btn-session-more {
+    padding: 0.34rem 0.55rem;
+    font-size: 0.75rem;
+  }
+
+  .copilot-pending-jump-bar {
+    padding: 0.38rem 0.7rem;
+  }
 }
