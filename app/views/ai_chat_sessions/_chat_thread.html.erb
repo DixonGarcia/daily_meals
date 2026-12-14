@@ -1,0 +1,55 @@
+<% if messages.empty? %>
+  <div class="chat-bubble chat-bubble-assistant copilot-welcome-bubble">
+    <div class="chat-bubble-text"><%= t('ai_chat_sessions.empty_chat') %></div>
+  </div>
+<% else %>
+  <% messages.each_with_index do |msg, idx| %>
+    <% msg_proposals = Array(proposals_by_message_id&.[](msg.id)) %>
+    <% active_msg_proposal = msg.assistant? ? msg_proposals.find(&:active?) : nil %>
+    <% history_msg_proposals = msg.assistant? ? msg_proposals.reject(&:active?) : [] %>
+    <% quick_reply_options = (msg.assistant? && idx == messages.length - 1) ? Array(msg.quick_replies).filter_map { |r| r.to_s.strip.presence } : [] %>
+    <% has_embedded_card = active_msg_proposal.present? %>
+
+    <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %><%= ' has-embedded-card' if has_embedded_card %>">
+      <div class="chat-bubble-text"><%= msg.content %></div>
+
+      <% if active_msg_proposal.present? %>
+        <div class="chat-bubble-embedded-proposal" data-proposal-container="<%= active_msg_proposal.id %>">
+          <%= render "ai_chat_sessions/living_proposal_card", proposal: active_msg_proposal, chat_session: chat_session %>
+        </div>
+      <% end %>
+
+      <% history_msg_proposals.each do |proposal| %>
+        <%= render "ai_chat_sessions/proposal_history_pill", proposal: proposal %>
+      <% end %>
+
+      <% if quick_reply_options.any? %>
+        <div class="copilot-quick-replies-strip" role="group" aria-label="<%= t('ai_chat_sessions.quick_replies_aria') %>">
+          <% quick_reply_options.each do |reply_label| %>
+            <%= form_with url: ai_chat_session_ai_chat_messages_path(chat_session),
+                          method: :post,
+                          local: true,
+                          class: "copilot-quick-reply-form" do %>
+              <input type="hidden" name="ai_chat_message[content]" value="<%= reply_label %>">
+              <button type="submit" class="copilot-quick-reply-chip">
+                <%= reply_label %>
+              </button>
+            <% end %>
+          <% end %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+<% end %>
+
+<% Array(unattached_proposals).each do |proposal| %>
+  <% if proposal.active? %>
+    <div class="chat-bubble chat-bubble-assistant has-embedded-card">
+      <div class="chat-bubble-embedded-proposal" data-proposal-container="<%= proposal.id %>">
+        <%= render "ai_chat_sessions/living_proposal_card", proposal: proposal, chat_session: chat_session %>
+      </div>
+    </div>
+  <% else %>
+    <%= render "ai_chat_sessions/proposal_history_pill", proposal: proposal %>
+  <% end %>
+<% end %>

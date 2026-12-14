@@ -119,6 +119,42 @@ class AiProposalService
     { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil, reason: :error }
   end
 
+  # Persists the selected (checked/unchecked) state of a single slot change on an active proposal
+  # so unchecked slots survive subsequent turns and reloads.
+  #
+  # @param proposal [AiChatProposal]
+  # @param change_id [String]
+  # @param selected [Boolean, String]
+  # @return [Hash] Result hash with :found, :proposal, :selected, :selected_count, :total_count
+  def toggle_change!(proposal:, change_id:, selected:)
+    session = proposal.ai_chat_session
+    target_id = change_id.to_s.strip
+    new_selected = ActiveModel::Type::Boolean.new.cast(selected) != false
+
+    ActiveRecord::Base.transaction do
+      session.with_lock do
+        proposal.reload
+        return { found: false, proposal: proposal } unless proposal.active?
+
+        changes = Array(proposal.proposed_changes).select { |c| c.is_a?(Hash) }.map(&:stringify_keys)
+        matched = changes.find { |c| c["change_id"].to_s == target_id }
+        return { found: false, proposal: proposal } unless matched
+
+        matched["selected"] = new_selected
+        proposal.update!(proposed_changes: changes)
+        sync_session_staging!(session, proposal)
+
+        {
+          found: true,
+          proposal: proposal,
+          selected: new_selected,
+          selected_count: proposal.selected_changes_count,
+          total_count: changes.size
+        }
+      end
+    end
+  end
+
   # Removes a newly proposed dish from an active proposal and cascades removal to any slot
   # changes referencing that dish. Discards the proposal if zero changes and zero dishes remain.
   #

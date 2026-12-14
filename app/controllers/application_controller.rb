@@ -18,13 +18,25 @@ class ApplicationController < ActionController::Base
   private
 
   # Ensures the current browser holds a valid encrypted owner session cookie.
-  # Redirects unauthenticated visitors to the login screen.
+  # Redirects unauthenticated HTML visitors to the login screen and returns 401 JSON
+  # with a redirect_url for unauthenticated async JSON requests.
   #
   # @return [void]
   def require_authentication!
     return if authenticated?
 
-    redirect_to new_session_path, alert: t("sessions.controller.unauthenticated")
+    respond_to do |format|
+      format.json do
+        render json: {
+          ok: false,
+          error: t("sessions.controller.unauthenticated"),
+          redirect_url: new_session_path
+        }, status: :unauthorized
+      end
+      format.any do
+        redirect_to new_session_path, alert: t("sessions.controller.unauthenticated")
+      end
+    end
   end
 
   # Verifies in constant time whether the encrypted owner_session cookie matches

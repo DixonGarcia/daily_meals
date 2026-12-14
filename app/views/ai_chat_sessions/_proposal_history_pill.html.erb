@@ -1,0 +1,6 @@
+<div class="living-proposal-history-pill is-<%= proposal.status %>">
+  <span class="living-proposal-history-icon" aria-hidden="true">
+    <%= proposal.applied? ? "✓" : (proposal.superseded? ? "↺" : "×") %>
+  </span>
+  <span class="living-proposal-history-text"><%= proposal.history_summary_line %></span>
+</div>

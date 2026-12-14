@@ -43,6 +43,45 @@ class AiChatProposalsController < ApplicationController
     end
   end
 
+  # PATCH /ai_chat_sessions/:ai_chat_session_id/proposals/:id/toggle_change
+  # Persists the checked/unchecked state of a single slot change in the active proposal.
+  #
+  # @return [void]
+  def toggle_change
+    session[:active_ai_chat_session_id] = @chat_session.id
+
+    unless @proposal.active?
+      render_proposal_error(t("ai_chat_sessions.proposals.not_active_alert"), status: :conflict)
+      return
+    end
+
+    change_id = params.expect(:change_id).to_s
+    selected = params[:selected]
+    result = AiProposalService.new.toggle_change!(
+      proposal: @proposal,
+      change_id: change_id,
+      selected: selected
+    )
+
+    unless result[:found]
+      render_proposal_error(t("ai_chat_sessions.proposals.change_not_found_alert"), status: :not_found)
+      return
+    end
+
+    respond_to do |format|
+      format.json do
+        render json: {
+          ok: true,
+          change_id: change_id,
+          selected: result[:selected],
+          selected_count: result[:selected_count],
+          total_count: result[:total_count]
+        }, status: :ok
+      end
+      format.html { redirect_to ai_chat_path }
+    end
+  end
+
   # DELETE /ai_chat_sessions/:ai_chat_session_id/proposals/:id/remove_new_dish
   # Removes a proposed new dish from the active proposal and cascades removal to referencing slots.
   #
@@ -51,7 +90,7 @@ class AiChatProposalsController < ApplicationController
     session[:active_ai_chat_session_id] = @chat_session.id
 
     unless @proposal.active?
-      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.not_active_alert")
+      render_proposal_error(t("ai_chat_sessions.proposals.not_active_alert"), status: :conflict)
       return
     end
 
@@ -59,7 +98,41 @@ class AiChatProposalsController < ApplicationController
       proposal: @proposal,
       dish_id_or_name: params.expect(:dish_id)
     )
-    redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.new_dish_removed_notice")
+    @proposal.reload
+
+    respond_to do |format|
+      format.json do
+        card_html = if @proposal.active?
+                      render_to_string(
+                        partial: "ai_chat_sessions/living_proposal_card",
+                        formats: [ :html ],
+                        locals: { proposal: @proposal, chat_session: @chat_session }
+                      )
+        else
+                      render_to_string(
+                        partial: "ai_chat_sessions/proposal_history_pill",
+                        formats: [ :html ],
+                        locals: { proposal: @proposal }
+                      )
+        end
+        pending_bar_html = render_to_string(
+          partial: "ai_chat_sessions/pending_jump_bar",
+          formats: [ :html ],
+          locals: { active_proposal: @proposal.active? ? @proposal : nil }
+        )
+
+        render json: {
+          ok: true,
+          proposal_id: @proposal.id,
+          proposal_status: @proposal.status,
+          card_html: card_html,
+          pending_bar_html: pending_bar_html,
+          selected_count: @proposal.selected_changes_count,
+          notice: t("ai_chat_sessions.proposals.new_dish_removed_notice")
+        }, status: :ok
+      end
+      format.html { redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.new_dish_removed_notice") }
+    end
   end
 
   # DELETE /ai_chat_sessions/:ai_chat_session_id/proposals/:id/discard
@@ -93,7 +166,19 @@ class AiChatProposalsController < ApplicationController
   def require_menu_mode!
     return if @chat_session.menu_mode?
 
-    redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode")
+    render_proposal_error(t("ai_chat_sessions.controller.invalid_mode"), status: :unprocessable_content)
+  end
+
+  # Renders a proposal error in JSON or redirects back to menu chat for HTML.
+  #
+  # @param message [String]
+  # @param status [Symbol]
+  # @return [void]
+  def render_proposal_error(message, status:)
+    respond_to do |format|
+      format.json { render json: { ok: false, error: message }, status: status }
+      format.html { redirect_to ai_chat_path, alert: message }
+    end
   end
 
   # Finds the target AiChatProposal scoped to the parent chat session.

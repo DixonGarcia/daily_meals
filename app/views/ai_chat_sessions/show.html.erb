@@ -24,23 +24,318 @@
     window.addEventListener("online", syncOnlineState);
     window.addEventListener("offline", syncOnlineState);
 
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+
     const chatThread = document.getElementById("copilot-chat-thread");
     if (chatThread) {
       chatThread.scrollTop = chatThread.scrollHeight;
     }
 
-    // Menu Workspace JS
+    // Menu Workspace JS (FEAT-30 Async Send & Optimistic Micro-Actions — Variant 1)
+    const menuPanel = document.getElementById("ai-copilot-panel");
     const messageInput = document.getElementById("copilot-message-input");
     const chatForm = document.getElementById("copilot-chat-form");
     const sendBtn = document.getElementById("copilot-send-btn");
     const suggestionsStrip = document.getElementById("copilot-suggestions-strip");
+    const rulesStripSlot = document.getElementById("copilot-rules-strip-slot");
+    const pendingBarSlot = document.getElementById("copilot-pending-jump-bar-slot");
+    const inlineToast = document.getElementById("copilot-inline-toast");
     const moreMenu = document.getElementById("copilot-more-menu");
     const moreMenuSummary = moreMenu ? moreMenu.querySelector("summary") : null;
+
+    const MENU_I18N = {
+      send: "<%= j t('ai_chat_sessions.send_button') %>",
+      sending: "<%= j t('ai_chat_sessions.sending_button') %>",
+      thinking: "<%= j t('ai_chat_sessions.async.thinking') %>",
+      sendFailedBadge: "<%= j t('ai_chat_sessions.async.send_failed_badge') %>",
+      retryButton: "<%= j t('ai_chat_sessions.async.retry_button') %>",
+      genericError: "<%= j t('ai_chat_sessions.async.generic_error') %>",
+      actionError: "<%= j t('ai_chat_sessions.async.action_error') %>",
+      singularCount: "<%= j t('ai_chat_sessions.proposals.selected_count.one') %>",
+      pluralCount: "<%= j t('ai_chat_sessions.proposals.selected_count.other', count: '__COUNT__') %>",
+      singularCta: "<%= j t('ai_chat_sessions.proposals.apply_button.one') %>",
+      pluralCta: "<%= j t('ai_chat_sessions.proposals.apply_button.other', count: '__COUNT__') %>"
+    };
+
+    let isSending = false;
+    let pendingBarObserver = null;
+    let toastTimerId = null;
 
     function hideSuggestions() {
       if (suggestionsStrip) {
         suggestionsStrip.hidden = true;
       }
+    }
+
+    function showInlineToast(message) {
+      if (!inlineToast) return;
+      clearTimeout(toastTimerId);
+      inlineToast.textContent = message || MENU_I18N.actionError;
+      inlineToast.hidden = false;
+      toastTimerId = setTimeout(function() {
+        inlineToast.hidden = true;
+      }, 4500);
+    }
+
+    function clearInlineToast() {
+      if (!inlineToast) return;
+      clearTimeout(toastTimerId);
+      inlineToast.hidden = true;
+      inlineToast.textContent = "";
+    }
+
+    function scrollThreadToBottom() {
+      if (!chatThread) return;
+      chatThread.scrollTop = chatThread.scrollHeight;
+    }
+
+    function parseJsonResponse(res) {
+      return res.json()
+        .catch(function() { return {}; })
+        .then(function(data) {
+          return { ok: res.ok, status: res.status, data: data || {} };
+        });
+    }
+
+    function handleAuthRedirect(result) {
+      if (result && result.status === 401 && result.data && result.data.redirect_url) {
+        window.location.href = result.data.redirect_url;
+        return true;
+      }
+      return false;
+    }
+
+    function setComposerLocked(locked) {
+      isSending = locked;
+      if (messageInput) {
+        messageInput.disabled = locked;
+        messageInput.readOnly = locked;
+      }
+      if (sendBtn) {
+        sendBtn.disabled = locked;
+        sendBtn.value = locked ? MENU_I18N.sending : MENU_I18N.send;
+      }
+      if (menuPanel) {
+        menuPanel.querySelectorAll(".copilot-quick-reply-chip").forEach(function(btn) {
+          btn.disabled = locked;
+        });
+      }
+    }
+
+    function buildOptimisticUserBubble(text) {
+      const bubble = document.createElement("div");
+      bubble.className = "chat-bubble chat-bubble-user is-optimistic";
+      const body = document.createElement("div");
+      body.className = "chat-bubble-text";
+      body.textContent = text;
+      bubble.appendChild(body);
+      return bubble;
+    }
+
+    function buildThinkingBubble() {
+      const bubble = document.createElement("div");
+      bubble.className = "chat-bubble chat-bubble-assistant is-thinking";
+      bubble.setAttribute("role", "status");
+      bubble.setAttribute("aria-live", "polite");
+
+      const dots = document.createElement("span");
+      dots.className = "copilot-thinking-dots";
+      dots.setAttribute("aria-hidden", "true");
+      for (let i = 0; i < 3; i += 1) {
+        const dot = document.createElement("span");
+        dot.className = "copilot-thinking-dot";
+        dots.appendChild(dot);
+      }
+
+      const label = document.createElement("span");
+      label.className = "copilot-thinking-label";
+      label.textContent = MENU_I18N.thinking;
+
+      bubble.appendChild(dots);
+      bubble.appendChild(label);
+      return bubble;
+    }
+
+    function markBubbleFailed(bubble, text, errorMessage) {
+      if (!bubble) return;
+      bubble.classList.remove("is-optimistic");
+      bubble.classList.add("is-failed");
+
+      const footer = document.createElement("div");
+      footer.className = "chat-bubble-error-footer";
+
+      const badge = document.createElement("span");
+      badge.className = "chat-bubble-error-badge";
+      badge.textContent = MENU_I18N.sendFailedBadge;
+
+      const reason = document.createElement("span");
+      reason.className = "chat-bubble-error-reason";
+      reason.textContent = errorMessage || MENU_I18N.genericError;
+
+      const retryBtn = document.createElement("button");
+      retryBtn.type = "button";
+      retryBtn.className = "copilot-retry-btn";
+      retryBtn.dataset.retryContent = text;
+      retryBtn.textContent = MENU_I18N.retryButton;
+
+      footer.appendChild(badge);
+      footer.appendChild(reason);
+      footer.appendChild(retryBtn);
+      bubble.appendChild(footer);
+    }
+
+    function syncProposalCard(card) {
+      if (!card) return;
+      const checkboxes = Array.from(card.querySelectorAll(".living-proposal-checkbox"));
+      if (checkboxes.length === 0) return;
+
+      const countEl = card.querySelector("[data-proposal-count]");
+      const submitBtn = card.querySelector("[data-proposal-submit]");
+      const singularCount = card.dataset.singularCount || MENU_I18N.singularCount;
+      const pluralCount = card.dataset.pluralCount || MENU_I18N.pluralCount;
+      const singularCta = card.dataset.singularCta || MENU_I18N.singularCta;
+      const pluralCta = card.dataset.pluralCta || MENU_I18N.pluralCta;
+
+      const checkedCount = checkboxes.filter(function(cb) { return cb.checked; }).length;
+      checkboxes.forEach(function(cb) {
+        const row = cb.closest(".living-proposal-row");
+        if (row) row.classList.toggle("is-unchecked", !cb.checked);
+      });
+
+      if (countEl) {
+        countEl.textContent = checkedCount === 1
+          ? singularCount
+          : pluralCount.replace("__COUNT__", String(checkedCount));
+      }
+      if (submitBtn) {
+        submitBtn.disabled = checkedCount === 0;
+        submitBtn.textContent = checkedCount === 1
+          ? singularCta
+          : pluralCta.replace("__COUNT__", String(checkedCount));
+      }
+
+      const pendingJumpBar = document.getElementById("copilot-pending-jump-bar");
+      const pendingJumpText = pendingJumpBar ? pendingJumpBar.querySelector("[data-pending-jump-text]") : null;
+      if (pendingJumpBar && pendingJumpText && pendingJumpBar.dataset.targetCardId === card.id) {
+        const jumpSingular = pendingJumpBar.dataset.singularLabel;
+        const jumpPlural = pendingJumpBar.dataset.pluralLabel;
+        if (jumpSingular && jumpPlural) {
+          pendingJumpText.textContent = checkedCount === 1
+            ? jumpSingular
+            : jumpPlural.replace("__COUNT__", String(checkedCount));
+        }
+      }
+    }
+
+    function syncAllProposalCards() {
+      if (!menuPanel) return;
+      menuPanel.querySelectorAll(".living-proposal-card").forEach(syncProposalCard);
+    }
+
+    function bindPendingJumpBar() {
+      if (pendingBarObserver) {
+        pendingBarObserver.disconnect();
+        pendingBarObserver = null;
+      }
+
+      const pendingJumpBar = document.getElementById("copilot-pending-jump-bar");
+      const pendingJumpBtn = document.getElementById("copilot-pending-jump-btn");
+      if (!pendingJumpBar || !chatThread) return;
+
+      const targetCardId = pendingJumpBar.dataset.targetCardId;
+      const targetCard = targetCardId ? document.getElementById(targetCardId) : null;
+      if (!targetCard) return;
+
+      if ("IntersectionObserver" in window) {
+        pendingBarObserver = new IntersectionObserver(function(entries) {
+          entries.forEach(function(entry) {
+            pendingJumpBar.hidden = entry.isIntersecting;
+          });
+        }, { root: chatThread, threshold: 0.01 });
+        pendingBarObserver.observe(targetCard);
+      }
+
+      if (pendingJumpBtn) {
+        pendingJumpBtn.addEventListener("click", function() {
+          targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
+    }
+
+    function sendMenuMessage(rawText, options) {
+      if (!chatForm || !chatThread || isSending) return;
+      const content = String(rawText || "").trim();
+      if (!content) return;
+
+      clearInlineToast();
+      hideSuggestions();
+
+      if (options && options.failedBubble) {
+        options.failedBubble.remove();
+      }
+      const welcomeBubble = chatThread.querySelector(".copilot-welcome-bubble");
+      if (welcomeBubble) welcomeBubble.remove();
+
+      const optimisticBubble = buildOptimisticUserBubble(content);
+      const thinkingBubble = buildThinkingBubble();
+      chatThread.appendChild(optimisticBubble);
+      chatThread.appendChild(thinkingBubble);
+
+      if (messageInput) messageInput.value = "";
+      setComposerLocked(true);
+      scrollThreadToBottom();
+
+      fetch(chatForm.action, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "X-CSRF-Token": csrfToken
+        },
+        body: JSON.stringify({ ai_chat_message: { content: content } })
+      })
+        .then(parseJsonResponse)
+        .then(function(result) {
+          if (handleAuthRedirect(result)) return;
+
+          if (result.ok && result.data && result.data.ok) {
+            if (typeof result.data.thread_html === "string") {
+              chatThread.innerHTML = result.data.thread_html;
+            }
+            if (rulesStripSlot && typeof result.data.rules_strip_html === "string") {
+              rulesStripSlot.innerHTML = result.data.rules_strip_html;
+            }
+            if (pendingBarSlot && typeof result.data.pending_bar_html === "string") {
+              pendingBarSlot.innerHTML = result.data.pending_bar_html;
+            }
+            if (messageInput && result.data.composer_placeholder) {
+              messageInput.placeholder = result.data.composer_placeholder;
+            }
+            setComposerLocked(false);
+            syncAllProposalCards();
+            bindPendingJumpBar();
+            scrollThreadToBottom();
+          } else {
+            thinkingBubble.remove();
+            markBubbleFailed(optimisticBubble, content, result.data && result.data.error);
+            setComposerLocked(false);
+            if (messageInput) {
+              messageInput.value = content;
+              messageInput.focus();
+            }
+            scrollThreadToBottom();
+          }
+        })
+        .catch(function() {
+          thinkingBubble.remove();
+          markBubbleFailed(optimisticBubble, content, MENU_I18N.genericError);
+          setComposerLocked(false);
+          if (messageInput) {
+            messageInput.value = content;
+            messageInput.focus();
+          }
+          scrollThreadToBottom();
+        });
     }
 
     if (moreMenu) {
@@ -58,99 +353,206 @@
       });
     }
 
-    document.querySelectorAll(".quick-prompt-btn").forEach(function(btn) {
-      btn.addEventListener("click", function() {
-        hideSuggestions();
-        if (messageInput && chatForm) {
-          messageInput.value = btn.getAttribute("data-prompt");
-          chatForm.requestSubmit();
-        }
-      });
-    });
-
-    document.querySelectorAll(".copilot-quick-reply-form").forEach(function(form) {
-      form.addEventListener("submit", function() {
-        document.querySelectorAll(".copilot-quick-reply-chip").forEach(function(btn) {
-          btn.disabled = true;
-        });
-      });
-    });
-
-    if (chatForm && sendBtn) {
-      chatForm.addEventListener("submit", function() {
-        hideSuggestions();
-        sendBtn.value = "<%= j t('ai_chat_sessions.sending_button') %>";
+    if (chatForm && messageInput) {
+      chatForm.addEventListener("submit", function(event) {
+        event.preventDefault();
+        sendMenuMessage(messageInput.value);
       });
     }
 
-    // Sticky Pending Proposal Jump Bar (Variant 1)
-    const pendingJumpBar = document.getElementById("copilot-pending-jump-bar");
-    const pendingJumpBtn = document.getElementById("copilot-pending-jump-btn");
-    const pendingJumpText = pendingJumpBar ? pendingJumpBar.querySelector("[data-pending-jump-text]") : null;
-
-    if (pendingJumpBar && chatThread) {
-      const targetCardId = pendingJumpBar.dataset.targetCardId;
-      const targetCard = targetCardId ? document.getElementById(targetCardId) : null;
-
-      if (targetCard) {
-        if ("IntersectionObserver" in window) {
-          const observer = new IntersectionObserver(function(entries) {
-            entries.forEach(function(entry) {
-              pendingJumpBar.hidden = entry.isIntersecting;
-            });
-          }, { root: chatThread, threshold: 0.01 });
-          observer.observe(targetCard);
+    if (menuPanel) {
+      // Quick starter prompts & failed-bubble retry button
+      menuPanel.addEventListener("click", function(event) {
+        const promptBtn = event.target.closest(".quick-prompt-btn");
+        if (promptBtn) {
+          sendMenuMessage(promptBtn.getAttribute("data-prompt"));
+          return;
         }
 
-        if (pendingJumpBtn) {
-          pendingJumpBtn.addEventListener("click", function() {
-            targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          });
+        const retryBtn = event.target.closest(".copilot-retry-btn");
+        if (retryBtn) {
+          const failedBubble = retryBtn.closest(".chat-bubble-user");
+          sendMenuMessage(retryBtn.dataset.retryContent || "", { failedBubble: failedBubble });
         }
-      }
-    }
+      });
 
-    // Living Proposal Card checkbox counter (Variant 1)
-    document.querySelectorAll(".living-proposal-card").forEach(function(card) {
-      const checkboxes = Array.from(card.querySelectorAll(".living-proposal-checkbox"));
-      if (checkboxes.length === 0) return;
-
-      const countEl = card.querySelector("[data-proposal-count]");
-      const submitBtn = card.querySelector("[data-proposal-submit]");
-      const singularCount = card.dataset.singularCount || "<%= j t('ai_chat_sessions.proposals.selected_count.one') %>";
-      const pluralCount = card.dataset.pluralCount || "<%= j t('ai_chat_sessions.proposals.selected_count.other', count: '__COUNT__') %>";
-      const singularCta = card.dataset.singularCta || "<%= j t('ai_chat_sessions.proposals.apply_button.one') %>";
-      const pluralCta = card.dataset.pluralCta || "<%= j t('ai_chat_sessions.proposals.apply_button.other', count: '__COUNT__') %>";
-
-      function syncProposalSelection() {
-        const checkedCount = checkboxes.filter(function(cb) { return cb.checked; }).length;
-        if (countEl) {
-          countEl.textContent = checkedCount === 1
-            ? singularCount
-            : pluralCount.replace("__COUNT__", String(checkedCount));
+      // Delegated form submits: quick replies, remove new dish, remove rule chip
+      menuPanel.addEventListener("submit", function(event) {
+        const quickReplyForm = event.target.closest(".copilot-quick-reply-form");
+        if (quickReplyForm) {
+          event.preventDefault();
+          const hiddenInput = quickReplyForm.querySelector('input[name="ai_chat_message[content]"]');
+          sendMenuMessage(hiddenInput ? hiddenInput.value : "");
+          return;
         }
-        if (submitBtn) {
-          submitBtn.disabled = checkedCount === 0;
-          submitBtn.textContent = checkedCount === 1
-            ? singularCta
-            : pluralCta.replace("__COUNT__", String(checkedCount));
-        }
-        if (pendingJumpBar && pendingJumpText && pendingJumpBar.dataset.targetCardId === card.id) {
-          const jumpSingular = pendingJumpBar.dataset.singularLabel;
-          const jumpPlural = pendingJumpBar.dataset.pluralLabel;
-          if (jumpSingular && jumpPlural) {
-            pendingJumpText.textContent = checkedCount === 1
-              ? jumpSingular
-              : jumpPlural.replace("__COUNT__", String(checkedCount));
+
+        const removeDishForm = event.target.closest(".living-proposal-remove-dish-form");
+        if (removeDishForm) {
+          event.preventDefault();
+          clearInlineToast();
+
+          const card = removeDishForm.closest(".living-proposal-card");
+          const cardContainer = removeDishForm.closest("[data-proposal-container]") || (card ? card.parentElement : null);
+          const parentBubble = removeDishForm.closest(".chat-bubble-assistant");
+          const dishItem = removeDishForm.closest(".living-proposal-new-dish-item");
+          if (!card || !cardContainer) return;
+
+          const savedScrollTop = chatThread ? chatThread.scrollTop : 0;
+          const cardSnapshot = cardContainer.innerHTML;
+          const wasEmbedded = parentBubble ? parentBubble.classList.contains("has-embedded-card") : false;
+          const dishId = dishItem ? dishItem.dataset.dishId : "";
+          const dishName = dishItem ? dishItem.dataset.dishName : "";
+
+          // Optimistic removal of the dish and any slot referencing it
+          if (dishItem) dishItem.remove();
+          const dishesList = card.querySelector(".living-proposal-new-dishes-list");
+          if (dishesList && dishesList.children.length === 0) {
+            const dishesSection = card.querySelector(".living-proposal-new-dishes");
+            if (dishesSection) dishesSection.remove();
           }
-        }
-      }
+          card.querySelectorAll(".living-proposal-row").forEach(function(row) {
+            const matchesId = dishId && row.dataset.newDishId === dishId;
+            const matchesName = dishName && row.dataset.newDishName === dishName;
+            if (matchesId || matchesName) row.remove();
+          });
+          syncProposalCard(card);
+          if (chatThread) chatThread.scrollTop = savedScrollTop;
 
-      checkboxes.forEach(function(cb) {
-        cb.addEventListener("change", syncProposalSelection);
+          fetch(removeDishForm.action, {
+            method: "DELETE",
+            headers: {
+              "Accept": "application/json",
+              "X-CSRF-Token": csrfToken
+            }
+          })
+            .then(parseJsonResponse)
+            .then(function(result) {
+              if (handleAuthRedirect(result)) return;
+
+              if (result.ok && result.data && result.data.ok) {
+                if (typeof result.data.card_html === "string") {
+                  cardContainer.innerHTML = result.data.card_html;
+                }
+                if (parentBubble && result.data.proposal_status !== "active") {
+                  parentBubble.classList.remove("has-embedded-card");
+                }
+                if (pendingBarSlot && typeof result.data.pending_bar_html === "string") {
+                  pendingBarSlot.innerHTML = result.data.pending_bar_html;
+                }
+                syncAllProposalCards();
+                bindPendingJumpBar();
+                if (chatThread) chatThread.scrollTop = savedScrollTop;
+              } else {
+                cardContainer.innerHTML = cardSnapshot;
+                if (parentBubble) parentBubble.classList.toggle("has-embedded-card", wasEmbedded);
+                syncAllProposalCards();
+                bindPendingJumpBar();
+                if (chatThread) chatThread.scrollTop = savedScrollTop;
+                showInlineToast(result.data && result.data.error);
+              }
+            })
+            .catch(function() {
+              cardContainer.innerHTML = cardSnapshot;
+              if (parentBubble) parentBubble.classList.toggle("has-embedded-card", wasEmbedded);
+              syncAllProposalCards();
+              bindPendingJumpBar();
+              if (chatThread) chatThread.scrollTop = savedScrollTop;
+              showInlineToast(MENU_I18N.actionError);
+            });
+          return;
+        }
+
+        const removeRuleForm = event.target.closest(".conversation-rule-chip-remove-form");
+        if (removeRuleForm && rulesStripSlot) {
+          event.preventDefault();
+          clearInlineToast();
+
+          const chip = removeRuleForm.closest(".conversation-rule-chip");
+          const savedScrollTop = chatThread ? chatThread.scrollTop : 0;
+          const rulesSnapshot = rulesStripSlot.innerHTML;
+
+          // Optimistic removal of the rule chip
+          if (chip) chip.remove();
+          const remainingChips = rulesStripSlot.querySelectorAll(".conversation-rule-chip");
+          if (remainingChips.length === 0) {
+            rulesStripSlot.innerHTML = "";
+          }
+          if (chatThread) chatThread.scrollTop = savedScrollTop;
+
+          fetch(removeRuleForm.action, {
+            method: "DELETE",
+            headers: {
+              "Accept": "application/json",
+              "X-CSRF-Token": csrfToken
+            }
+          })
+            .then(parseJsonResponse)
+            .then(function(result) {
+              if (handleAuthRedirect(result)) return;
+
+              if (result.ok && result.data && result.data.ok) {
+                if (typeof result.data.rules_strip_html === "string") {
+                  rulesStripSlot.innerHTML = result.data.rules_strip_html;
+                }
+                if (chatThread) chatThread.scrollTop = savedScrollTop;
+              } else {
+                rulesStripSlot.innerHTML = rulesSnapshot;
+                if (chatThread) chatThread.scrollTop = savedScrollTop;
+                showInlineToast(result.data && result.data.error);
+              }
+            })
+            .catch(function() {
+              rulesStripSlot.innerHTML = rulesSnapshot;
+              if (chatThread) chatThread.scrollTop = savedScrollTop;
+              showInlineToast(MENU_I18N.actionError);
+            });
+        }
       });
-      syncProposalSelection();
-    });
+
+      // Delegated slot checkbox toggle (optimistic + persisted via PATCH toggle_change)
+      menuPanel.addEventListener("change", function(event) {
+        const checkbox = event.target.closest(".living-proposal-checkbox");
+        if (!checkbox) return;
+
+        const card = checkbox.closest(".living-proposal-card");
+        if (!card) return;
+
+        clearInlineToast();
+        const newSelected = checkbox.checked;
+        syncProposalCard(card);
+
+        const toggleUrl = card.dataset.toggleUrl;
+        if (!toggleUrl) return;
+
+        fetch(toggleUrl, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-CSRF-Token": csrfToken
+          },
+          body: JSON.stringify({ change_id: checkbox.value, selected: newSelected })
+        })
+          .then(parseJsonResponse)
+          .then(function(result) {
+            if (handleAuthRedirect(result)) return;
+
+            if (!result.ok || !result.data || !result.data.ok) {
+              checkbox.checked = !newSelected;
+              syncProposalCard(card);
+              showInlineToast(result.data && result.data.error);
+            }
+          })
+          .catch(function() {
+            checkbox.checked = !newSelected;
+            syncProposalCard(card);
+            showInlineToast(MENU_I18N.actionError);
+          });
+      });
+    }
+
+    syncAllProposalCards();
+    bindPendingJumpBar();
 
     // Conversation History Modal
     const historyModal = document.getElementById("chat-history-modal");
@@ -191,7 +593,6 @@
     const pantryPanel = document.getElementById("pantry-copilot-panel");
     if (!pantryPanel) return;
 
-    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
     const pantryForm = document.getElementById("pantry-chat-form");
     const pantrySendBtn = document.getElementById("pantry-send-btn");
     if (pantryForm && pantrySendBtn) {

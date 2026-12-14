@@ -64,6 +64,7 @@ Rails.application.routes.draw do
         post :apply
         delete :discard
         delete :remove_new_dish
+        patch :toggle_change
       end
     end
   end

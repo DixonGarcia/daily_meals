@@ -1,4 +1,3 @@
-<% active_changes_count = @active_proposal ? Array(@active_proposal.proposed_changes).size : 0 %>
 <% active_rules = @active_chat_session.active_conversation_rules %>
 <% messages = @active_chat_session.ai_chat_messages.to_a %>
 
@@ -54,126 +53,30 @@
     <div id="copilot-offline-banner" class="copilot-offline-banner" role="alert" hidden>
       <%= t('ai_chat_sessions.offline_notice') %>
     </div>
+
+    <div id="copilot-inline-toast" class="copilot-inline-toast" role="alert" aria-live="polite" hidden></div>
   </div>
 
-  <% if @active_proposal.present? %>
-    <div id="copilot-pending-jump-bar"
-         class="copilot-pending-jump-bar"
-         role="region"
-         aria-label="<%= t('ai_chat_sessions.pending_bar.aria') %>"
-         data-target-card-id="living-proposal-card-<%= @active_proposal.id %>"
-         data-singular-label="<%= t('ai_chat_sessions.pending_bar.label.one') %>"
-         data-plural-label="<%= t('ai_chat_sessions.pending_bar.label.other', count: '__COUNT__') %>"
-         hidden>
-      <span class="copilot-pending-jump-text" data-pending-jump-text>
-        <% if active_changes_count.positive? %>
-          <%= t('ai_chat_sessions.pending_bar.label', count: active_changes_count) %>
-        <% else %>
-          <%= t('ai_chat_sessions.pending_bar.dishes_only') %>
-        <% end %>
-      </span>
-      <button type="button" id="copilot-pending-jump-btn" class="copilot-pending-jump-btn">
-        <%= t('ai_chat_sessions.pending_bar.view_button') %>
-      </button>
-    </div>
-  <% end %>
+  <div id="copilot-pending-jump-bar-slot">
+    <%= render "ai_chat_sessions/pending_jump_bar", active_proposal: @active_proposal %>
+  </div>
 
   <!-- Scrollable Chat Viewport -->
   <div id="copilot-chat-thread" class="copilot-scroll-viewport copilot-chat-thread">
-    <% if messages.empty? %>
-      <div class="chat-bubble chat-bubble-assistant copilot-welcome-bubble">
-        <div class="chat-bubble-text"><%= t('ai_chat_sessions.empty_chat') %></div>
-      </div>
-    <% else %>
-      <% messages.each_with_index do |msg, idx| %>
-        <% msg_proposals = Array(@proposals_by_message_id&.[](msg.id)) %>
-        <% active_msg_proposal = msg.assistant? ? msg_proposals.find(&:active?) : nil %>
-        <% history_msg_proposals = msg.assistant? ? msg_proposals.reject(&:active?) : [] %>
-        <% quick_reply_options = (msg.assistant? && idx == messages.length - 1) ? Array(msg.quick_replies).filter_map { |r| r.to_s.strip.presence } : [] %>
-        <% has_embedded_card = active_msg_proposal.present? %>
-
-        <div class="chat-bubble <%= msg.user? ? 'chat-bubble-user' : 'chat-bubble-assistant' %><%= ' has-embedded-card' if has_embedded_card %>">
-          <div class="chat-bubble-text"><%= msg.content %></div>
-
-          <% if active_msg_proposal.present? %>
-            <div class="chat-bubble-embedded-proposal">
-              <%= render "ai_chat_sessions/living_proposal_card", proposal: active_msg_proposal, chat_session: @active_chat_session %>
-            </div>
-          <% end %>
-
-          <% history_msg_proposals.each do |proposal| %>
-            <div class="living-proposal-history-pill is-<%= proposal.status %>">
-              <span class="living-proposal-history-icon" aria-hidden="true">
-                <%= proposal.applied? ? "✓" : (proposal.superseded? ? "↺" : "×") %>
-              </span>
-              <span class="living-proposal-history-text"><%= proposal.history_summary_line %></span>
-            </div>
-          <% end %>
-
-          <% if quick_reply_options.any? %>
-            <div class="copilot-quick-replies-strip" role="group" aria-label="<%= t('ai_chat_sessions.quick_replies_aria') %>">
-              <% quick_reply_options.each do |reply_label| %>
-                <%= form_with url: ai_chat_session_ai_chat_messages_path(@active_chat_session),
-                              method: :post,
-                              local: true,
-                              class: "copilot-quick-reply-form" do %>
-                  <input type="hidden" name="ai_chat_message[content]" value="<%= reply_label %>">
-                  <button type="submit" class="copilot-quick-reply-chip">
-                    <%= reply_label %>
-                  </button>
-                <% end %>
-              <% end %>
-            </div>
-          <% end %>
-        </div>
-      <% end %>
-    <% end %>
-
-    <% Array(@unattached_proposals).each do |proposal| %>
-      <% if proposal.active? %>
-        <div class="chat-bubble chat-bubble-assistant has-embedded-card">
-          <div class="chat-bubble-embedded-proposal">
-            <%= render "ai_chat_sessions/living_proposal_card", proposal: proposal, chat_session: @active_chat_session %>
-          </div>
-        </div>
-      <% else %>
-        <div class="living-proposal-history-pill is-<%= proposal.status %>">
-          <span class="living-proposal-history-icon" aria-hidden="true">
-            <%= proposal.applied? ? "✓" : (proposal.superseded? ? "↺" : "×") %>
-          </span>
-          <span class="living-proposal-history-text"><%= proposal.history_summary_line %></span>
-        </div>
-      <% end %>
-    <% end %>
+    <%= render "ai_chat_sessions/chat_thread",
+               chat_session: @active_chat_session,
+               messages: messages,
+               proposals_by_message_id: @proposals_by_message_id,
+               unattached_proposals: @unattached_proposals %>
   </div>
 
   <!-- Sticky Bottom Composer Dock -->
   <div class="copilot-bottom-dock">
-    <% if active_rules.any? %>
-      <div id="copilot-rules-strip"
-           class="copilot-rules-strip"
-           role="region"
-           aria-label="<%= t('ai_chat_sessions.rules.strip_aria') %>">
-        <span class="copilot-rules-label"><%= t('ai_chat_sessions.rules.strip_label') %></span>
-        <div class="copilot-rules-chips">
-          <% active_rules.each do |rule| %>
-            <% chip_text = ConversationRuleManager.chip_label(rule) %>
-            <% rule_kind_class = rule["kind"] == "day_exception" ? "is-day-exception" : "is-week-constraint" %>
-            <span class="conversation-rule-chip <%= rule_kind_class %>"
-                  data-rule-id="<%= rule['id'] %>"
-                  title="<%= rule['text'] %>">
-              <span class="conversation-rule-chip-text"><%= chip_text %></span>
-              <%= button_to "×",
-                            remove_rule_ai_chat_session_path(@active_chat_session, rule_id: rule["id"]),
-                            method: :delete,
-                            class: "conversation-rule-chip-remove",
-                            form_class: "conversation-rule-chip-remove-form",
-                            aria: { label: t('ai_chat_sessions.rules.remove_aria', label: chip_text) } %>
-            </span>
-          <% end %>
-        </div>
-      </div>
-    <% end %>
+    <div id="copilot-rules-strip-slot">
+      <%= render "ai_chat_sessions/rules_strip",
+                 chat_session: @active_chat_session,
+                 active_rules: active_rules %>
+    </div>
 
     <% if messages.empty? %>
       <div id="copilot-suggestions-strip"

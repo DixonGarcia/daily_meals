@@ -68,5 +68,19 @@ RSpec.describe AiChatProposal, type: :model do
       expect(superseded.history_summary_line).to eq(I18n.t("ai_chat_sessions.proposals.superseded_summary"))
       expect(discarded.history_summary_line).to eq(I18n.t("ai_chat_sessions.proposals.discarded_summary"))
     end
+
+    it "counts selected changes defaulting missing selected flags to true" do
+      proposal = described_class.new(
+        ai_chat_session: chat_session,
+        status: "active",
+        proposed_changes: [
+          { "change_id" => "chg-2026-12-15-lunch", "date" => "2026-12-15", "slot" => "lunch" },
+          { "change_id" => "chg-2026-12-15-dinner", "date" => "2026-12-15", "slot" => "dinner", "selected" => false },
+          { "change_id" => "chg-2026-12-16-lunch", "date" => "2026-12-16", "slot" => "lunch", "selected" => true }
+        ]
+      )
+
+      expect(proposal.selected_changes_count).to eq(2)
+    end
   end
 end

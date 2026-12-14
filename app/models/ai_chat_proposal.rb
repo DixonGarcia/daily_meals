@@ -55,6 +55,13 @@ class AiChatProposal < ApplicationRecord
     Array(proposed_changes).any?
   end
 
+  # Counts how many slot changes are currently selected (defaulting missing "selected" flags to true).
+  #
+  # @return [Integer]
+  def selected_changes_count
+    Array(proposed_changes).count { |change| change.is_a?(Hash) && change["selected"] != false }
+  end
+
   # Checks whether this proposal contains any newly proposed dishes.
   #
   # @return [Boolean]

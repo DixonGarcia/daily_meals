@@ -106,11 +106,32 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def remove_rule
     session[:active_ai_chat_session_id] = @chat_session.id
-    removed = ConversationRuleManager.new.remove_rule!(session: @chat_session, rule_id: params.expect(:rule_id))
+    rule_id = params.expect(:rule_id).to_s
+    removed = ConversationRuleManager.new.remove_rule!(session: @chat_session, rule_id: rule_id)
     if removed
-      redirect_to ai_chat_path, notice: t("ai_chat_sessions.rules.removed_notice")
+      @chat_session.reload
+      respond_to do |format|
+        format.json do
+          rules_strip_html = render_to_string(
+            partial: "ai_chat_sessions/rules_strip",
+            formats: [ :html ],
+            locals: { chat_session: @chat_session, active_rules: @chat_session.active_conversation_rules }
+          )
+          render json: {
+            ok: true,
+            rule_id: rule_id,
+            rules_count: @chat_session.active_conversation_rules.size,
+            rules_strip_html: rules_strip_html,
+            notice: t("ai_chat_sessions.rules.removed_notice")
+          }, status: :ok
+        end
+        format.html { redirect_to ai_chat_path, notice: t("ai_chat_sessions.rules.removed_notice") }
+      end
     else
-      redirect_to ai_chat_path, alert: t("ai_chat_sessions.rules.not_found_alert")
+      respond_to do |format|
+        format.json { render json: { ok: false, error: t("ai_chat_sessions.rules.not_found_alert") }, status: :not_found }
+        format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.rules.not_found_alert") }
+      end
     end
   end
 
@@ -341,7 +362,10 @@ class AiChatSessionsController < ApplicationController
   def require_menu_mode!
     return if @chat_session.menu_mode?
 
-    redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode")
+    respond_to do |format|
+      format.json { render json: { ok: false, error: t("ai_chat_sessions.controller.invalid_mode") }, status: :unprocessable_content }
+      format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode") }
+    end
   end
 
   # Ensures pantry-only actions cannot target a menu-mode session.

@@ -1,0 +1,25 @@
+<% if active_rules.any? %>
+  <div id="copilot-rules-strip"
+       class="copilot-rules-strip"
+       role="region"
+       aria-label="<%= t('ai_chat_sessions.rules.strip_aria') %>">
+    <span class="copilot-rules-label"><%= t('ai_chat_sessions.rules.strip_label') %></span>
+    <div class="copilot-rules-chips">
+      <% active_rules.each do |rule| %>
+        <% chip_text = ConversationRuleManager.chip_label(rule) %>
+        <% rule_kind_class = rule["kind"] == "day_exception" ? "is-day-exception" : "is-week-constraint" %>
+        <span class="conversation-rule-chip <%= rule_kind_class %>"
+              data-rule-id="<%= rule['id'] %>"
+              title="<%= rule['text'] %>">
+          <span class="conversation-rule-chip-text"><%= chip_text %></span>
+          <%= button_to "×",
+                        remove_rule_ai_chat_session_path(chat_session, rule_id: rule["id"]),
+                        method: :delete,
+                        class: "conversation-rule-chip-remove",
+                        form_class: "conversation-rule-chip-remove-form",
+                        aria: { label: t('ai_chat_sessions.rules.remove_aria', label: chip_text) } %>
+        </span>
+      <% end %>
+    </div>
+  </div>
+<% end %>

@@ -586,4 +586,91 @@ RSpec.describe AiProposalService do
       expect(chat_session.reload.conversation_rules.size).to eq(1)
     end
   end
+
+  describe "#toggle_change! (FEAT-30)" do
+    let!(:proposal) do
+      AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-lunch",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "lunch",
+            "dish_id" => dish_chicken.id,
+            "dish_name" => dish_chicken.name
+          },
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_pasta.id,
+            "dish_name" => dish_pasta.name
+          }
+        ]
+      )
+    end
+
+    it "persists selected=false and selected=true on the matching slot change" do
+      result = service.toggle_change!(proposal: proposal, change_id: "chg-2026-12-15-dinner", selected: false)
+      expect(result[:found]).to be(true)
+      expect(result[:selected]).to be(false)
+      expect(result[:selected_count]).to eq(1)
+      expect(result[:total_count]).to eq(2)
+
+      proposal.reload
+      dinner = proposal.proposed_changes.find { |c| c["change_id"] == "chg-2026-12-15-dinner" }
+      expect(dinner["selected"]).to be(false)
+      expect(proposal.selected_changes_count).to eq(1)
+
+      reselected = service.toggle_change!(proposal: proposal, change_id: "chg-2026-12-15-dinner", selected: true)
+      expect(reselected[:found]).to be(true)
+      expect(reselected[:selected]).to be(true)
+      expect(reselected[:selected_count]).to eq(2)
+    end
+
+    it "returns found: false when change_id is unknown or proposal is not active" do
+      missing = service.toggle_change!(proposal: proposal, change_id: "chg-missing", selected: false)
+      expect(missing[:found]).to be(false)
+
+      proposal.update!(status: "discarded")
+      inactive = service.toggle_change!(proposal: proposal, change_id: "chg-2026-12-15-lunch", selected: false)
+      expect(inactive[:found]).to be(false)
+    end
+
+    it "preserves unchecked selected=false slots across refine_in_place turns" do
+      service.toggle_change!(proposal: proposal, change_id: "chg-2026-12-15-lunch", selected: false)
+      assistant_msg = chat_session.ai_chat_messages.create!(role: "assistant", content: "Cambié la cena.")
+
+      service.upsert_from_turn!(
+        session: chat_session,
+        assistant_message: assistant_msg,
+        intent: "adjust_partial",
+        proposal_action: "refine_in_place",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_chicken.id,
+            "dish_name" => dish_chicken.name
+          }
+        ],
+        new_dishes: [],
+        horizon: horizon
+      )
+
+      proposal.reload
+      lunch = proposal.proposed_changes.find { |c| c["change_id"] == "chg-2026-12-15-lunch" }
+      dinner = proposal.proposed_changes.find { |c| c["change_id"] == "chg-2026-12-15-dinner" }
+      expect(lunch["selected"]).to be(false)
+      expect(dinner["selected"]).not_to be(false)
+    end
+  end
 end
