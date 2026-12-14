@@ -246,4 +246,67 @@ RSpec.describe "MealPlans", type: :request do
       expect(next_mon.dinner_dish).to eq(dinner_dish)
     end
   end
+
+  describe "Slot exceptions rendering & updates (FEAT-28)" do
+    before do
+      MealPlan.create!(
+        date: Date.new(2026, 12, 3),
+        lunch_exception_kind: "eating_out",
+        lunch_exception_label: "Fuera de casa",
+        dinner_exception_kind: "delivery",
+        dinner_exception_label: "Pedido · Pizza"
+      )
+    end
+
+    it "renders exception labels with tonal Variant 1 styling in Day View, Tomorrow Radar, and Week View without nested forms" do
+      travel_to Date.new(2026, 12, 2) do
+        get root_path
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Fuera de casa")
+        expect(response.body).to include("Pedido · Pizza")
+
+        get root_path(view: "day", date: "2026-12-03")
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("meal-slot-exception")
+        expect(response.body).to include("Fuera de casa")
+        expect(response.body).to include("Pedido · Pizza")
+        expect(response.body).to include(I18n.t("meal_plans.index.exception_no_shopping_badge"))
+
+        get root_path(view: "week", week: "2026-W49")
+        expect(response).to have_http_status(:ok)
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css(".meal-slot-exception")).to be_present
+        expect(doc.at_css(".week-slot-exception-pill").text).to include("Fuera de casa")
+        expect(doc.at_css("#weekly-meal-plan-form").css("form")).to be_empty
+      end
+    end
+
+    it "renders exception labels read-only for unauthenticated guests without writing to the DB", :unauthenticated do
+      travel_to Date.new(2026, 12, 3) do
+        expect {
+          get root_path(view: "day", date: "2026-12-03")
+        }.not_to change(HouseholdSetting, :count)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("meal-slot-exception")
+        expect(response.body).to include("Fuera de casa")
+        expect(response.body).to include("Pedido · Pizza")
+      end
+    end
+
+    it "clears a slot exception when the owner assigns a dish via PATCH /meal_plans/update_day" do
+      patch update_day_meal_plans_path, params: {
+        date: "2026-12-03",
+        view: "day",
+        lunch_dish_id: dish.id,
+        dinner_dish_id: ""
+      }
+
+      expect(response).to redirect_to(root_path(view: "day", date: "2026-12-03"))
+      plan = MealPlan.find_by!(date: Date.new(2026, 12, 3))
+      expect(plan.lunch_dish).to eq(dish)
+      expect(plan.lunch_exception?).to be(false)
+      expect(plan.dinner_exception?).to be(true)
+    end
+  end
 end

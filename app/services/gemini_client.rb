@@ -103,6 +103,23 @@ class GeminiClient
         type: "STRING",
         nullable: true,
         description: "Exact Spanish name of a newly proposed dish defined in new_dishes when dish_id is null."
+      },
+      entry_type: {
+        type: "STRING",
+        nullable: true,
+        enum: %w[dish exception],
+        description: "Slot entry type: 'dish' for a normal meal (default), or 'exception' when the household is not cooking (e.g. eating out or delivery)."
+      },
+      exception_kind: {
+        type: "STRING",
+        nullable: true,
+        enum: MealPlan::EXCEPTION_KINDS,
+        description: "Required when entry_type is 'exception': 'eating_out' (Fuera de casa), 'delivery' (Pedido), or 'other' (Sin cocinar)."
+      },
+      exception_label: {
+        type: "STRING",
+        nullable: true,
+        description: "Short Spanish calendar label for an exception slot (e.g. 'Fuera de casa', 'Pedido · Pizza')."
       }
     },
     required: %w[date slot]
@@ -111,17 +128,57 @@ class GeminiClient
   RULE_ITEM_SCHEMA = {
     type: "OBJECT",
     properties: {
+      action: {
+        type: "STRING",
+        nullable: true,
+        enum: %w[add remove],
+        description: "Whether to 'add' (default) or 'remove' an active conversation rule."
+      },
+      rule_id: {
+        type: "STRING",
+        nullable: true,
+        description: "Existing rule ID from ACTIVE_CONVERSATION_RULES when action is 'remove'."
+      },
+      kind: {
+        type: "STRING",
+        nullable: true,
+        enum: ConversationRuleManager::RULE_KINDS,
+        description: "Conversation rule kind: 'day_exception' for a specific day/slot not cooking, or 'week_constraint' for a week-wide restriction (e.g. no pork)."
+      },
       scope: {
         type: "STRING",
+        nullable: true,
         enum: %w[temporary permanent],
         description: "Whether the constraint applies only temporarily ('temporary') or permanently to household diet ('permanent')."
       },
+      date: {
+        type: "STRING",
+        nullable: true,
+        description: "ISO-8601 date (YYYY-MM-DD) within HORIZON_CALENDAR for day_exception rules."
+      },
+      slot: {
+        type: "STRING",
+        nullable: true,
+        enum: ConversationRuleManager::EXCEPTION_SLOTS,
+        description: "Affected slot for day_exception: 'all_day', 'lunch', or 'dinner'."
+      },
+      exception_kind: {
+        type: "STRING",
+        nullable: true,
+        enum: MealPlan::EXCEPTION_KINDS,
+        description: "Exception category for day_exception: 'eating_out', 'delivery', or 'other'."
+      },
+      label: {
+        type: "STRING",
+        nullable: true,
+        description: "Short Spanish chip/calendar label (e.g. 'Fuera de casa', 'Pedido · Pizza', 'Sin cerdo')."
+      },
       text: {
         type: "STRING",
-        description: "Concise Spanish summary of the meal preference or constraint."
+        description: "Concise Spanish summary of the meal preference, exception, or constraint."
       }
     },
-    required: %w[scope text]
+    required: %w[text]
   }.freeze
 
   INTENT_CHAT_SCHEMA = {

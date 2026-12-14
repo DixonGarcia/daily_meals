@@ -284,7 +284,7 @@ class AiProposalService
       next unless date && horizon.include?(date)
 
       # Propagate any in-place rename of a proposed new dish to rows referencing it
-      if change["dish_id"].blank?
+      if change["entry_type"] != "exception" && change["dish_id"].blank?
         new_name = renamed_by_id[change["new_dish_id"].to_s] ||
                    renamed_by_old_name[change["new_dish_name"].to_s.strip.downcase]
         if new_name.present?
@@ -448,7 +448,11 @@ class AiProposalService
 
     changes.map do |raw|
       change = raw.stringify_keys
-      if change["dish_id"].blank?
+      if change["entry_type"] == "exception" || change["exception_kind"].present?
+        change["dish_id"] = nil
+        change["new_dish_id"] = nil
+        change["new_dish_name"] = nil
+      elsif change["dish_id"].blank?
         matched = by_id[change["new_dish_id"].to_s] || by_name[change["new_dish_name"].to_s.strip.downcase]
         if matched
           change["new_dish_id"] = matched["id"]
@@ -612,6 +616,12 @@ class AiProposalService
       slot = change["slot"].to_s.strip.downcase
       next unless date && VALID_SLOTS.include?(slot)
 
+      if change["entry_type"] == "exception" || change["exception_kind"].present?
+        exc_kind = change["exception_kind"].to_s.strip.downcase
+        exc_label = change["exception_label"].to_s.strip.presence
+        next [ date, slot, :exception, exc_kind, exc_label, change ]
+      end
+
       raw_dish_id = change["dish_id"]
       dish_id = raw_dish_id.present? && valid_dish_ids.include?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
       new_name = change["new_dish_name"].to_s.strip
@@ -620,7 +630,7 @@ class AiProposalService
       end
       next if dish_id.blank?
 
-      [ date, slot, dish_id, change ]
+      [ date, slot, :dish, dish_id, nil, change ]
     end
     return [] if resolved.empty?
 
@@ -628,14 +638,18 @@ class AiProposalService
     plans_by_date = MealPlan.where(date: target_dates).index_by(&:date)
     touched_plans = {}
 
-    resolved.each do |date, slot, dish_id, _change|
+    resolved.each do |date, slot, mode, value, label, _change|
       plan = plans_by_date[date] ||= MealPlan.new(date: date)
-      if slot == "lunch"
-        plan.lunch_dish_id = dish_id
+      if mode == :exception
+        plan.set_slot_exception(slot, kind: value, label: label)
+      elsif slot == "lunch"
+        plan.lunch_dish_id = value
         plan.lunch_cooked = true
+        plan.clear_slot_exception("lunch")
       else
-        plan.dinner_dish_id = dish_id
+        plan.dinner_dish_id = value
         plan.dinner_cooked = true
+        plan.clear_slot_exception("dinner")
       end
       touched_plans[date] = plan
     end

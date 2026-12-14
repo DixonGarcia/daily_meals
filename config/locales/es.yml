@@ -52,6 +52,12 @@ es:
       not_cooked_badge: "No se cocinó"
       mark_not_cooked: "No se cocinó"
       mark_cooked: "↺ Cocinado"
+      exception_no_shopping_badge: "Sin compras"
+      exception_keep_option: "Mantener: %{label}"
+      exceptions:
+        eating_out: "Fuera de casa"
+        delivery: "Pedido"
+        other: "Sin cocinar"
       ingredients_summary: "Ingredientes:"
       lunch: "☀️ Almuerzo"
       dinner: "🌙 Cena"
@@ -340,6 +346,15 @@ es:
       discarded_notice: "Propuesta descartada."
       new_dish_removed_notice: "Plato nuevo quitado de la propuesta."
       not_active_alert: "Esta propuesta ya no está activa."
+      exception_badge: "Sin compras"
+    rules:
+      strip_aria: "Reglas activas de esta conversación"
+      strip_label: "Reglas activas"
+      remove_aria: "Quitar regla %{label}"
+      removed_notice: "Regla eliminada de la conversación."
+      not_found_alert: "No se encontró esa regla en la conversación."
+      slot_lunch_short: "almuerzo"
+      slot_dinner_short: "cena"
     pantry:
       default_title: "Despensa"
       subtab_aria: "Vistas de despensa"

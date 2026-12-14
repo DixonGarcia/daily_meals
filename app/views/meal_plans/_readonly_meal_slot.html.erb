@@ -1,13 +1,18 @@
 <% cooked_flag = local_assigns.fetch(:cooked, true) %>
-<% is_skipped = dish.present? && !cooked_flag %>
+<% exception_kind = local_assigns[:exception_kind].presence %>
+<% exception_label = local_assigns[:exception_label].presence %>
+<% is_exception = exception_kind.present? %>
+<% is_skipped = !is_exception && dish.present? && !cooked_flag %>
 <% plan_date = local_assigns[:plan_date] %>
 <% slot_name = local_assigns[:slot_name] %>
-<% show_toggle = local_assigns.fetch(:show_cooked_toggle, false) && authenticated? && dish.present? && plan_date.present? && slot_name.present? %>
-<div class="readonly-meal-slot<%= ' readonly-meal-slot-last' if last_slot %><%= ' meal-slot-skipped' if is_skipped %>">
+<% show_toggle = !is_exception && local_assigns.fetch(:show_cooked_toggle, false) && authenticated? && dish.present? && plan_date.present? && slot_name.present? %>
+<div class="readonly-meal-slot<%= ' readonly-meal-slot-last' if last_slot %><%= ' meal-slot-skipped' if is_skipped %><%= ' meal-slot-exception' if is_exception %>">
   <div class="readonly-meal-slot-header">
     <div class="readonly-meal-slot-label-group">
       <span class="meal-label"><%= label %></span>
-      <% if is_skipped %>
+      <% if is_exception %>
+        <span class="slot-exception-badge"><%= t('meal_plans.index.exception_no_shopping_badge') %></span>
+      <% elsif is_skipped %>
         <span class="slot-skipped-badge"><%= t('meal_plans.index.not_cooked_badge') %></span>
       <% end %>
     </div>
@@ -19,7 +24,9 @@
                     class: "slot-cooked-toggle-btn #{is_skipped ? 'is-restore' : 'is-skip'}" %>
     <% end %>
   </div>
-  <% if dish.present? %>
+  <% if is_exception %>
+    <span class="readonly-exception-label"><%= exception_label || MealPlan.default_exception_label(exception_kind) %></span>
+  <% elsif dish.present? %>
     <a href="<%= dish_path(dish, from: 'calendar') %>" class="readonly-dish-link"><%= dish.name %></a>
     <% if detailed && dish.dish_ingredients.any? %>
       <div class="day-dish-ingredients">

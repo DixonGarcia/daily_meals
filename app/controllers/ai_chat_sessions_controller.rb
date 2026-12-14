@@ -1,8 +1,8 @@
 # Manages persisted Gemini AI Copilot chat sessions across two strictly isolated modes:
 # "menu" (3-phase weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
 class AiChatSessionsController < ApplicationController
-  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item apply_pantry discard_pantry undo_pantry]
-  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item apply]
+  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item remove_rule apply_pantry discard_pantry undo_pantry]
+  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item remove_rule apply]
   before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry undo_pantry]
 
   rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
@@ -98,6 +98,20 @@ class AiChatSessionsController < ApplicationController
     session[:active_ai_chat_session_id] = @chat_session.id
     AiCopilotService.new.remove_shortlist_item!(@chat_session, name: params.expect(:name))
     redirect_to ai_chat_path
+  end
+
+  # DELETE /ai_chat_sessions/:id/remove_rule
+  # Removes a single persisted conversation rule (day exception or week constraint) from the session.
+  #
+  # @return [void]
+  def remove_rule
+    session[:active_ai_chat_session_id] = @chat_session.id
+    removed = ConversationRuleManager.new.remove_rule!(session: @chat_session, rule_id: params.expect(:rule_id))
+    if removed
+      redirect_to ai_chat_path, notice: t("ai_chat_sessions.rules.removed_notice")
+    else
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.rules.not_found_alert")
+    end
   end
 
   # POST /ai_chat_sessions/:id/apply

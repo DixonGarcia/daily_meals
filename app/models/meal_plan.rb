@@ -10,6 +10,10 @@ class MealPlan < ApplicationRecord
   DAYS_OF_WEEK = [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ].freeze
   # Supermarket sections whose ingredients typically need overnight defrosting in the fridge.
   DEFROST_SECTIONS = [ "Carnicería", "Congelados" ].freeze
+  # Supported non-dish slot exception categories (persisted from AI chat conversations).
+  EXCEPTION_KINDS = %w[eating_out delivery other].freeze
+  # Maximum character length for a slot exception display label.
+  MAX_EXCEPTION_LABEL_LENGTH = 60
 
   belongs_to :lunch_dish, class_name: "Dish", optional: true
   belongs_to :dinner_dish, class_name: "Dish", optional: true
@@ -23,15 +27,34 @@ class MealPlan < ApplicationRecord
 
   scope :in_week, ->(week) { where(date: week.start_date..week.end_date).order(:date) }
 
-  validates :date, presence: true, uniqueness: true
+  before_validation :normalize_slot_exceptions
 
-  # Checks whether the given PlanningWeek already has at least one assigned lunch or dinner dish.
-  # Explicitly ignores cleared MealPlan rows where both lunch_dish_id and dinner_dish_id are NULL.
+  validates :date, presence: true, uniqueness: true
+  validates :lunch_exception_kind, inclusion: { in: EXCEPTION_KINDS }, allow_nil: true
+  validates :dinner_exception_kind, inclusion: { in: EXCEPTION_KINDS }, allow_nil: true
+  validates :lunch_exception_label, length: { maximum: MAX_EXCEPTION_LABEL_LENGTH }, allow_nil: true
+  validates :dinner_exception_label, length: { maximum: MAX_EXCEPTION_LABEL_LENGTH }, allow_nil: true
+  validate :validate_slot_exception_invariants
+
+  # Returns the default localized Spanish display label for a given exception kind.
+  #
+  # @param kind [String, nil]
+  # @return [String, nil]
+  def self.default_exception_label(kind)
+    return nil unless EXCEPTION_KINDS.include?(kind.to_s)
+
+    I18n.t("meal_plans.index.exceptions.#{kind}")
+  end
+
+  # Checks whether the given PlanningWeek already has at least one assigned dish or planned exception.
+  # Explicitly ignores cleared MealPlan rows where both dish and exception columns are NULL.
   #
   # @param week [PlanningWeek] Target ISO week to inspect.
   # @return [Boolean]
   def self.planned_in_week?(week)
-    in_week(week).where("lunch_dish_id IS NOT NULL OR dinner_dish_id IS NOT NULL").exists?
+    in_week(week).where(
+      "lunch_dish_id IS NOT NULL OR dinner_dish_id IS NOT NULL OR lunch_exception_kind IS NOT NULL OR dinner_exception_kind IS NOT NULL"
+    ).exists?
   end
 
   # Returns a hash keyed by Date for all 7 days of the given PlanningWeek,
@@ -69,6 +92,8 @@ class MealPlan < ApplicationRecord
         plan = existing_by_date[target_date] ||= new(date: target_date)
         plan.lunch_dish_id = (item[:lunch_dish_id] || item["lunch_dish_id"]).presence
         plan.dinner_dish_id = (item[:dinner_dish_id] || item["dinner_dish_id"]).presence
+        plan.clear_slot_exception("lunch") if plan.lunch_dish_id.present?
+        plan.clear_slot_exception("dinner") if plan.dinner_dish_id.present?
         apply_cooked_flag!(plan, item, :lunch)
         apply_cooked_flag!(plan, item, :dinner)
 
@@ -114,16 +139,18 @@ class MealPlan < ApplicationRecord
         target_plan = target_by_date[target_date] ||= new(date: target_date)
         changed = false
 
-        if source_plan.lunch_dish_id.present? && (overwrite || target_plan.lunch_dish_id.blank?)
+        if source_plan.lunch_dish_id.present? && (overwrite || (target_plan.lunch_dish_id.blank? && !target_plan.lunch_exception?))
           target_plan.lunch_dish_id = source_plan.lunch_dish_id
           target_plan.lunch_cooked = true
+          target_plan.clear_slot_exception("lunch")
           copied_slots += 1
           changed = true
         end
 
-        if source_plan.dinner_dish_id.present? && (overwrite || target_plan.dinner_dish_id.blank?)
+        if source_plan.dinner_dish_id.present? && (overwrite || (target_plan.dinner_dish_id.blank? && !target_plan.dinner_exception?))
           target_plan.dinner_dish_id = source_plan.dinner_dish_id
           target_plan.dinner_cooked = true
+          target_plan.clear_slot_exception("dinner")
           copied_slots += 1
           changed = true
         end
@@ -181,14 +208,94 @@ class MealPlan < ApplicationRecord
     date&.strftime("%A")
   end
 
+  # Checks whether the lunch slot is marked as a non-dish exception (e.g. eating out or delivery).
+  #
+  # @return [Boolean]
+  def lunch_exception?
+    lunch_exception_kind.present?
+  end
+
+  # Checks whether the dinner slot is marked as a non-dish exception (e.g. eating out or delivery).
+  #
+  # @return [Boolean]
+  def dinner_exception?
+    dinner_exception_kind.present?
+  end
+
+  # Checks whether the given slot ("lunch" or "dinner") is marked as an exception.
+  #
+  # @param slot [String, Symbol]
+  # @return [Boolean]
+  def slot_exception?(slot)
+    slot.to_s == "lunch" ? lunch_exception? : dinner_exception?
+  end
+
+  # Returns the display label for the given slot's exception, or nil when no exception is set.
+  #
+  # @param slot [String, Symbol]
+  # @return [String, nil]
+  def slot_exception_label(slot)
+    if slot.to_s == "lunch"
+      return nil unless lunch_exception?
+
+      lunch_exception_label.presence || self.class.default_exception_label(lunch_exception_kind)
+    else
+      return nil unless dinner_exception?
+
+      dinner_exception_label.presence || self.class.default_exception_label(dinner_exception_kind)
+    end
+  end
+
+  # Marks the given slot ("lunch" or "dinner") as a non-dish exception, clearing any assigned dish.
+  #
+  # @param slot [String, Symbol]
+  # @param kind [String] One of EXCEPTION_KINDS.
+  # @param label [String, nil] Optional Spanish display label (defaults to kind's localized label).
+  # @return [self]
+  def set_slot_exception(slot, kind:, label: nil)
+    normalized_kind = EXCEPTION_KINDS.include?(kind.to_s) ? kind.to_s : "eating_out"
+    cleaned_label = label.to_s.strip.truncate(MAX_EXCEPTION_LABEL_LENGTH, omission: "").presence ||
+                    self.class.default_exception_label(normalized_kind)
+
+    if slot.to_s == "lunch"
+      self.lunch_dish_id = nil
+      self.lunch_cooked = true
+      self.lunch_exception_kind = normalized_kind
+      self.lunch_exception_label = cleaned_label
+    elsif slot.to_s == "dinner"
+      self.dinner_dish_id = nil
+      self.dinner_cooked = true
+      self.dinner_exception_kind = normalized_kind
+      self.dinner_exception_label = cleaned_label
+    end
+
+    self
+  end
+
+  # Clears any exception markers on the given slot ("lunch" or "dinner").
+  #
+  # @param slot [String, Symbol]
+  # @return [self]
+  def clear_slot_exception(slot)
+    if slot.to_s == "lunch"
+      self.lunch_exception_kind = nil
+      self.lunch_exception_label = nil
+    elsif slot.to_s == "dinner"
+      self.dinner_exception_kind = nil
+      self.dinner_exception_label = nil
+    end
+
+    self
+  end
+
   # Returns assigned dishes for slots that are still marked as cooked (active).
-  # Excludes unassigned slots and slots marked as not cooked ("No se cocinó").
+  # Excludes unassigned slots, exception slots, and slots marked as not cooked ("No se cocinó").
   #
   # @return [Array<Dish>]
   def active_dishes
     [
-      (lunch_dish if lunch_cooked?),
-      (dinner_dish if dinner_cooked?)
+      (lunch_dish if lunch_cooked? && !lunch_exception?),
+      (dinner_dish if dinner_cooked? && !dinner_exception?)
     ].compact
   end
 
@@ -205,6 +312,40 @@ class MealPlan < ApplicationRecord
         ingredient.name
       end
     end.uniq.sort
+  end
+
+  private
+
+  # Normalizes blank exception fields to nil and fills default Spanish labels when kind is set.
+  #
+  # @return [void]
+  def normalize_slot_exceptions
+    self.lunch_exception_kind = lunch_exception_kind.to_s.strip.presence
+    self.lunch_exception_label = lunch_exception_label.to_s.strip.presence
+    self.lunch_exception_label ||= self.class.default_exception_label(lunch_exception_kind) if lunch_exception_kind.present?
+
+    self.dinner_exception_kind = dinner_exception_kind.to_s.strip.presence
+    self.dinner_exception_label = dinner_exception_label.to_s.strip.presence
+    self.dinner_exception_label ||= self.class.default_exception_label(dinner_exception_kind) if dinner_exception_kind.present?
+  end
+
+  # Validates mutual exclusivity between assigned dishes and slot exceptions, and ensures
+  # exception labels are never orphaned without an exception kind.
+  #
+  # @return [void]
+  def validate_slot_exception_invariants
+    if lunch_dish_id.present? && (lunch_exception_kind.present? || lunch_exception_label.present?)
+      errors.add(:lunch_exception_kind, :invalid)
+    end
+    if dinner_dish_id.present? && (dinner_exception_kind.present? || dinner_exception_label.present?)
+      errors.add(:dinner_exception_kind, :invalid)
+    end
+    if lunch_exception_kind.blank? && lunch_exception_label.present?
+      errors.add(:lunch_exception_label, :invalid)
+    end
+    if dinner_exception_kind.blank? && dinner_exception_label.present?
+      errors.add(:dinner_exception_label, :invalid)
+    end
   end
 
   private_class_method def self.apply_cooked_flag!(plan, item, slot)

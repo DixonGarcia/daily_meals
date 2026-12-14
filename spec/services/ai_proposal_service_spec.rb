@@ -519,4 +519,71 @@ RSpec.describe AiProposalService do
       expect(chat_session.reload.active_proposal).to be_nil
     end
   end
+
+  describe "#apply! with exception slots (FEAT-28)" do
+    it "writes exception slots to MealPlan clearing any prior dish and keeps session conversation_rules intact" do
+      existing = MealPlan.create!(date: Date.new(2026, 12, 17), lunch_dish: dish_chicken, dinner_dish: dish_pasta)
+      chat_session.update!(
+        conversation_rules: [
+          {
+            "id" => "rule-exc-2026-12-17-all_day",
+            "kind" => "day_exception",
+            "date" => "2026-12-17",
+            "date_label" => "Jueves 17 dic",
+            "slot" => "all_day",
+            "exception_kind" => "eating_out",
+            "label" => "Fuera de casa",
+            "text" => "El jueves comemos fuera"
+          }
+        ]
+      )
+      proposal = AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-17-lunch",
+            "date" => "2026-12-17",
+            "day" => "Thursday",
+            "date_label" => "Jueves 17 dic",
+            "slot" => "lunch",
+            "entry_type" => "exception",
+            "exception_kind" => "eating_out",
+            "exception_label" => "Fuera de casa",
+            "dish_id" => nil,
+            "dish_name" => "Fuera de casa"
+          },
+          {
+            "change_id" => "chg-2026-12-17-dinner",
+            "date" => "2026-12-17",
+            "day" => "Thursday",
+            "date_label" => "Jueves 17 dic",
+            "slot" => "dinner",
+            "entry_type" => "exception",
+            "exception_kind" => "delivery",
+            "exception_label" => "Pedido · Pizza",
+            "dish_id" => nil,
+            "dish_name" => "Pedido · Pizza"
+          }
+        ],
+        proposed_dishes: []
+      )
+
+      result = service.apply!(proposal: proposal, selected_change_ids: [ "chg-2026-12-17-lunch", "chg-2026-12-17-dinner" ])
+      expect(result[:applied]).to be(true)
+      expect(result[:applied_count]).to eq(2)
+
+      existing.reload
+      expect(existing.lunch_dish_id).to be_nil
+      expect(existing.lunch_exception_kind).to eq("eating_out")
+      expect(existing.lunch_exception_label).to eq("Fuera de casa")
+      expect(existing.dinner_dish_id).to be_nil
+      expect(existing.dinner_exception_kind).to eq("delivery")
+      expect(existing.dinner_exception_label).to eq("Pedido · Pizza")
+      expect(existing.active_dishes).to eq([])
+
+      # Rules survive apply within the same session
+      expect(chat_session.reload.conversation_rules.size).to eq(1)
+    end
+  end
 end

@@ -650,5 +650,92 @@ RSpec.describe AiCopilotService do
         expect(captured_instruction).to include('"dinner_cooked":true')
       end
     end
+
+    it "persists detected day_exception and week_constraint rules, injects ACTIVE_CONVERSATION_RULES on later turns, and handles chat-driven removal" do
+      travel_to Date.new(2026, 12, 14) do
+        chat_session = AiChatSession.create!(title: "Excepciones")
+        captured_instructions = []
+
+        allow(gemini_client).to receive(:generate_intent_response) do |args|
+          captured_instructions << args[:system_instruction]
+          if captured_instructions.size == 1
+            {
+              intent: "adjust_partial",
+              proposal_action: "refine_in_place",
+              reply: "Anotado: el Jueves 17 dic comen fuera y esta semana sin cerdo.",
+              needs_clarification: false,
+              quick_replies: [],
+              proposed_changes: [
+                {
+                  "date" => "2026-12-17",
+                  "slot" => "lunch",
+                  "entry_type" => "exception",
+                  "exception_kind" => "eating_out",
+                  "exception_label" => "Fuera de casa"
+                },
+                {
+                  "date" => "2026-12-17",
+                  "slot" => "dinner",
+                  "entry_type" => "exception",
+                  "exception_kind" => "eating_out",
+                  "exception_label" => "Fuera de casa"
+                }
+              ],
+              new_dishes: [],
+              rules: [
+                {
+                  "action" => "add",
+                  "kind" => "day_exception",
+                  "date" => "2026-12-17",
+                  "slot" => "all_day",
+                  "exception_kind" => "eating_out",
+                  "label" => "Fuera de casa",
+                  "text" => "El jueves comemos fuera"
+                },
+                {
+                  "action" => "add",
+                  "kind" => "week_constraint",
+                  "label" => "Sin cerdo",
+                  "text" => "Esta semana sin cerdo"
+                }
+              ]
+            }
+          else
+            pork_rule_id = chat_session.reload.conversation_rules.find { |r| r["kind"] == "week_constraint" }["id"]
+            {
+              intent: "ask_today",
+              proposal_action: "keep_unchanged",
+              reply: "Listo, quité la restricción de sin cerdo.",
+              needs_clarification: false,
+              quick_replies: [],
+              proposed_changes: [],
+              new_dishes: [],
+              rules: [
+                { "action" => "remove", "rule_id" => pork_rule_id, "text" => "Quitar sin cerdo" }
+              ]
+            }
+          end
+        end
+
+        service_with_client.converse!(session: chat_session, user_message: "El jueves comemos fuera y esta semana sin cerdo")
+
+        chat_session.reload
+        expect(chat_session.conversation_rules.size).to eq(2)
+        expect(chat_session.active_proposal).to be_present
+        expect(chat_session.active_proposal.proposed_changes.size).to eq(2)
+        expect(chat_session.active_proposal.proposed_changes.first["entry_type"]).to eq("exception")
+        expect(chat_session.active_proposal.proposed_changes.first["exception_label"]).to eq("Fuera de casa")
+
+        service_with_client.converse!(session: chat_session, user_message: "Quita la regla de sin cerdo")
+
+        expect(captured_instructions.second).to include("ACTIVE_CONVERSATION_RULES (JSON):")
+        expect(captured_instructions.second).to include("Sin cerdo")
+        expect(captured_instructions.second).to include("Fuera de casa")
+
+        chat_session.reload
+        expect(chat_session.conversation_rules.size).to eq(1)
+        expect(chat_session.conversation_rules.first["label"]).to eq("Fuera de casa")
+      end
+    end
   end
 end

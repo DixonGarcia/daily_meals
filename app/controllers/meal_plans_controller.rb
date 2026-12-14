@@ -26,7 +26,9 @@ class MealPlansController < ApplicationController
         @tomorrow_defrost_items = @tomorrow_plan.defrost_ingredient_names
       end
     end
-    @week_empty = @meal_plans_by_date.values.all? { |p| p.lunch_dish_id.blank? && p.dinner_dish_id.blank? }
+    @week_empty = @meal_plans_by_date.values.all? do |p|
+      p.lunch_dish_id.blank? && p.dinner_dish_id.blank? && !p.lunch_exception? && !p.dinner_exception?
+    end
 
     return unless authenticated?
 
@@ -51,6 +53,8 @@ class MealPlansController < ApplicationController
     plan = MealPlan.find_or_initialize_by(date: target_date)
     plan.lunch_dish_id = params[:lunch_dish_id].presence
     plan.dinner_dish_id = params[:dinner_dish_id].presence
+    plan.clear_slot_exception("lunch") if plan.lunch_dish_id.present?
+    plan.clear_slot_exception("dinner") if plan.dinner_dish_id.present?
     plan.lunch_cooked = true if plan.will_save_change_to_lunch_dish_id? || plan.lunch_dish_id.blank?
     plan.dinner_cooked = true if plan.will_save_change_to_dinner_dish_id? || plan.dinner_dish_id.blank?
 

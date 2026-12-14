@@ -81,6 +81,20 @@ class AiChatSession < ApplicationRecord
     Array(proposed_changes).any?
   end
 
+  # Checks whether this menu session has any persisted conversation rules (day exceptions or week constraints).
+  #
+  # @return [Boolean]
+  def conversation_rules?
+    Array(conversation_rules).any?
+  end
+
+  # Returns the normalized array of active conversation rule hashes persisted on this session.
+  #
+  # @return [Array<Hash>]
+  def active_conversation_rules
+    Array(conversation_rules).select { |r| r.is_a?(Hash) }.map(&:stringify_keys)
+  end
+
   # Returns the merged planning parameters with defaults guaranteed.
   # Normalizes legacy days_scope "none" to "weekdays".
   #

@@ -13,6 +13,18 @@ RSpec.describe GeminiClient do
       change_props = props.dig(:proposed_changes, :items, :properties)
       expect(change_props.dig(:slot, :enum)).to contain_exactly("lunch", "dinner")
       expect(props.dig(:proposed_changes, :items, :required)).to contain_exactly("date", "slot")
+      expect(change_props.dig(:entry_type, :enum)).to contain_exactly("dish", "exception")
+      expect(change_props.dig(:exception_kind, :enum)).to contain_exactly("eating_out", "delivery", "other")
+      expect(change_props).to have_key(:exception_label)
+
+      rule_props = props.dig(:rules, :items, :properties)
+      expect(rule_props.dig(:action, :enum)).to contain_exactly("add", "remove")
+      expect(rule_props.dig(:kind, :enum)).to contain_exactly("day_exception", "week_constraint")
+      expect(rule_props.dig(:slot, :enum)).to contain_exactly("all_day", "lunch", "dinner")
+      expect(rule_props.dig(:exception_kind, :enum)).to contain_exactly("eating_out", "delivery", "other")
+      expect(rule_props).to have_key(:rule_id)
+      expect(rule_props).to have_key(:date)
+      expect(rule_props).to have_key(:label)
     end
   end
 

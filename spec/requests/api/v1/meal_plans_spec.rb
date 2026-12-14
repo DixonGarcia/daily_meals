@@ -61,6 +61,28 @@ RSpec.describe "Api::V1::MealPlans", type: :request do
         expect(monday_plan["dinner_cooked"]).to be(true)
         expect(monday_plan["defrost_items"]).to eq([])
       end
+
+      it "exposes slot exception fields and excludes exception slots from defrost_items" do
+        MealPlan.create!(
+          date: Date.new(2026, 12, 10),
+          lunch_exception_kind: "eating_out",
+          lunch_exception_label: "Fuera de casa",
+          dinner_exception_kind: "delivery",
+          dinner_exception_label: "Pedido"
+        )
+
+        get api_v1_meal_plans_path(week: "2026-W50"), headers: { "Authorization" => "Bearer #{token}" }
+        expect(response).to have_http_status(:ok)
+
+        json = JSON.parse(response.body)
+        thursday_plan = json["days"].find { |p| p["date"] == "2026-12-10" }
+        expect(thursday_plan["lunch_dish_id"]).to be_nil
+        expect(thursday_plan["lunch_exception_kind"]).to eq("eating_out")
+        expect(thursday_plan["lunch_exception_label"]).to eq("Fuera de casa")
+        expect(thursday_plan["dinner_exception_kind"]).to eq("delivery")
+        expect(thursday_plan["dinner_exception_label"]).to eq("Pedido")
+        expect(thursday_plan["defrost_items"]).to eq([])
+      end
     end
   end
 
