@@ -7180,6 +7180,10 @@ html {
    FEAT-30: Async Chat Send & In-Place Micro-Actions (Variant 1)
    ============================================================ */
 
+#copilot-pending-jump-bar-slot {
+  flex: 0 0 auto;
+}
+
 .copilot-inline-toast {
   margin-top: 0.45rem;
   padding: 0.48rem 0.72rem;
@@ -7285,11 +7289,16 @@ html {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.copilot-retry-btn:hover,
-.copilot-retry-btn:focus-visible {
+.copilot-retry-btn:hover:not(:disabled),
+.copilot-retry-btn:focus-visible:not(:disabled) {
   border-color: var(--color-primary);
   background: #f5fbe4;
   outline: none;
+}
+
+.copilot-retry-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .living-proposal-row.is-unchecked {

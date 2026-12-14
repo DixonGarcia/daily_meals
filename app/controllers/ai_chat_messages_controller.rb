@@ -3,8 +3,8 @@
 class AiChatMessagesController < ApplicationController
   rate_limit to: 15, within: 5.minutes, only: :create, with: -> {
     respond_to do |format|
-      format.json { render json: { error: t("ai_chat_messages.controller.rate_limited") }, status: :too_many_requests }
       format.html { redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited") }
+      format.json { render json: { ok: false, error: t("ai_chat_messages.controller.rate_limited") }, status: :too_many_requests }
     end
   }
 
@@ -64,8 +64,8 @@ class AiChatMessagesController < ApplicationController
     )
 
     respond_to do |format|
-      format.json { render json: menu_workspace_payload(chat_session.reload), status: :ok }
       format.html { redirect_to ai_chat_path }
+      format.json { render json: menu_workspace_payload(chat_session.reload), status: :ok }
     end
   rescue GeminiClient::ConfigurationError
     render_menu_error(t("ai_chat_messages.controller.missing_api_key"), status: :service_unavailable)
@@ -126,8 +126,8 @@ class AiChatMessagesController < ApplicationController
   # @return [void]
   def render_menu_error(message, status:)
     respond_to do |format|
-      format.json { render json: { ok: false, error: message }, status: status }
       format.html { redirect_to ai_chat_path, alert: message }
+      format.json { render json: { ok: false, error: message }, status: status }
     end
   end
 
@@ -153,8 +153,8 @@ class AiChatMessagesController < ApplicationController
     )
 
     respond_to do |format|
-      format.json { render json: { ok: true, redirect_url: ai_chat_path(mode: "pantry") }, status: :ok }
       format.html { redirect_to ai_chat_path(mode: "pantry") }
+      format.json { render json: { ok: true, redirect_url: ai_chat_path(mode: "pantry") }, status: :ok }
     end
   rescue PantryCopilotService::InvalidAudioError
     render_pantry_error(t("ai_chat_sessions.pantry.mic_invalid_audio"), status: :unprocessable_content)
@@ -171,8 +171,8 @@ class AiChatMessagesController < ApplicationController
   # @return [void]
   def render_pantry_error(message, status:)
     respond_to do |format|
-      format.json { render json: { ok: false, error: message }, status: status }
       format.html { redirect_to ai_chat_path(mode: "pantry"), alert: message }
+      format.json { render json: { ok: false, error: message }, status: status }
     end
   end
 end

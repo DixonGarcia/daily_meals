@@ -111,6 +111,7 @@ class AiChatSessionsController < ApplicationController
     if removed
       @chat_session.reload
       respond_to do |format|
+        format.html { redirect_to ai_chat_path, notice: t("ai_chat_sessions.rules.removed_notice") }
         format.json do
           rules_strip_html = render_to_string(
             partial: "ai_chat_sessions/rules_strip",
@@ -125,12 +126,11 @@ class AiChatSessionsController < ApplicationController
             notice: t("ai_chat_sessions.rules.removed_notice")
           }, status: :ok
         end
-        format.html { redirect_to ai_chat_path, notice: t("ai_chat_sessions.rules.removed_notice") }
       end
     else
       respond_to do |format|
-        format.json { render json: { ok: false, error: t("ai_chat_sessions.rules.not_found_alert") }, status: :not_found }
         format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.rules.not_found_alert") }
+        format.json { render json: { ok: false, error: t("ai_chat_sessions.rules.not_found_alert") }, status: :not_found }
       end
     end
   end
@@ -363,8 +363,8 @@ class AiChatSessionsController < ApplicationController
     return if @chat_session.menu_mode?
 
     respond_to do |format|
-      format.json { render json: { ok: false, error: t("ai_chat_sessions.controller.invalid_mode") }, status: :unprocessable_content }
       format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode") }
+      format.json { render json: { ok: false, error: t("ai_chat_sessions.controller.invalid_mode") }, status: :unprocessable_content }
     end
   end
 

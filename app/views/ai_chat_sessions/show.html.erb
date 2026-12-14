@@ -54,12 +54,25 @@
       singularCount: "<%= j t('ai_chat_sessions.proposals.selected_count.one') %>",
       pluralCount: "<%= j t('ai_chat_sessions.proposals.selected_count.other', count: '__COUNT__') %>",
       singularCta: "<%= j t('ai_chat_sessions.proposals.apply_button.one') %>",
-      pluralCta: "<%= j t('ai_chat_sessions.proposals.apply_button.other', count: '__COUNT__') %>"
+      pluralCta: "<%= j t('ai_chat_sessions.proposals.apply_button.other', count: '__COUNT__') %>",
+      applyDishesOnly: "<%= j t('ai_chat_sessions.proposals.apply_dishes_only_button') %>",
+      messagePlaceholder: "<%= j t('ai_chat_sessions.message_placeholder') %>"
     };
 
     let isSending = false;
     let pendingBarObserver = null;
     let toastTimerId = null;
+    let ruleActionQueue = Promise.resolve();
+    let pendingRuleCount = 0;
+    let rulesBatchSnapshot = null;
+    let lastServerRulesHtml = null;
+    let dishActionQueue = Promise.resolve();
+    let pendingDishCount = 0;
+    let dishBatchSnapshot = null;
+    let dishBatchWasEmbedded = false;
+    let lastServerCardState = null;
+    const toggleQueues = {};
+    const toggleSeq = {};
 
     function hideSuggestions() {
       if (suggestionsStrip) {
@@ -116,7 +129,7 @@
         sendBtn.value = locked ? MENU_I18N.sending : MENU_I18N.send;
       }
       if (menuPanel) {
-        menuPanel.querySelectorAll(".copilot-quick-reply-chip").forEach(function(btn) {
+        menuPanel.querySelectorAll(".copilot-quick-reply-chip, .copilot-retry-btn").forEach(function(btn) {
           btn.disabled = locked;
         });
       }
@@ -187,10 +200,20 @@
     function syncProposalCard(card) {
       if (!card) return;
       const checkboxes = Array.from(card.querySelectorAll(".living-proposal-checkbox"));
-      if (checkboxes.length === 0) return;
-
       const countEl = card.querySelector("[data-proposal-count]");
       const submitBtn = card.querySelector("[data-proposal-submit]");
+
+      if (checkboxes.length === 0) {
+        if (countEl) countEl.hidden = true;
+        if (submitBtn) {
+          const hasDishes = card.querySelectorAll(".living-proposal-new-dish-item").length > 0;
+          submitBtn.disabled = !hasDishes;
+          if (hasDishes) submitBtn.textContent = MENU_I18N.applyDishesOnly;
+        }
+        return;
+      }
+
+      if (countEl) countEl.hidden = false;
       const singularCount = card.dataset.singularCount || MENU_I18N.singularCount;
       const pluralCount = card.dataset.pluralCount || MENU_I18N.pluralCount;
       const singularCta = card.dataset.singularCta || MENU_I18N.singularCta;
@@ -239,7 +262,6 @@
       }
 
       const pendingJumpBar = document.getElementById("copilot-pending-jump-bar");
-      const pendingJumpBtn = document.getElementById("copilot-pending-jump-btn");
       if (!pendingJumpBar || !chatThread) return;
 
       const targetCardId = pendingJumpBar.dataset.targetCardId;
@@ -253,12 +275,6 @@
           });
         }, { root: chatThread, threshold: 0.01 });
         pendingBarObserver.observe(targetCard);
-      }
-
-      if (pendingJumpBtn) {
-        pendingJumpBtn.addEventListener("click", function() {
-          targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        });
       }
     }
 
@@ -361,8 +377,19 @@
     }
 
     if (menuPanel) {
-      // Quick starter prompts & failed-bubble retry button
+      // Quick starter prompts, pending jump button & failed-bubble retry button
       menuPanel.addEventListener("click", function(event) {
+        const jumpBtn = event.target.closest("#copilot-pending-jump-btn");
+        if (jumpBtn) {
+          const pendingJumpBar = document.getElementById("copilot-pending-jump-bar");
+          const targetCardId = pendingJumpBar ? pendingJumpBar.dataset.targetCardId : null;
+          const targetCard = targetCardId ? document.getElementById(targetCardId) : null;
+          if (targetCard) {
+            targetCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+          return;
+        }
+
         const promptBtn = event.target.closest(".quick-prompt-btn");
         if (promptBtn) {
           sendMenuMessage(promptBtn.getAttribute("data-prompt"));
@@ -398,10 +425,16 @@
           if (!card || !cardContainer) return;
 
           const savedScrollTop = chatThread ? chatThread.scrollTop : 0;
-          const cardSnapshot = cardContainer.innerHTML;
-          const wasEmbedded = parentBubble ? parentBubble.classList.contains("has-embedded-card") : false;
+          if (pendingDishCount === 0) {
+            dishBatchSnapshot = cardContainer.innerHTML;
+            dishBatchWasEmbedded = parentBubble ? parentBubble.classList.contains("has-embedded-card") : false;
+            lastServerCardState = null;
+          }
+          pendingDishCount += 1;
+
           const dishId = dishItem ? dishItem.dataset.dishId : "";
           const dishName = dishItem ? dishItem.dataset.dishName : "";
+          const actionUrl = removeDishForm.action;
 
           // Optimistic removal of the dish and any slot referencing it
           if (dishItem) dishItem.remove();
@@ -418,47 +451,84 @@
           syncProposalCard(card);
           if (chatThread) chatThread.scrollTop = savedScrollTop;
 
-          fetch(removeDishForm.action, {
-            method: "DELETE",
-            headers: {
-              "Accept": "application/json",
-              "X-CSRF-Token": csrfToken
+          function applyCardServerState(state) {
+            const scrollBefore = chatThread ? chatThread.scrollTop : savedScrollTop;
+            if (typeof state.cardHtml === "string") {
+              cardContainer.innerHTML = state.cardHtml;
             }
-          })
-            .then(parseJsonResponse)
-            .then(function(result) {
-              if (handleAuthRedirect(result)) return;
+            if (parentBubble && state.proposalStatus !== "active") {
+              parentBubble.classList.remove("has-embedded-card");
+            }
+            if (pendingBarSlot && typeof state.pendingBarHtml === "string") {
+              pendingBarSlot.innerHTML = state.pendingBarHtml;
+            }
+            if (messageInput && state.composerPlaceholder) {
+              messageInput.placeholder = state.composerPlaceholder;
+            } else if (messageInput && state.proposalStatus !== "active") {
+              messageInput.placeholder = MENU_I18N.messagePlaceholder;
+            }
+            syncAllProposalCards();
+            bindPendingJumpBar();
+            if (chatThread) chatThread.scrollTop = scrollBefore;
+          }
 
-              if (result.ok && result.data && result.data.ok) {
-                if (typeof result.data.card_html === "string") {
-                  cardContainer.innerHTML = result.data.card_html;
-                }
-                if (parentBubble && result.data.proposal_status !== "active") {
-                  parentBubble.classList.remove("has-embedded-card");
-                }
-                if (pendingBarSlot && typeof result.data.pending_bar_html === "string") {
-                  pendingBarSlot.innerHTML = result.data.pending_bar_html;
-                }
-                syncAllProposalCards();
-                bindPendingJumpBar();
-                if (chatThread) chatThread.scrollTop = savedScrollTop;
-              } else {
-                cardContainer.innerHTML = cardSnapshot;
-                if (parentBubble) parentBubble.classList.toggle("has-embedded-card", wasEmbedded);
-                syncAllProposalCards();
-                bindPendingJumpBar();
-                if (chatThread) chatThread.scrollTop = savedScrollTop;
-                showInlineToast(result.data && result.data.error);
-              }
-            })
-            .catch(function() {
-              cardContainer.innerHTML = cardSnapshot;
-              if (parentBubble) parentBubble.classList.toggle("has-embedded-card", wasEmbedded);
+          function rollbackDishCard() {
+            const scrollBefore = chatThread ? chatThread.scrollTop : savedScrollTop;
+            if (lastServerCardState) {
+              applyCardServerState(lastServerCardState);
+            } else if (dishBatchSnapshot !== null) {
+              cardContainer.innerHTML = dishBatchSnapshot;
+              if (parentBubble) parentBubble.classList.toggle("has-embedded-card", dishBatchWasEmbedded);
               syncAllProposalCards();
               bindPendingJumpBar();
-              if (chatThread) chatThread.scrollTop = savedScrollTop;
-              showInlineToast(MENU_I18N.actionError);
-            });
+              if (chatThread) chatThread.scrollTop = scrollBefore;
+            }
+          }
+
+          dishActionQueue = dishActionQueue.then(function() {
+            return fetch(actionUrl, {
+              method: "DELETE",
+              headers: {
+                "Accept": "application/json",
+                "X-CSRF-Token": csrfToken
+              }
+            })
+              .then(parseJsonResponse)
+              .then(function(result) {
+                pendingDishCount = Math.max(0, pendingDishCount - 1);
+                if (handleAuthRedirect(result)) return;
+
+                if (result.ok && result.data && result.data.ok) {
+                  lastServerCardState = {
+                    cardHtml: result.data.card_html,
+                    proposalStatus: result.data.proposal_status,
+                    pendingBarHtml: result.data.pending_bar_html,
+                    composerPlaceholder: result.data.composer_placeholder
+                  };
+                  if (pendingDishCount === 0 && cardContainer.isConnected) {
+                    applyCardServerState(lastServerCardState);
+                    dishBatchSnapshot = null;
+                    lastServerCardState = null;
+                  }
+                } else {
+                  showInlineToast(result.data && result.data.error);
+                  if (pendingDishCount === 0 && cardContainer.isConnected) {
+                    rollbackDishCard();
+                    dishBatchSnapshot = null;
+                    lastServerCardState = null;
+                  }
+                }
+              })
+              .catch(function() {
+                pendingDishCount = Math.max(0, pendingDishCount - 1);
+                showInlineToast(MENU_I18N.actionError);
+                if (pendingDishCount === 0 && cardContainer.isConnected) {
+                  rollbackDishCard();
+                  dishBatchSnapshot = null;
+                  lastServerCardState = null;
+                }
+              });
+          });
           return;
         }
 
@@ -469,7 +539,12 @@
 
           const chip = removeRuleForm.closest(".conversation-rule-chip");
           const savedScrollTop = chatThread ? chatThread.scrollTop : 0;
-          const rulesSnapshot = rulesStripSlot.innerHTML;
+          if (pendingRuleCount === 0) {
+            rulesBatchSnapshot = rulesStripSlot.innerHTML;
+            lastServerRulesHtml = null;
+          }
+          pendingRuleCount += 1;
+          const actionUrl = removeRuleForm.action;
 
           // Optimistic removal of the rule chip
           if (chip) chip.remove();
@@ -479,37 +554,58 @@
           }
           if (chatThread) chatThread.scrollTop = savedScrollTop;
 
-          fetch(removeRuleForm.action, {
-            method: "DELETE",
-            headers: {
-              "Accept": "application/json",
-              "X-CSRF-Token": csrfToken
-            }
-          })
-            .then(parseJsonResponse)
-            .then(function(result) {
-              if (handleAuthRedirect(result)) return;
-
-              if (result.ok && result.data && result.data.ok) {
-                if (typeof result.data.rules_strip_html === "string") {
-                  rulesStripSlot.innerHTML = result.data.rules_strip_html;
-                }
-                if (chatThread) chatThread.scrollTop = savedScrollTop;
-              } else {
-                rulesStripSlot.innerHTML = rulesSnapshot;
-                if (chatThread) chatThread.scrollTop = savedScrollTop;
-                showInlineToast(result.data && result.data.error);
+          ruleActionQueue = ruleActionQueue.then(function() {
+            return fetch(actionUrl, {
+              method: "DELETE",
+              headers: {
+                "Accept": "application/json",
+                "X-CSRF-Token": csrfToken
               }
             })
-            .catch(function() {
-              rulesStripSlot.innerHTML = rulesSnapshot;
-              if (chatThread) chatThread.scrollTop = savedScrollTop;
-              showInlineToast(MENU_I18N.actionError);
-            });
+              .then(parseJsonResponse)
+              .then(function(result) {
+                pendingRuleCount = Math.max(0, pendingRuleCount - 1);
+                if (handleAuthRedirect(result)) return;
+
+                const scrollBefore = chatThread ? chatThread.scrollTop : savedScrollTop;
+                if (result.ok && result.data && result.data.ok) {
+                  if (typeof result.data.rules_strip_html === "string") {
+                    lastServerRulesHtml = result.data.rules_strip_html;
+                  }
+                  if (pendingRuleCount === 0) {
+                    if (typeof lastServerRulesHtml === "string") {
+                      rulesStripSlot.innerHTML = lastServerRulesHtml;
+                    }
+                    if (chatThread) chatThread.scrollTop = scrollBefore;
+                    rulesBatchSnapshot = null;
+                    lastServerRulesHtml = null;
+                  }
+                } else {
+                  showInlineToast(result.data && result.data.error);
+                  if (pendingRuleCount === 0) {
+                    rulesStripSlot.innerHTML = lastServerRulesHtml !== null ? lastServerRulesHtml : (rulesBatchSnapshot || "");
+                    if (chatThread) chatThread.scrollTop = scrollBefore;
+                    rulesBatchSnapshot = null;
+                    lastServerRulesHtml = null;
+                  }
+                }
+              })
+              .catch(function() {
+                pendingRuleCount = Math.max(0, pendingRuleCount - 1);
+                showInlineToast(MENU_I18N.actionError);
+                if (pendingRuleCount === 0) {
+                  const scrollBefore = chatThread ? chatThread.scrollTop : savedScrollTop;
+                  rulesStripSlot.innerHTML = lastServerRulesHtml !== null ? lastServerRulesHtml : (rulesBatchSnapshot || "");
+                  if (chatThread) chatThread.scrollTop = scrollBefore;
+                  rulesBatchSnapshot = null;
+                  lastServerRulesHtml = null;
+                }
+              });
+          });
         }
       });
 
-      // Delegated slot checkbox toggle (optimistic + persisted via PATCH toggle_change)
+      // Delegated slot checkbox toggle (optimistic + serialized per change_id via PATCH toggle_change)
       menuPanel.addEventListener("change", function(event) {
         const checkbox = event.target.closest(".living-proposal-checkbox");
         if (!checkbox) return;
@@ -518,36 +614,47 @@
         if (!card) return;
 
         clearInlineToast();
+        const changeId = checkbox.value;
         const newSelected = checkbox.checked;
         syncProposalCard(card);
 
         const toggleUrl = card.dataset.toggleUrl;
         if (!toggleUrl) return;
 
-        fetch(toggleUrl, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "X-CSRF-Token": csrfToken
-          },
-          body: JSON.stringify({ change_id: checkbox.value, selected: newSelected })
-        })
-          .then(parseJsonResponse)
-          .then(function(result) {
-            if (handleAuthRedirect(result)) return;
+        const seq = (toggleSeq[changeId] || 0) + 1;
+        toggleSeq[changeId] = seq;
+        const prevQueue = toggleQueues[changeId] || Promise.resolve();
 
-            if (!result.ok || !result.data || !result.data.ok) {
-              checkbox.checked = !newSelected;
-              syncProposalCard(card);
-              showInlineToast(result.data && result.data.error);
-            }
+        toggleQueues[changeId] = prevQueue.then(function() {
+          return fetch(toggleUrl, {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+              "X-CSRF-Token": csrfToken
+            },
+            body: JSON.stringify({ change_id: changeId, selected: newSelected })
           })
-          .catch(function() {
-            checkbox.checked = !newSelected;
-            syncProposalCard(card);
-            showInlineToast(MENU_I18N.actionError);
-          });
+            .then(parseJsonResponse)
+            .then(function(result) {
+              if (handleAuthRedirect(result)) return;
+
+              if (!result.ok || !result.data || !result.data.ok) {
+                if (toggleSeq[changeId] === seq && checkbox.isConnected) {
+                  checkbox.checked = !newSelected;
+                  syncProposalCard(card);
+                }
+                showInlineToast(result.data && result.data.error);
+              }
+            })
+            .catch(function() {
+              if (toggleSeq[changeId] === seq && checkbox.isConnected) {
+                checkbox.checked = !newSelected;
+                syncProposalCard(card);
+              }
+              showInlineToast(MENU_I18N.actionError);
+            });
+        });
       });
     }
 

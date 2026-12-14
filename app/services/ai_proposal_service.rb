@@ -73,7 +73,7 @@ class AiProposalService
 
         all_changes = Array(proposal.proposed_changes).select { |c| c.is_a?(Hash) }.map(&:stringify_keys)
         selected_changes = if selected_change_ids.nil?
-                             all_changes
+                             all_changes.select { |c| c["selected"] != false }
         else
                              allowed = Array(selected_change_ids).map(&:to_s).to_set
                              all_changes.select { |c| allowed.include?(c["change_id"].to_s) }
@@ -125,7 +125,7 @@ class AiProposalService
   # @param proposal [AiChatProposal]
   # @param change_id [String]
   # @param selected [Boolean, String]
-  # @return [Hash] Result hash with :found, :proposal, :selected, :selected_count, :total_count
+  # @return [Hash] Result hash with :found, :reason, :proposal, :selected, :selected_count, :total_count
   def toggle_change!(proposal:, change_id:, selected:)
     session = proposal.ai_chat_session
     target_id = change_id.to_s.strip
@@ -134,11 +134,11 @@ class AiProposalService
     ActiveRecord::Base.transaction do
       session.with_lock do
         proposal.reload
-        return { found: false, proposal: proposal } unless proposal.active?
+        return { found: false, reason: :not_active, proposal: proposal } unless proposal.active?
 
         changes = Array(proposal.proposed_changes).select { |c| c.is_a?(Hash) }.map(&:stringify_keys)
         matched = changes.find { |c| c["change_id"].to_s == target_id }
-        return { found: false, proposal: proposal } unless matched
+        return { found: false, reason: :not_found, proposal: proposal } unless matched
 
         matched["selected"] = new_selected
         proposal.update!(proposed_changes: changes)
@@ -146,6 +146,7 @@ class AiProposalService
 
         {
           found: true,
+          reason: nil,
           proposal: proposal,
           selected: new_selected,
           selected_count: proposal.selected_changes_count,

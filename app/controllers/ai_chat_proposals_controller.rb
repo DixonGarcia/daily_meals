@@ -56,19 +56,29 @@ class AiChatProposalsController < ApplicationController
     end
 
     change_id = params.expect(:change_id).to_s
-    selected = params[:selected]
+    permitted_toggle = params.permit(:selected)
+    if !permitted_toggle.key?(:selected) || permitted_toggle[:selected].nil? || permitted_toggle[:selected] == ""
+      render_proposal_error(t("ai_chat_sessions.async.action_error"), status: :unprocessable_content)
+      return
+    end
+
     result = AiProposalService.new.toggle_change!(
       proposal: @proposal,
       change_id: change_id,
-      selected: selected
+      selected: permitted_toggle[:selected]
     )
 
     unless result[:found]
-      render_proposal_error(t("ai_chat_sessions.proposals.change_not_found_alert"), status: :not_found)
+      if result[:reason] == :not_active
+        render_proposal_error(t("ai_chat_sessions.proposals.not_active_alert"), status: :conflict)
+      else
+        render_proposal_error(t("ai_chat_sessions.proposals.change_not_found_alert"), status: :not_found)
+      end
       return
     end
 
     respond_to do |format|
+      format.html { redirect_to ai_chat_path }
       format.json do
         render json: {
           ok: true,
@@ -78,7 +88,6 @@ class AiChatProposalsController < ApplicationController
           total_count: result[:total_count]
         }, status: :ok
       end
-      format.html { redirect_to ai_chat_path }
     end
   end
 
@@ -101,6 +110,7 @@ class AiChatProposalsController < ApplicationController
     @proposal.reload
 
     respond_to do |format|
+      format.html { redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.new_dish_removed_notice") }
       format.json do
         card_html = if @proposal.active?
                       render_to_string(
@@ -128,10 +138,10 @@ class AiChatProposalsController < ApplicationController
           card_html: card_html,
           pending_bar_html: pending_bar_html,
           selected_count: @proposal.selected_changes_count,
+          composer_placeholder: @proposal.active? ? t("ai_chat_sessions.refinement_placeholder") : t("ai_chat_sessions.message_placeholder"),
           notice: t("ai_chat_sessions.proposals.new_dish_removed_notice")
         }, status: :ok
       end
-      format.html { redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.new_dish_removed_notice") }
     end
   end
 
@@ -176,8 +186,8 @@ class AiChatProposalsController < ApplicationController
   # @return [void]
   def render_proposal_error(message, status:)
     respond_to do |format|
-      format.json { render json: { ok: false, error: message }, status: status }
       format.html { redirect_to ai_chat_path, alert: message }
+      format.json { render json: { ok: false, error: message }, status: status }
     end
   end
 

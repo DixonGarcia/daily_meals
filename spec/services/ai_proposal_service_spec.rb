@@ -633,13 +633,27 @@ RSpec.describe AiProposalService do
       expect(reselected[:selected_count]).to eq(2)
     end
 
-    it "returns found: false when change_id is unknown or proposal is not active" do
+    it "returns distinct reasons when change_id is unknown vs when proposal is not active" do
       missing = service.toggle_change!(proposal: proposal, change_id: "chg-missing", selected: false)
       expect(missing[:found]).to be(false)
+      expect(missing[:reason]).to eq(:not_found)
 
       proposal.update!(status: "discarded")
       inactive = service.toggle_change!(proposal: proposal, change_id: "chg-2026-12-15-lunch", selected: false)
       expect(inactive[:found]).to be(false)
+      expect(inactive[:reason]).to eq(:not_active)
+    end
+
+    it "respects persisted selected=false slots when apply! is called without explicit selected_change_ids" do
+      service.toggle_change!(proposal: proposal, change_id: "chg-2026-12-15-dinner", selected: false)
+
+      result = service.apply!(proposal: proposal)
+      expect(result[:applied]).to be(true)
+      expect(result[:applied_count]).to eq(1)
+
+      plan = MealPlan.find_by!(date: Date.new(2026, 12, 15))
+      expect(plan.lunch_dish_id).to eq(dish_chicken.id)
+      expect(plan.dinner_dish_id).to be_nil
     end
 
     it "preserves unchecked selected=false slots across refine_in_place turns" do

@@ -150,7 +150,13 @@ RSpec.describe "AI Chat Async Send & In-Place Micro-Actions (FEAT-30)", type: :r
       expect(doc.at_css("[data-proposal-count]").text.strip).to eq(I18n.t("ai_chat_sessions.proposals.selected_count.one"))
     end
 
-    it "returns 404 JSON for unknown change_id and 409 JSON for inactive proposal" do
+    it "returns 404 JSON for unknown change_id, 422 JSON when selected is omitted, and 409 JSON for inactive proposal" do
+      patch toggle_change_ai_chat_session_proposal_path(chat_session, proposal),
+            params: { change_id: "chg-2026-12-15-lunch" },
+            headers: json_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["ok"]).to be(false)
+
       patch toggle_change_ai_chat_session_proposal_path(chat_session, proposal),
             params: { change_id: "chg-nonexistent", selected: false },
             headers: json_headers
@@ -242,6 +248,7 @@ RSpec.describe "AI Chat Async Send & In-Place Micro-Actions (FEAT-30)", type: :r
       expect(payload["proposal_status"]).to eq("discarded")
       expect(payload["card_html"]).to include("living-proposal-history-pill")
       expect(payload["pending_bar_html"].strip).to eq("")
+      expect(payload["composer_placeholder"]).to eq(I18n.t("ai_chat_sessions.message_placeholder"))
     end
   end
 
@@ -339,6 +346,12 @@ RSpec.describe "AI Chat Async Send & In-Place Micro-Actions (FEAT-30)", type: :r
              headers: json_headers
       expect(response).to have_http_status(:unauthorized)
       expect(chat_session.reload.active_conversation_rules.size).to eq(1)
+    end
+
+    it "redirects unauthenticated wildcard Accept */* requests to HTML login instead of returning JSON" do
+      get ai_chat_path, headers: { "ACCEPT" => "*/*" }
+
+      expect(response).to redirect_to(new_session_path)
     end
   end
 end

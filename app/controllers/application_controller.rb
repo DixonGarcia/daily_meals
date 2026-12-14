@@ -26,6 +26,9 @@ class ApplicationController < ActionController::Base
     return if authenticated?
 
     respond_to do |format|
+      format.html do
+        redirect_to new_session_path, alert: t("sessions.controller.unauthenticated")
+      end
       format.json do
         render json: {
           ok: false,
