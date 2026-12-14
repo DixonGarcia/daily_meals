@@ -181,6 +181,22 @@ class GeminiClient
     required: %w[text]
   }.freeze
 
+  PROFILE_SUGGESTION_ITEM_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      kind: {
+        type: "STRING",
+        enum: HouseholdSetting::PROFILE_SUGGESTION_KINDS,
+        description: "Lasting preference kind: 'allergy' (strict rule, e.g. camarón), 'dislike' (e.g. pollo con huesos), or 'preparation' (e.g. el pescado solo al horno o frito)."
+      },
+      text: {
+        type: "STRING",
+        description: "Concise Spanish description of the lasting preference WITHOUT prefix (e.g. 'camarón', 'pollo con huesos', 'el pescado solo al horno o frito')."
+      }
+    },
+    required: %w[kind text]
+  }.freeze
+
   INTENT_CHAT_SCHEMA = {
     type: "OBJECT",
     properties: {
@@ -222,9 +238,14 @@ class GeminiClient
         type: "ARRAY",
         description: "Optional temporary or permanent household meal preferences mentioned by the owner.",
         items: RULE_ITEM_SCHEMA
+      },
+      profile_suggestions: {
+        type: "ARRAY",
+        description: "Optional lasting household diet preferences (allergy, dislike, preparation) stated by the owner to offer saving once to the diet profile. MUST be empty for one-off situations ('hoy no tengo...', 'esta semana sin...').",
+        items: PROFILE_SUGGESTION_ITEM_SCHEMA
       }
     },
-    required: %w[intent reply needs_clarification quick_replies proposed_changes new_dishes rules]
+    required: %w[intent reply needs_clarification quick_replies proposed_changes new_dishes rules profile_suggestions]
   }.freeze
 
   DISH_SUGGESTION_SCHEMA = {
@@ -333,7 +354,8 @@ class GeminiClient
       quick_replies: Array(parsed["quick_replies"]).map { |item| item.to_s.strip }.reject(&:blank?),
       proposed_changes: Array(parsed["proposed_changes"]),
       new_dishes: Array(parsed["new_dishes"]),
-      rules: Array(parsed["rules"])
+      rules: Array(parsed["rules"]),
+      profile_suggestions: Array(parsed["profile_suggestions"])
     }
   end
 

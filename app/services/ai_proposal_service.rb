@@ -89,6 +89,22 @@ class AiProposalService
           return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil, reason: :none_selected }
         end
 
+        allergen_violation = detect_allergen_violation(
+          selected_changes: selected_changes,
+          dishes_to_create: dishes_to_create
+        )
+        if allergen_violation
+          return {
+            applied: false,
+            applied_count: 0,
+            created_dishes_count: 0,
+            summary: nil,
+            reason: :allergen_violation,
+            blocked_dishes: allergen_violation[:blocked_dishes],
+            blocked_allergens: allergen_violation[:blocked_allergens]
+          }
+        end
+
         created_dishes_by_name, created_count = persist_new_dishes_only!(dishes_to_create)
         applied_changes = apply_selected_changes!(selected_changes, created_dishes_by_name)
 
@@ -232,7 +248,84 @@ class AiProposalService
     end
   end
 
+  # Removes any dishes or slot changes matching saved allergens from the session's active proposal.
+  # Discards the proposal if zero changes and zero dishes remain.
+  #
+  # @param session [AiChatSession]
+  # @param allergen_guard [AllergenGuard]
+  # @return [Integer] Number of removed slot changes and standalone new dishes.
+  def purge_allergens_from_active_proposal!(session:, allergen_guard:)
+    return 0 unless allergen_guard&.allergens?
+
+    ActiveRecord::Base.transaction do
+      session.with_lock do
+        proposal = session.ai_chat_proposals.active.first
+        return 0 unless proposal
+
+        existing_changes = Array(proposal.proposed_changes).select { |c| c.is_a?(Hash) }.map(&:stringify_keys)
+        existing_dishes = Array(proposal.proposed_dishes).select { |d| d.is_a?(Hash) }.map(&:stringify_keys)
+
+        filtered = allergen_guard.filter_proposed_turn(
+          proposed_changes: existing_changes,
+          new_dishes: existing_dishes
+        )
+
+        removed_changes = existing_changes.size - filtered[:proposed_changes].size
+        removed_dishes = existing_dishes.size - filtered[:new_dishes].size
+        removed_total = removed_changes + removed_dishes
+        return 0 if removed_total.zero?
+
+        if filtered[:proposed_changes].empty? && filtered[:new_dishes].empty?
+          proposal.update!(
+            status: "discarded",
+            discarded_at: Time.current,
+            proposed_changes: [],
+            proposed_dishes: [],
+            applied_summary: I18n.t("ai_chat_sessions.proposals.discarded_summary")
+          )
+          clear_session_staging!(session)
+        else
+          proposal.update!(
+            proposed_changes: filtered[:proposed_changes],
+            proposed_dishes: filtered[:new_dishes]
+          )
+          sync_session_staging!(session, proposal)
+        end
+
+        removed_total
+      end
+    end
+  end
+
   private
+
+  # Checks selected slot changes and new dishes to create against saved household allergies.
+  #
+  # @param selected_changes [Array<Hash>]
+  # @param dishes_to_create [Array<Hash>]
+  # @return [Hash, nil] Hash with :blocked_dishes and :blocked_allergens when violated, nil otherwise.
+  def detect_allergen_violation(selected_changes:, dishes_to_create:)
+    guard = AllergenGuard.new
+    return nil unless guard.allergens?
+
+    normalized_new_dishes = dishes_to_create.map do |d|
+      {
+        "name" => d[:name].to_s,
+        "ingredients" => Array(d[:ingredients]).map { |i| { "name" => i[:name].to_s } }
+      }
+    end
+
+    filtered = guard.filter_proposed_turn(
+      proposed_changes: selected_changes,
+      new_dishes: normalized_new_dishes
+    )
+    return nil if filtered[:blocked_dishes].empty?
+
+    {
+      blocked_dishes: filtered[:blocked_dishes],
+      blocked_allergens: filtered[:blocked_allergens]
+    }
+  end
 
   # Normalizes proposal_action to one of VALID_ACTIONS or nil.
   #

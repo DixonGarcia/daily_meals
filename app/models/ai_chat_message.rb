@@ -45,6 +45,27 @@ class AiChatMessage < ApplicationRecord
     Array(proposed_changes).any?
   end
 
+  # Returns the normalized list of diet profile suggestion hashes attached to this message.
+  #
+  # @return [Array<Hash>]
+  def profile_suggestions_list
+    Array(profile_suggestions).select { |item| item.is_a?(Hash) }.map(&:stringify_keys)
+  end
+
+  # Checks whether this assistant message carries any diet profile suggestions.
+  #
+  # @return [Boolean]
+  def profile_suggestions?
+    profile_suggestions_list.any?
+  end
+
+  # Checks whether this assistant message has at least one pending diet profile suggestion.
+  #
+  # @return [Boolean]
+  def pending_profile_suggestions?
+    profile_suggestions_list.any? { |item| item["status"] == "pending" }
+  end
+
   # Returns the list of auto-applied pantry change snapshots stored on this message.
   #
   # @return [Array<Hash>]

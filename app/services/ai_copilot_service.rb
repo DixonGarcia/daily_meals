@@ -91,7 +91,12 @@ class AiCopilotService
     )
 
     existing_proposed_dishes = Array(session.active_proposal&.proposed_dishes).presence || Array(session.proposed_dishes)
-    processed = process_intent_response(response, horizon: horizon, existing_proposed_dishes: existing_proposed_dishes)
+    processed = process_intent_response(
+      response,
+      horizon: horizon,
+      existing_proposed_dishes: existing_proposed_dishes,
+      session: session
+    )
 
     persist_intent_turn!(
       session: session,
@@ -139,7 +144,12 @@ class AiCopilotService
     )
 
     existing_proposed_dishes = Array(session.active_proposal&.proposed_dishes).presence || Array(session.proposed_dishes)
-    processed = process_intent_response(response, horizon: horizon, existing_proposed_dishes: existing_proposed_dishes)
+    processed = process_intent_response(
+      response,
+      horizon: horizon,
+      existing_proposed_dishes: existing_proposed_dishes,
+      session: session
+    )
     sanitized_changes = processed[:proposed_changes]
     sanitized_dishes = merge_proposed_dishes(session.proposed_dishes, processed[:new_dishes])
     primary_week = if sanitized_changes.any?
@@ -176,7 +186,8 @@ class AiCopilotService
         proposed_changes: sanitized_changes,
         proposed_plan: bridged_plan,
         proposed_dishes: processed[:new_dishes],
-        rules: processed[:rules]
+        rules: processed[:rules],
+        profile_suggestions: processed[:profile_suggestions]
       )
 
       session.update!(session_attrs)
@@ -372,7 +383,7 @@ class AiCopilotService
   # @param horizon [PlanningHorizon]
   # @param existing_proposed_dishes [Array<Hash>] Optional active proposal dishes for new_dish_id resolution.
   # @return [Hash]
-  def process_intent_response(response, horizon:, existing_proposed_dishes: [])
+  def process_intent_response(response, horizon:, existing_proposed_dishes: [], session: nil)
     needs_clarification = cast_bool(response[:needs_clarification]) || false
     raw_intent = response[:intent].to_s.strip
     intent = if AiChatMessage::INTENTS.include?(raw_intent)
@@ -392,6 +403,10 @@ class AiCopilotService
     new_dishes = sanitize_proposed_dishes(response[:new_dishes])
     rules, rule_out_of_horizon = sanitize_rules(response[:rules], horizon: horizon)
     quick_replies = sanitize_quick_replies(response[:quick_replies])
+    profile_suggestions = profile_suggestion_manager.sanitize_turn_suggestions(
+      response[:profile_suggestions],
+      session: session
+    )
 
     if needs_clarification || NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
       sanitized_changes = []
@@ -406,6 +421,20 @@ class AiCopilotService
         new_dishes: new_dishes,
         existing_proposed_dishes: existing_proposed_dishes
       )
+
+      allergen_result = AllergenGuard.new.filter_proposed_turn(
+        proposed_changes: sanitized_changes,
+        new_dishes: new_dishes
+      )
+      sanitized_changes = allergen_result[:proposed_changes]
+      new_dishes = allergen_result[:new_dishes]
+      if allergen_result[:blocked_dishes].any?
+        allergen_notice = I18n.t(
+          "ai_chat_sessions.profile_suggestions.allergen_excluded_notice",
+          allergens: allergen_result[:blocked_allergens].join(", ")
+        )
+        reply = reply.blank? ? allergen_notice : "#{reply}\n#{allergen_notice}"
+      end
 
       if (sanitized_changes.empty? && rejected_out_of_horizon) ||
          (sanitized_changes.empty? && rules.empty? && rule_out_of_horizon)
@@ -446,7 +475,8 @@ class AiCopilotService
       quick_replies: quick_replies,
       proposed_changes: sanitized_changes,
       new_dishes: new_dishes,
-      rules: rules
+      rules: rules,
+      profile_suggestions: profile_suggestions
     }
   end
 
@@ -523,7 +553,8 @@ class AiCopilotService
         proposed_changes: sanitized_changes,
         proposed_plan: msg_bridged_plan,
         proposed_dishes: sanitized_new_dishes,
-        rules: processed[:rules]
+        rules: processed[:rules],
+        profile_suggestions: processed[:profile_suggestions]
       )
 
       proposal_service.upsert_from_turn!(
@@ -554,7 +585,7 @@ class AiCopilotService
       MealPlan.connection.schema_cache.clear!
       MealPlan.reset_column_information
     end
-    required_message_cols = %w[proposed_dishes intent needs_clarification quick_replies proposed_changes rules]
+    required_message_cols = %w[proposed_dishes intent needs_clarification quick_replies proposed_changes rules profile_suggestions]
     unless (required_message_cols - AiChatMessage.column_names).empty?
       AiChatMessage.connection.schema_cache.clear!
       AiChatMessage.reset_column_information
@@ -589,6 +620,13 @@ class AiCopilotService
   # @return [ConversationRuleManager]
   def rule_manager
     @rule_manager ||= ConversationRuleManager.new
+  end
+
+  # Lazily instantiates the ProfileSuggestionManager used to sanitize diet profile suggestions.
+  #
+  # @return [ProfileSuggestionManager]
+  def profile_suggestion_manager
+    @profile_suggestion_manager ||= ProfileSuggestionManager.new
   end
 
   # Lazily instantiates a Flash-Lite GeminiClient for fast dish ingredient autocomplete.
@@ -764,6 +802,16 @@ class AiCopilotService
       - Removing rules via chat (e.g. "mejor sí comemos en casa el jueves", "quita la regla de sin cerdo"):
         1. Emit in `rules` with `action: "remove"`, `rule_id` matching the rule's `id` in ACTIVE_CONVERSATION_RULES, and concise `text`.
         2. Stop applying the removed rule immediately in your response and proposals.
+
+      DIET PROFILE SUGGESTIONS & STRICT ALLERGY RULES:
+      - STRICTLY respect EVERY allergy (`Alergia:`), dislike (`No nos gusta:`), and preparation preference (`Preparación:`) in HOUSEHOLD_DIET_PROFILE.
+      - Allergies are ABSOLUTE rules: NEVER propose or mention any dish (from DISH_CATALOG or `new_dishes`) containing a saved allergen.
+      - When the owner states a LASTING household preference in chat, emit it in `profile_suggestions` (WITHOUT prefix in `text`):
+        - `kind: "allergy"` for allergies (e.g. "soy alérgico al camarón" -> `{ kind: "allergy", text: "camarón" }`).
+        - `kind: "dislike"` for lasting dislikes (e.g. "no me gusta el pollo con huesos" -> `{ kind: "dislike", text: "pollo con huesos" }`).
+        - `kind: "preparation"` for preferred cooking/preparation styles (e.g. "el pescado solo al horno o frito" -> `{ kind: "preparation", text: "el pescado solo al horno o frito" }`).
+      - NEVER emit one-off or temporary situations (e.g. "hoy no tengo papas", "esta semana sin cerdo") in `profile_suggestions`.
+      - NEVER re-emit a preference that is already in HOUSEHOLD_DIET_PROFILE or was already offered in this conversation.
 
       IN-PLACE REFINEMENT RULES (when ACTIVE_PROPOSAL has rows or new dishes):
       - There is ALWAYS at most ONE active proposal. When the owner asks for an adjustment, edit the existing proposal in place instead of adding extra dishes or creating a second proposal.

@@ -61,10 +61,12 @@ module Agents
         errors << "Unknown dish IDs (must come from search_dishes): #{unknown_ids.join(', ')}."
       end
 
-      excluded_terms = extract_excluded_terms(HouseholdSetting.current_or_default.diet_guidelines.to_s)
+      guidelines = HouseholdSetting.current_or_default.diet_guidelines.to_s
+      excluded_terms = extract_excluded_terms(guidelines)
+      allergen_guard = AllergenGuard.new(diet_guidelines: guidelines)
       valid_planned_dishes = planned_dish_ids.filter_map { |id| all_dishes[id] }
       if avoid_repetition
-        eligible_dishes = filter_diet_eligible_dishes(all_dishes.values, excluded_terms)
+        eligible_dishes = filter_diet_eligible_dishes(all_dishes.values, excluded_terms, allergen_guard: allergen_guard)
         check_repetitions(
           planned_dish_ids: planned_dish_ids,
           all_dishes: all_dishes,
@@ -75,7 +77,7 @@ module Agents
         )
       end
 
-      check_diet_constraints(valid_planned_dishes, excluded_terms, errors)
+      check_diet_constraints(valid_planned_dishes, excluded_terms, errors, allergen_guard: allergen_guard)
       stats = compute_stats(entries, all_dishes, include_lunch: include_lunch, include_dinner: include_dinner)
 
       {
@@ -225,22 +227,29 @@ module Agents
     # @param dishes [Array<Dish>]
     # @param excluded_terms [Array<String>]
     # @return [Array<Dish>]
-    def filter_diet_eligible_dishes(dishes, excluded_terms)
-      return dishes if excluded_terms.empty?
+    def filter_diet_eligible_dishes(dishes, excluded_terms, allergen_guard: nil)
+      eligible = allergen_guard&.allergens? ? allergen_guard.filter_dishes(dishes) : dishes
+      return eligible if excluded_terms.empty?
 
-      dishes.reject do |dish|
+      eligible.reject do |dish|
         searchable = normalized_dish_text(dish)
         excluded_terms.any? { |term| searchable.include?(term) }
       end
     end
 
-    # Checks dishes and their ingredients against explicit negative exclusions in HouseholdSetting#diet_guidelines.
+    # Checks dishes and their ingredients against explicit negative exclusions and saved allergies
+    # in HouseholdSetting#diet_guidelines.
     #
     # @param dishes [Array<Dish>]
     # @param excluded_terms [Array<String>]
     # @param errors [Array<String>]
+    # @param allergen_guard [AllergenGuard, nil]
     # @return [void]
-    def check_diet_constraints(dishes, excluded_terms, errors)
+    def check_diet_constraints(dishes, excluded_terms, errors, allergen_guard: nil)
+      if allergen_guard&.allergens?
+        errors.concat(allergen_guard.validate_dishes(dishes))
+      end
+
       return if excluded_terms.empty?
 
       dishes.uniq(&:id).each do |dish|

@@ -34,6 +34,11 @@ class AiChatProposalsController < ApplicationController
 
     if result[:applied]
       redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.applied_notice")
+    elsif result[:reason] == :allergen_violation
+      redirect_to ai_chat_path, alert: t(
+        "ai_chat_sessions.profile_suggestions.allergen_apply_blocked_alert",
+        allergens: Array(result[:blocked_allergens]).join(", ")
+      )
     elsif result[:reason] == :error
       redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.apply_error")
     elsif result[:reason] == :not_active

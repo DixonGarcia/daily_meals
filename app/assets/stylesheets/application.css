@@ -7320,3 +7320,182 @@ html {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* ============================================================
+   FEAT-31: Diet Profile Suggestions Inline Card (Variant 1)
+   ============================================================ */
+
+.profile-suggestions-card {
+  margin-top: 0.6rem;
+  padding: 0.7rem 0.78rem;
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.profile-suggestions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.profile-suggestions-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.profile-suggestions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.profile-suggestion-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.58rem 0.68rem;
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.profile-suggestion-item.is-allergy {
+  border-color: #f3c6c6;
+  background: #fffafa;
+}
+
+.profile-suggestion-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.profile-suggestion-kind-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.profile-suggestion-kind-badge.is-allergy {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.profile-suggestion-kind-badge.is-dislike {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.profile-suggestion-kind-badge.is-preparation {
+  background: #f2f8e1;
+  color: #4d630c;
+}
+
+.profile-suggestion-text {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--color-secondary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.profile-suggestion-strict-note {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 400;
+  color: #991b1b;
+  line-height: 1.3;
+}
+
+.profile-suggestion-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.profile-suggestion-action-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.profile-suggestion-accept-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.36rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  font-family: var(--font-family-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.profile-suggestion-accept-btn:hover,
+.profile-suggestion-accept-btn:focus-visible {
+  filter: brightness(0.95);
+  outline: none;
+}
+
+.profile-suggestion-dismiss-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.36rem 0.76rem;
+  border-radius: 999px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-family: var(--font-family-body);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.profile-suggestion-dismiss-btn:hover,
+.profile-suggestion-dismiss-btn:focus-visible {
+  border-color: var(--color-primary);
+  background: #f5fbe4;
+  outline: none;
+}
+
+.profile-suggestion-resolved {
+  padding: 0.4rem 0.62rem;
+  border-radius: 9px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.profile-suggestion-resolved.is-accepted {
+  background: #f2f8e1;
+  border: 1px solid #d6ea9b;
+  color: #3f530a;
+}
+
+.profile-suggestion-resolved.is-dismissed {
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  color: var(--color-subtitle);
+}

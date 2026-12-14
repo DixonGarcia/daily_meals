@@ -328,6 +328,28 @@ es:
       not_found_alert: "No se encontró esa regla en la conversación."
       slot_lunch_short: "almuerzo"
       slot_dinner_short: "cena"
+    profile_suggestions:
+      card_aria: "Sugerencias para tu perfil de dieta"
+      card_title: "¿Guardar en tu perfil de dieta?"
+      kinds:
+        allergy: "Alergia"
+        dislike: "No nos gusta"
+        preparation: "Preparación"
+      allergy_strict_note: "Regla estricta: nunca se sugerirán platos con este alérgeno."
+      allergy_confirm: "¿Confirmas guardar esta alergia como regla estricta en tu perfil de dieta? (%{text})"
+      accept_button: "Sí, guardar"
+      dismiss_button: "Solo esta vez"
+      accepted_status: "Guardado en tu perfil · %{line}"
+      dismissed_status: "Solo esta vez · %{text}"
+      accepted_notice: "Guardado en tu perfil de dieta: %{line}"
+      accepted_allergy_purged_notice:
+        one: "Alergia guardada (%{line}). Se quitó 1 elemento incompatible de la propuesta activa."
+        other: "Alergia guardada (%{line}). Se quitaron %{count} elementos incompatibles de la propuesta activa."
+      dismissed_notice: "Entendido, se aplicará solo por esta vez."
+      already_resolved_alert: "Esta sugerencia ya fue respondida."
+      not_found_alert: "No se encontró esa sugerencia en la conversación."
+      allergen_excluded_notice: "Omití platos incompatibles con tu alergia guardada (%{allergens})."
+      allergen_apply_blocked_alert: "No se puede aplicar: la propuesta contiene un plato con un alérgeno guardado (%{allergens})."
     pantry:
       default_title: "Despensa"
       subtab_aria: "Vistas de despensa"

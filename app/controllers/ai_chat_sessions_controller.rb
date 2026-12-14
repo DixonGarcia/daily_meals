@@ -1,8 +1,8 @@
 # Manages persisted Gemini AI Copilot chat sessions across two strictly isolated modes:
 # "menu" (3-phase weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
 class AiChatSessionsController < ApplicationController
-  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item remove_rule apply_pantry discard_pantry undo_pantry]
-  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item remove_rule apply]
+  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item remove_rule accept_profile_suggestion dismiss_profile_suggestion apply_pantry discard_pantry undo_pantry]
+  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item remove_rule accept_profile_suggestion dismiss_profile_suggestion apply]
   before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry undo_pantry]
 
   rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
@@ -135,6 +135,78 @@ class AiChatSessionsController < ApplicationController
     end
   end
 
+  # POST /ai_chat_sessions/:id/accept_profile_suggestion
+  # Saves a detected lasting preference into HouseholdSetting#diet_guidelines and, for allergies,
+  # removes conflicting dishes from the active proposal.
+  #
+  # @return [void]
+  def accept_profile_suggestion
+    session[:active_ai_chat_session_id] = @chat_session.id
+    message_id = params.expect(:message_id)
+    suggestion_id = params.expect(:suggestion_id).to_s
+
+    result = ProfileSuggestionManager.new.accept!(
+      session: @chat_session,
+      message_id: message_id,
+      suggestion_id: suggestion_id
+    )
+
+    case result[:status]
+    when :accepted
+      notice = if result[:purged_count].to_i.positive?
+                 t("ai_chat_sessions.profile_suggestions.accepted_allergy_purged_notice",
+                   line: result[:suggestion]["formatted_line"],
+                   count: result[:purged_count])
+      else
+                 t("ai_chat_sessions.profile_suggestions.accepted_notice",
+                   line: result[:suggestion]["formatted_line"])
+      end
+      render_profile_suggestion_response(result[:message], status: "accepted", suggestion_id: suggestion_id, notice: notice, purged_count: result[:purged_count])
+    when :already_resolved
+      respond_to do |format|
+        format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.profile_suggestions.already_resolved_alert") }
+        format.json { render json: { ok: false, error: t("ai_chat_sessions.profile_suggestions.already_resolved_alert") }, status: :conflict }
+      end
+    else
+      respond_to do |format|
+        format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.profile_suggestions.not_found_alert") }
+        format.json { render json: { ok: false, error: t("ai_chat_sessions.profile_suggestions.not_found_alert") }, status: :not_found }
+      end
+    end
+  end
+
+  # POST /ai_chat_sessions/:id/dismiss_profile_suggestion
+  # Marks a detected preference as "Solo esta vez" without saving it to the diet profile.
+  #
+  # @return [void]
+  def dismiss_profile_suggestion
+    session[:active_ai_chat_session_id] = @chat_session.id
+    message_id = params.expect(:message_id)
+    suggestion_id = params.expect(:suggestion_id).to_s
+
+    result = ProfileSuggestionManager.new.dismiss!(
+      session: @chat_session,
+      message_id: message_id,
+      suggestion_id: suggestion_id
+    )
+
+    case result[:status]
+    when :dismissed
+      notice = t("ai_chat_sessions.profile_suggestions.dismissed_notice")
+      render_profile_suggestion_response(result[:message], status: "dismissed", suggestion_id: suggestion_id, notice: notice, purged_count: 0)
+    when :already_resolved
+      respond_to do |format|
+        format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.profile_suggestions.already_resolved_alert") }
+        format.json { render json: { ok: false, error: t("ai_chat_sessions.profile_suggestions.already_resolved_alert") }, status: :conflict }
+      end
+    else
+      respond_to do |format|
+        format.html { redirect_to ai_chat_path, alert: t("ai_chat_sessions.profile_suggestions.not_found_alert") }
+        format.json { render json: { ok: false, error: t("ai_chat_sessions.profile_suggestions.not_found_alert") }, status: :not_found }
+      end
+    end
+  end
+
   # POST /ai_chat_sessions/:id/apply
   # Atomically loads the session's proposed menu (with optional editable overrides) and/or proposed new dishes.
   #
@@ -245,6 +317,35 @@ class AiChatSessionsController < ApplicationController
   end
 
   private
+
+  # Renders HTML redirect or JSON fragment response after accepting/dismissing a profile suggestion.
+  #
+  # @param message [AiChatMessage]
+  # @param status [String]
+  # @param suggestion_id [String]
+  # @param notice [String]
+  # @param purged_count [Integer]
+  # @return [void]
+  def render_profile_suggestion_response(message, status:, suggestion_id:, notice:, purged_count:)
+    respond_to do |format|
+      format.html { redirect_to ai_chat_path, notice: notice }
+      format.json do
+        card_html = render_to_string(
+          partial: "ai_chat_sessions/profile_suggestions_card",
+          formats: [ :html ],
+          locals: { message: message, chat_session: @chat_session }
+        )
+        render json: {
+          ok: true,
+          status: status,
+          suggestion_id: suggestion_id,
+          purged_count: purged_count,
+          card_html: card_html,
+          notice: notice
+        }, status: :ok
+      end
+    end
+  end
 
   # Loads state for the weekly menu planning workspace (?mode=menu).
   #

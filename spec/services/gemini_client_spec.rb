@@ -5,7 +5,7 @@ RSpec.describe GeminiClient do
     it "defines the unified intent-driven response schema with all 6 supported intents" do
       props = described_class::INTENT_CHAT_SCHEMA[:properties]
       expect(described_class::INTENT_CHAT_SCHEMA[:required]).to contain_exactly(
-        "intent", "reply", "needs_clarification", "quick_replies", "proposed_changes", "new_dishes", "rules"
+        "intent", "reply", "needs_clarification", "quick_replies", "proposed_changes", "new_dishes", "rules", "profile_suggestions"
       )
       expect(props.dig(:intent, :enum)).to contain_exactly(
         "ask_today", "plan_slot", "adjust_partial", "plan_full_week", "clarify_ambiguous", "decline_out_of_horizon"
@@ -25,6 +25,10 @@ RSpec.describe GeminiClient do
       expect(rule_props).to have_key(:rule_id)
       expect(rule_props).to have_key(:date)
       expect(rule_props).to have_key(:label)
+
+      suggestion_props = props.dig(:profile_suggestions, :items, :properties)
+      expect(suggestion_props.dig(:kind, :enum)).to contain_exactly("allergy", "dislike", "preparation")
+      expect(props.dig(:profile_suggestions, :items, :required)).to contain_exactly("kind", "text")
     end
   end
 
