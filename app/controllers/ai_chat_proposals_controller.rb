@@ -18,7 +18,7 @@ class AiChatProposalsController < ApplicationController
       return
     end
 
-    selected_ids = Array(params[:change_ids]).map(&:to_s).reject(&:blank?)
+    selected_ids = Array(params.permit(change_ids: [])[:change_ids]).map(&:to_s).reject(&:blank?)
     safe_dish_overrides = permitted_dish_overrides
 
     if selected_ids.empty? && @proposal.changes?
@@ -34,6 +34,10 @@ class AiChatProposalsController < ApplicationController
 
     if result[:applied]
       redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.applied_notice")
+    elsif result[:reason] == :error
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.apply_error")
+    elsif result[:reason] == :not_active
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.not_active_alert")
     else
       redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.none_selected_alert")
     end

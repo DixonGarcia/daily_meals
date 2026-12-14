@@ -73,10 +73,10 @@
 
       const countEl = card.querySelector("[data-proposal-count]");
       const submitBtn = card.querySelector("[data-proposal-submit]");
-      const singularCount = card.dataset.singularCount || "1 seleccionado";
-      const pluralCount = card.dataset.pluralCount || "__COUNT__ seleccionados";
-      const singularCta = card.dataset.singularCta || "Aplicar 1 cambio";
-      const pluralCta = card.dataset.pluralCta || "Aplicar __COUNT__ cambios";
+      const singularCount = card.dataset.singularCount || "<%= j t('ai_chat_sessions.proposals.selected_count.one') %>";
+      const pluralCount = card.dataset.pluralCount || "<%= j t('ai_chat_sessions.proposals.selected_count.other', count: '__COUNT__') %>";
+      const singularCta = card.dataset.singularCta || "<%= j t('ai_chat_sessions.proposals.apply_button.one') %>";
+      const pluralCta = card.dataset.pluralCta || "<%= j t('ai_chat_sessions.proposals.apply_button.other', count: '__COUNT__') %>";
 
       function syncProposalSelection() {
         const checkedCount = checkboxes.filter(function(cb) { return cb.checked; }).length;

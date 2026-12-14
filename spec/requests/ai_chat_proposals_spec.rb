@@ -77,9 +77,88 @@ RSpec.describe "Living Proposal & In-Place Refinement", type: :request do
       doc = Nokogiri::HTML(response.body)
       expect(doc.css("form form")).to be_empty
       expect(doc.css(".living-proposal-card").size).to eq(1)
+      expect(doc.css(".copilot-back-discussion-bar")).to be_empty
       expect(response.body).to include("Pasta con atún")
       expect(response.body).to include("Tacos de pollo")
       expect(doc.css('input[type="checkbox"][name="change_ids[]"]').size).to eq(2)
+    end
+
+    it "honors keep_unchanged even if Gemini echoes changes and resolves new_dish_id-only references" do
+      fake_client = instance_double(GeminiClient)
+      allow(GeminiClient).to receive(:new).and_return(fake_client)
+      allow(fake_client).to receive(:generate_intent_response).and_return(
+        {
+          intent: "plan_slot",
+          proposal_action: "create_new",
+          reply: "Propongo Pollo al jengibre para el Martes 15 dic.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-15", "slot" => "dinner", "dish_id" => nil, "new_dish_id" => "new_1", "new_dish_name" => nil }
+          ],
+          new_dishes: [
+            {
+              "id" => "new_1",
+              "name" => "Pollo al jengibre",
+              "categories" => [ "Dinner" ],
+              "ingredients" => [
+                { "name" => "Pechuga de pollo", "supermarket_section" => "Carnicería", "suggested_quantity" => "250g" }
+              ]
+            }
+          ],
+          rules: []
+        },
+        {
+          intent: "adjust_partial",
+          proposal_action: "keep_unchanged",
+          reply: "Dale, va sin pimentón.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-16", "slot" => "lunch", "dish_id" => dish_pasta.id }
+          ],
+          new_dishes: [],
+          rules: []
+        }
+      )
+
+      post ai_chat_session_ai_chat_messages_path(chat_session), params: {
+        ai_chat_message: { content: "Pollo al jengibre el martes en la cena" }
+      }
+      proposal = chat_session.reload.active_proposal
+      expect(proposal.proposed_changes.size).to eq(1)
+      expect(proposal.proposed_changes.first["dish_name"]).to eq("Pollo al jengibre")
+
+      post ai_chat_session_ai_chat_messages_path(chat_session), params: {
+        ai_chat_message: { content: "No tengo pimentón" }
+      }
+      expect(proposal.reload.proposed_changes.size).to eq(1)
+      expect(chat_session.reload.proposed_changes.size).to eq(1)
+      expect(chat_session.ai_chat_messages.last.proposed_changes).to eq([])
+    end
+
+    it "renders an unattached active proposal even when the session has zero chat messages" do
+      AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        ai_chat_message: nil,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_chicken.id,
+            "dish_name" => dish_chicken.name
+          }
+        ]
+      )
+
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css(".living-proposal-card").size).to eq(1)
     end
   end
 
@@ -153,6 +232,36 @@ RSpec.describe "Living Proposal & In-Place Refinement", type: :request do
       expect(response).to redirect_to(ai_chat_path)
       expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.proposals.none_selected_alert"))
       expect(proposal.reload).to be_active
+    end
+
+    it "safely rejects non-array change_ids and cross-mode pantry sessions" do
+      proposal = AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_chicken.id,
+            "dish_name" => dish_chicken.name
+          }
+        ]
+      )
+
+      post apply_ai_chat_session_proposal_path(chat_session, proposal), params: { change_ids: { injected: "chg-2026-12-15-dinner" } }
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.proposals.none_selected_alert"))
+      expect(proposal.reload).to be_active
+
+      pantry_session = AiChatSession.create!(title: "Despensa", mode: "pantry")
+      pantry_proposal = AiChatProposal.create!(ai_chat_session: pantry_session, status: "active")
+      delete discard_ai_chat_session_proposal_path(pantry_session, pantry_proposal)
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.controller.invalid_mode"))
+      expect(pantry_proposal.reload).to be_active
     end
   end
 

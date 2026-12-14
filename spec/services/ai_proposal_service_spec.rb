@@ -277,6 +277,64 @@ RSpec.describe AiProposalService do
       expect(proposal.proposed_dishes).to eq([])
       expect(dish_chicken.reload.dish_ingredients.find_by!(ingredient: ing_chicken).suggested_quantity).to eq("250g")
     end
+
+    it "prunes orphaned proposed new dishes when the only slot referencing them is swapped to a catalog dish" do
+      msg1 = chat_session.ai_chat_messages.create!(role: "assistant", content: "Propuesta con tacos")
+      proposal = service.upsert_from_turn!(
+        session: chat_session,
+        assistant_message: msg1,
+        intent: "plan_slot",
+        proposal_action: "create_new",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => nil,
+            "dish_name" => "Tacos de pollo",
+            "new_dish_name" => "Tacos de pollo"
+          }
+        ],
+        new_dishes: [
+          {
+            "name" => "Tacos de pollo",
+            "categories" => [ "Dinner" ],
+            "ingredients" => [
+              { "name" => "Tortillas", "supermarket_section" => "Panadería", "suggested_quantity" => "4 unidades" }
+            ]
+          }
+        ],
+        horizon: horizon
+      )
+
+      msg2 = chat_session.ai_chat_messages.create!(role: "assistant", content: "Cambié Tacos de pollo por Pasta con atún.")
+      updated = service.upsert_from_turn!(
+        session: chat_session,
+        assistant_message: msg2,
+        intent: "adjust_partial",
+        proposal_action: "refine_in_place",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_pasta.id,
+            "dish_name" => dish_pasta.name,
+            "new_dish_name" => nil
+          }
+        ],
+        new_dishes: [],
+        horizon: horizon
+      )
+
+      expect(updated.id).to eq(proposal.id)
+      expect(updated.proposed_changes.first["dish_id"]).to eq(dish_pasta.id)
+      expect(updated.proposed_dishes).to eq([])
+    end
   end
 
   describe "#apply!" do
@@ -325,6 +383,63 @@ RSpec.describe AiProposalService do
       expect(proposal.applied_summary).to include("Martes 15 dic")
       expect(chat_session.reload).to be_active
       expect(chat_session.active_proposal).to be_nil
+    end
+
+    it "ignores injected dish_overrides when the proposal has no proposed_dishes" do
+      proposal = AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_chicken.id,
+            "dish_name" => dish_chicken.name
+          }
+        ],
+        proposed_dishes: []
+      )
+
+      expect {
+        result = service.apply!(
+          proposal: proposal,
+          selected_change_ids: [ "chg-2026-12-15-dinner" ],
+          dish_overrides: {
+            "0" => { "included" => "1", "name" => "Plato Inyectado", "categories" => [ "Dinner" ] }
+          }
+        )
+        expect(result[:applied]).to be true
+        expect(result[:created_dishes_count]).to eq(0)
+      }.not_to change(Dish, :count)
+    end
+
+    it "returns reason: :error when persistence raises ActiveRecord::RecordInvalid" do
+      proposal = AiChatProposal.create!(
+        ai_chat_session: chat_session,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-15-dinner",
+            "date" => "2026-12-15",
+            "day" => "Tuesday",
+            "date_label" => "Martes 15 dic",
+            "slot" => "dinner",
+            "dish_id" => dish_chicken.id,
+            "dish_name" => dish_chicken.name
+          }
+        ],
+        proposed_dishes: []
+      )
+
+      allow_any_instance_of(MealPlan).to receive(:save!).and_raise(ActiveRecord::RecordInvalid.new(MealPlan.new))
+      result = service.apply!(proposal: proposal, selected_change_ids: [ "chg-2026-12-15-dinner" ])
+
+      expect(result[:applied]).to be false
+      expect(result[:reason]).to eq(:error)
+      expect(proposal.reload).to be_active
     end
   end
 

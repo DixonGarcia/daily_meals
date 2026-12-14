@@ -127,18 +127,18 @@
           <% end %>
         <% end %>
       <% end %>
+    <% end %>
 
-      <% Array(@unattached_proposals).each do |proposal| %>
-        <% if proposal.active? %>
-          <%= render "ai_chat_sessions/living_proposal_card", proposal: proposal, chat_session: @active_chat_session %>
-        <% else %>
-          <div class="living-proposal-history-pill is-<%= proposal.status %>">
-            <span class="living-proposal-history-icon" aria-hidden="true">
-              <%= proposal.applied? ? "✓" : (proposal.superseded? ? "↺" : "×") %>
-            </span>
-            <span class="living-proposal-history-text"><%= proposal.history_summary_line %></span>
-          </div>
-        <% end %>
+    <% Array(@unattached_proposals).each do |proposal| %>
+      <% if proposal.active? %>
+        <%= render "ai_chat_sessions/living_proposal_card", proposal: proposal, chat_session: @active_chat_session %>
+      <% else %>
+        <div class="living-proposal-history-pill is-<%= proposal.status %>">
+          <span class="living-proposal-history-icon" aria-hidden="true">
+            <%= proposal.applied? ? "✓" : (proposal.superseded? ? "↺" : "×") %>
+          </span>
+          <span class="living-proposal-history-text"><%= proposal.history_summary_line %></span>
+        </div>
       <% end %>
     <% end %>
 
@@ -382,14 +382,16 @@
         <% end %>
       <% end %>
 
-      <!-- Phase 3 Back to Discussion Action (strictly outside the apply form) -->
-      <div class="copilot-back-discussion-bar">
-        <%= button_to t('ai_chat_sessions.back_to_discussion_button'),
-                      back_to_discussion_ai_chat_session_path(@active_chat_session),
-                      method: :patch,
-                      class: "btn-back-discussion",
-                      form_class: "copilot-back-discussion-form" %>
-      </div>
+      <!-- Phase 3 Back to Discussion Action (legacy grid only, strictly outside the apply form) -->
+      <% unless has_living_proposal %>
+        <div class="copilot-back-discussion-bar">
+          <%= button_to t('ai_chat_sessions.back_to_discussion_button'),
+                        back_to_discussion_ai_chat_session_path(@active_chat_session),
+                        method: :patch,
+                        class: "btn-back-discussion",
+                        form_class: "copilot-back-discussion-form" %>
+        </div>
+      <% end %>
     <% end %>
   </div>
 

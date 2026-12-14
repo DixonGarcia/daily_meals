@@ -229,7 +229,7 @@ class AiChatSessionsController < ApplicationController
                                   .order(updated_at: :desc)
                                   .limit(30)
                                   .load
-    @proposals = @active_chat_session.ai_chat_proposals.ordered.to_a
+    @proposals = @active_chat_session.ai_chat_proposals.to_a
     @active_proposal = @proposals.find(&:active?)
     @proposals_by_message_id = @proposals.select(&:ai_chat_message_id).group_by(&:ai_chat_message_id)
     @unattached_proposals = @proposals.select { |p| p.ai_chat_message_id.nil? }
@@ -314,7 +314,10 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def pretarget_week_from_params(chat_session)
     return if params[:week].blank?
-    return unless chat_session.discussing? && chat_session.proposed_plan.blank? && chat_session.proposed_changes.blank?
+    return unless chat_session.discussing? &&
+                  chat_session.proposed_plan.blank? &&
+                  chat_session.proposed_changes.blank? &&
+                  chat_session.ai_chat_proposals.none?(&:active?)
 
     requested_week = PlanningWeek.parse_strict(params[:week])
     return unless requested_week && [ PlanningWeek.current, PlanningWeek.upcoming ].include?(requested_week)

@@ -69,7 +69,7 @@ class AiProposalService
     ActiveRecord::Base.transaction do
       session.with_lock do
         proposal.reload
-        return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil } unless proposal.active?
+        return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil, reason: :not_active } unless proposal.active?
 
         all_changes = Array(proposal.proposed_changes).select { |c| c.is_a?(Hash) }.map(&:stringify_keys)
         selected_changes = if selected_change_ids.nil?
@@ -86,14 +86,14 @@ class AiProposalService
         )
 
         if selected_changes.empty? && dishes_to_create.empty?
-          return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil }
+          return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil, reason: :none_selected }
         end
 
         created_dishes_by_name, created_count = persist_new_dishes_only!(dishes_to_create)
         applied_changes = apply_selected_changes!(selected_changes, created_dishes_by_name)
 
         if applied_changes.empty? && created_count.zero?
-          return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil }
+          return { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil, reason: :none_selected }
         end
 
         summary = build_applied_summary(applied_changes, created_count: created_count)
@@ -109,12 +109,14 @@ class AiProposalService
           applied: true,
           applied_count: applied_changes.size,
           created_dishes_count: created_count,
-          summary: summary
+          summary: summary,
+          reason: nil
         }
       end
     end
-  rescue ActiveRecord::RecordInvalid, ActiveRecord::InvalidForeignKey
-    { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil }
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::InvalidForeignKey => e
+    Rails.logger.warn("[AiProposalService#apply!] Failed applying proposal ##{proposal.id}: #{e.class}: #{e.message}")
+    { applied: false, applied_count: 0, created_dishes_count: 0, summary: nil, reason: :error }
   end
 
   # Removes a newly proposed dish from an active proposal and cascades removal to any slot
@@ -210,6 +212,8 @@ class AiProposalService
   # @param raw_dishes [Array<Hash>]
   # @return [Array<Hash>]
   def filter_out_catalog_dishes(raw_dishes)
+    return [] if raw_dishes.empty?
+
     existing_names = Dish.pluck(:name).map { |n| n.to_s.strip.downcase }.to_set
 
     raw_dishes.filter_map do |dish|
@@ -267,14 +271,15 @@ class AiProposalService
   # @param horizon [PlanningHorizon]
   # @return [AiChatProposal]
   def refine_active_proposal!(proposal:, session:, assistant_message:, incoming_changes:, incoming_dishes:, horizon:)
+    existing_changes = Array(proposal.proposed_changes).select { |c| c.is_a?(Hash) }.map(&:stringify_keys)
     existing_dishes = Array(proposal.proposed_dishes).select { |d| d.is_a?(Hash) }.map(&:stringify_keys)
-    merged_dishes, renamed_by_id, renamed_by_old_name = assign_new_dish_ids(existing_dishes, incoming_dishes)
+    previously_referenced_ids = existing_changes.filter_map { |c| c["new_dish_id"].to_s.presence }.to_set
+    previously_referenced_names = existing_changes.filter_map { |c| c["new_dish_name"].to_s.strip.downcase.presence }.to_set
+
+    merged_dishes, renamed_by_id, renamed_by_old_name, touched_dish_ids = assign_new_dish_ids(existing_dishes, incoming_dishes)
 
     merged_changes_map = {}
-    Array(proposal.proposed_changes).each do |raw|
-      next unless raw.is_a?(Hash)
-
-      change = raw.stringify_keys
+    existing_changes.each do |change|
       date = PlanningWeek.parse_date(change["date"])
       next unless date && horizon.include?(date)
 
@@ -288,32 +293,45 @@ class AiProposalService
         end
       end
 
-      key = change["change_id"].to_s
-      merged_changes_map[key] = change if key.present?
+      key = change_key_for(change)
+      if key.present?
+        change["change_id"] = key
+        merged_changes_map[key] = change
+      end
     end
 
     link_changes_to_new_dishes(incoming_changes, merged_dishes).each do |change|
-      key = change["change_id"].to_s
-      merged_changes_map[key] = change if key.present?
+      key = change_key_for(change)
+      if key.present?
+        change["change_id"] = key
+        merged_changes_map[key] = change
+      end
     end
 
     final_changes = sort_changes(link_changes_to_new_dishes(merged_changes_map.values, merged_dishes))
+    final_dishes = prune_orphaned_dishes(
+      merged_dishes,
+      final_changes: final_changes,
+      previously_referenced_ids: previously_referenced_ids,
+      previously_referenced_names: previously_referenced_names,
+      touched_dish_ids: touched_dish_ids
+    )
 
     proposal.update!(
       ai_chat_message: assistant_message,
       proposed_changes: final_changes,
-      proposed_dishes: merged_dishes
+      proposed_dishes: final_dishes
     )
     sync_session_staging!(session, proposal)
     proposal
   end
 
-  # Merges incoming proposed dishes into existing dishes, preserving stable "new_N" IDs
-  # and tracking renames so referencing slot rows update automatically.
+  # Merges incoming proposed dishes into existing dishes, preserving stable "new_N" IDs,
+  # tracking renames so referencing slot rows update automatically, and recording touched IDs.
   #
   # @param existing_dishes [Array<Hash>]
   # @param incoming_dishes [Array<Hash>]
-  # @return [Array(Array<Hash>, Hash<String, String>, Hash<String, String>)]
+  # @return [Array(Array<Hash>, Hash<String, String>, Hash<String, String>, Set<String>)]
   def assign_new_dish_ids(existing_dishes, incoming_dishes)
     merged = existing_dishes.map(&:dup)
     by_id = {}
@@ -335,6 +353,7 @@ class AiProposalService
 
     renamed_by_id = {}
     renamed_by_old_name = {}
+    touched_dish_ids = Set.new
 
     incoming_dishes.each do |raw|
       dish = raw.stringify_keys
@@ -354,6 +373,7 @@ class AiProposalService
         old_name_down = old_dish["name"].to_s.strip.downcase
         updated = dish.merge("id" => stable_id, "name" => name)
         merged[target_idx] = updated
+        touched_dish_ids.add(stable_id)
 
         if old_name_down != name.downcase
           by_name.delete(old_name_down)
@@ -367,11 +387,54 @@ class AiProposalService
         created = dish.merge("id" => stable_id, "name" => name)
         by_id[stable_id] = merged.length
         by_name[name.downcase] = merged.length
+        touched_dish_ids.add(stable_id)
         merged << created
       end
     end
 
-    [ merged, renamed_by_id, renamed_by_old_name ]
+    [ merged, renamed_by_id, renamed_by_old_name, touched_dish_ids ]
+  end
+
+  # Prunes existing proposed dishes that were previously attached to a slot, were replaced by
+  # another dish during in-place refinement, and are no longer referenced by any slot.
+  # Preserves standalone dishes-only proposals that were never tied to a slot.
+  #
+  # @param merged_dishes [Array<Hash>]
+  # @param final_changes [Array<Hash>]
+  # @param previously_referenced_ids [Set<String>]
+  # @param previously_referenced_names [Set<String>]
+  # @param touched_dish_ids [Set<String>]
+  # @return [Array<Hash>]
+  def prune_orphaned_dishes(merged_dishes, final_changes:, previously_referenced_ids:, previously_referenced_names:, touched_dish_ids:)
+    return merged_dishes if final_changes.empty?
+
+    still_referenced_ids = final_changes.filter_map { |c| c["new_dish_id"].to_s.presence }.to_set
+    still_referenced_names = final_changes.filter_map { |c| c["new_dish_name"].to_s.strip.downcase.presence }.to_set
+
+    merged_dishes.select do |dish|
+      dish_id = dish["id"].to_s
+      dish_name_down = dish["name"].to_s.strip.downcase
+
+      next true if touched_dish_ids.include?(dish_id)
+      next true if still_referenced_ids.include?(dish_id) || still_referenced_names.include?(dish_name_down)
+
+      !(previously_referenced_ids.include?(dish_id) || previously_referenced_names.include?(dish_name_down))
+    end
+  end
+
+  # Returns a deterministic change_id key for a slot change hash.
+  #
+  # @param change [Hash]
+  # @return [String]
+  def change_key_for(change)
+    explicit = change["change_id"].to_s.strip
+    return explicit if explicit.present?
+
+    date = change["date"].to_s.strip
+    slot = change["slot"].to_s.strip.downcase
+    return "" unless date.present? && VALID_SLOTS.include?(slot)
+
+    "chg-#{date}-#{slot}"
   end
 
   # Attaches new_dish_id to each change referencing a newly proposed dish.
@@ -418,7 +481,7 @@ class AiProposalService
   # @return [Array<Hash>]
   def select_dishes_to_persist(proposed_dishes, selected_changes:, dish_overrides:)
     raw_dishes = Array(proposed_dishes).select { |d| d.is_a?(Hash) }.map(&:stringify_keys)
-    return [] if raw_dishes.empty? && dish_overrides.blank?
+    return [] if raw_dishes.empty?
 
     if dish_overrides.present? && (dish_overrides.is_a?(Hash) || dish_overrides.respond_to?(:to_unsafe_h))
       raw_hash = dish_overrides.respond_to?(:to_unsafe_h) ? dish_overrides.to_unsafe_h : dish_overrides.to_h
@@ -484,6 +547,11 @@ class AiProposalService
   # @param dishes_source [Array<Hash>]
   # @return [Array(Hash<String, Integer>, Integer)] Map of downcased name => dish.id and count of newly created dishes.
   def persist_new_dishes_only!(dishes_source)
+    return [ {}, 0 ] if dishes_source.empty?
+
+    existing_by_downcase = Dish.pluck(:id, :name).each_with_object({}) do |(id, name), map|
+      map[name.to_s.strip.downcase] = id
+    end
     created_map = {}
     created_count = 0
 
@@ -491,11 +559,9 @@ class AiProposalService
       dish_name = dish_data[:name].to_s.strip
       next if dish_name.blank?
 
-      existing = Dish.where("LOWER(name) = ?", dish_name.downcase).first
-      if existing
+      if (existing_id = existing_by_downcase[dish_name.downcase])
         # Catalog immutability: reuse existing Dish ID without editing its categories or ingredients.
-        created_map[dish_name.downcase] = existing.id
-        created_map[existing.name.downcase] = existing.id
+        created_map[dish_name.downcase] = existing_id
         next
       end
 
@@ -524,6 +590,7 @@ class AiProposalService
 
       created_map[dish_name.downcase] = dish.id
       created_map[dish.name.downcase] = dish.id
+      existing_by_downcase[dish.name.downcase] = dish.id
     end
 
     [ created_map, created_count ]
@@ -614,9 +681,35 @@ class AiProposalService
       status: "active",
       phase: changes.any? ? "proposed" : "discussing",
       proposed_changes: changes,
+      proposed_plan: build_transitional_proposed_plan(changes, week: primary_week),
       proposed_dishes: Array(proposal.proposed_dishes),
       week_start_date: primary_week.start_date
     )
+  end
+
+  # Builds a transitional weekday-keyed proposed_plan array for a given week from date-anchored changes.
+  #
+  # @param proposed_changes [Array<Hash>]
+  # @param week [PlanningWeek]
+  # @return [Array<Hash>]
+  def build_transitional_proposed_plan(proposed_changes, week:)
+    by_day = {}
+    Array(proposed_changes).each do |change|
+      date = PlanningWeek.parse_date(change["date"])
+      next unless date && week.include?(date)
+
+      day = date.strftime("%A")
+      entry = by_day[day] ||= { "day" => day, "lunch_dish_id" => nil, "dinner_dish_id" => nil }
+      if change["slot"] == "lunch"
+        entry["lunch_dish_id"] = change["dish_id"] if change["dish_id"].present?
+        entry["lunch_new_dish_name"] = change["new_dish_name"] if change["new_dish_name"].present?
+      elsif change["slot"] == "dinner"
+        entry["dinner_dish_id"] = change["dish_id"] if change["dish_id"].present?
+        entry["dinner_new_dish_name"] = change["new_dish_name"] if change["new_dish_name"].present?
+      end
+    end
+
+    MealPlan::DAYS_OF_WEEK.filter_map { |day| by_day[day] }
   end
 
   # Clears transitional session staging fields while keeping the conversation active.
