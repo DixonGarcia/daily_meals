@@ -66,6 +66,39 @@
       });
     }
 
+    // Living Proposal Card checkbox counter (Variant 1)
+    document.querySelectorAll(".living-proposal-card").forEach(function(card) {
+      const checkboxes = Array.from(card.querySelectorAll(".living-proposal-checkbox"));
+      if (checkboxes.length === 0) return;
+
+      const countEl = card.querySelector("[data-proposal-count]");
+      const submitBtn = card.querySelector("[data-proposal-submit]");
+      const singularCount = card.dataset.singularCount || "1 seleccionado";
+      const pluralCount = card.dataset.pluralCount || "__COUNT__ seleccionados";
+      const singularCta = card.dataset.singularCta || "Aplicar 1 cambio";
+      const pluralCta = card.dataset.pluralCta || "Aplicar __COUNT__ cambios";
+
+      function syncProposalSelection() {
+        const checkedCount = checkboxes.filter(function(cb) { return cb.checked; }).length;
+        if (countEl) {
+          countEl.textContent = checkedCount === 1
+            ? singularCount
+            : pluralCount.replace("__COUNT__", String(checkedCount));
+        }
+        if (submitBtn) {
+          submitBtn.disabled = checkedCount === 0;
+          submitBtn.textContent = checkedCount === 1
+            ? singularCta
+            : pluralCta.replace("__COUNT__", String(checkedCount));
+        }
+      }
+
+      checkboxes.forEach(function(cb) {
+        cb.addEventListener("change", syncProposalSelection);
+      });
+      syncProposalSelection();
+    });
+
     const paramsSummaryEl = document.getElementById("copilot-params-summary-text");
     const copilotPanel = document.getElementById("ai-copilot-panel");
     if (copilotPanel && paramsSummaryEl) {
