@@ -66,5 +66,16 @@ RSpec.describe HouseholdSetting, type: :model do
         "Preparación: el pescado solo al horno"
       ])
     end
+
+    it "collapses embedded newlines and detects allergies inside comma/conjunction lists" do
+      setting = described_class.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón, maní y nueces")
+
+      expect(setting.includes_guideline?(kind: "allergy", text: "camarón")).to be(true)
+      expect(setting.includes_guideline?(kind: "allergy", text: "al maní")).to be(true)
+      expect(setting.includes_guideline?(kind: "allergy", text: "almendras")).to be(false)
+
+      expect(setting.append_diet_guideline!(kind: "preparation", text: "el pescado\nsolo al horno")).to be(true)
+      expect(setting.reload.diet_guideline_lines).to include("Preparación: el pescado solo al horno")
+    end
   end
 end

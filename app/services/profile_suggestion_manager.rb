@@ -13,14 +13,18 @@ class ProfileSuggestionManager
   TEMPORARY_PATTERNS = [
     /\bhoy\b/i,
     /\bma[nñ]ana\b/i,
+    /\besta\s+noche\b/i,
     /\besta\s+semana\b/i,
     /\bpr[oó]xima\s+semana\b/i,
     /\beste\s+fin\s+de\s+semana\b/i,
+    /\bestos\s+d[ií]as\b/i,
     /\bno\s+tengo\b/i,
     /\bno\s+tenemos\b/i,
-    /\bse\s+acab[oó]\b/i,
+    /\bse\s+(?:nos\s+)?acab(?:[oó]|aron)\b/i,
+    /\b(?:me\s+qued[eé]|nos\s+quedamos)\s+sin\b/i,
     /\bsolo\s+(?:por\s+)?(?:hoy|esta\s+vez|esta\s+semana)\b/i,
-    /\bpor\s+hoy\b/i,
+    /\besta\s+vez\b/i,
+    /\bpor\s+(?:hoy|ahora)\b/i,
     /\btemporal(?:mente)?\b/i
   ].freeze
 
@@ -50,7 +54,9 @@ class ProfileSuggestionManager
       kind = item["kind"].to_s.strip.downcase
       next unless KINDS.include?(kind)
 
-      text = item["text"].to_s.strip.sub(REDUNDANT_PREFIX_REGEX, "").strip.truncate(MAX_TEXT_LENGTH, omission: "")
+      text = item["text"].to_s.gsub(/\s+/, " ").strip.sub(REDUNDANT_PREFIX_REGEX, "").strip
+      text = text.sub(AllergenGuard::LEADING_ARTICLE_REGEX, "").strip if kind == "allergy"
+      text = text.truncate(MAX_TEXT_LENGTH, omission: "").strip
       next if text.blank?
       next if temporary_phrase?(text)
       next if setting.includes_guideline?(kind: kind, text: text)
@@ -93,6 +99,7 @@ class ProfileSuggestionManager
         return { status: :already_resolved, suggestion: matched, purged_count: 0, message: message } unless matched["status"] == "pending"
 
         setting = HouseholdSetting.current
+        setting.lock!
         setting.append_diet_guideline!(kind: matched["kind"], text: matched["text"])
 
         matched["status"] = "accepted"

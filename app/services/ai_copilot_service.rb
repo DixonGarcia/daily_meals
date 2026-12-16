@@ -79,13 +79,15 @@ class AiCopilotService
     cleaned_message = user_message.to_s.strip
     parsed_target_week = PlanningWeek.parse_strict(target_week)
 
+    household_setting = HouseholdSetting.current
     history = session.ai_chat_messages.map { |msg| { role: msg.role, content: msg.content } }
     history << { role: "user", content: cleaned_message }
 
     response = client.generate_intent_response(
       system_instruction: build_intent_system_instruction(
         horizon: horizon,
-        session: session
+        session: session,
+        household_setting: household_setting
       ),
       messages: history
     )
@@ -95,7 +97,8 @@ class AiCopilotService
       response,
       horizon: horizon,
       existing_proposed_dishes: existing_proposed_dishes,
-      session: session
+      session: session,
+      household_setting: household_setting
     )
 
     persist_intent_turn!(
@@ -129,6 +132,7 @@ class AiCopilotService
                              PlanningWeek.default_for_planning
     end
 
+    household_setting = HouseholdSetting.current
     history = session.ai_chat_messages.map { |msg| { role: msg.role, content: msg.content } }
     history << {
       role: "user",
@@ -138,7 +142,8 @@ class AiCopilotService
     response = client.generate_intent_response(
       system_instruction: build_intent_system_instruction(
         horizon: horizon,
-        session: session
+        session: session,
+        household_setting: household_setting
       ),
       messages: history
     )
@@ -148,7 +153,8 @@ class AiCopilotService
       response,
       horizon: horizon,
       existing_proposed_dishes: existing_proposed_dishes,
-      session: session
+      session: session,
+      household_setting: household_setting
     )
     sanitized_changes = processed[:proposed_changes]
     sanitized_dishes = merge_proposed_dishes(session.proposed_dishes, processed[:new_dishes])
@@ -253,6 +259,13 @@ class AiCopilotService
 
     if session.discussing? && session.proposed_changes.blank?
       return false if session.proposed_dishes.blank?
+      return false if session_plan_violates_allergens?(
+        session: session,
+        dish_overrides: dish_overrides,
+        plan_overrides: nil,
+        allow_lunch: false,
+        allow_dinner: false
+      )
 
       ActiveRecord::Base.transaction do
         created_dishes_by_name = persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
@@ -272,6 +285,14 @@ class AiCopilotService
     params = session.effective_parameters
     allow_lunch = cast_bool(params["include_lunch"])
     allow_dinner = cast_bool(params["include_dinner"])
+
+    return false if session_plan_violates_allergens?(
+      session: session,
+      dish_overrides: dish_overrides,
+      plan_overrides: plan_overrides,
+      allow_lunch: allow_lunch,
+      allow_dinner: allow_dinner
+    )
 
     applied = false
     ActiveRecord::Base.transaction do
@@ -382,8 +403,11 @@ class AiCopilotService
   # @param response [Hash]
   # @param horizon [PlanningHorizon]
   # @param existing_proposed_dishes [Array<Hash>] Optional active proposal dishes for new_dish_id resolution.
+  # @param session [AiChatSession, nil]
+  # @param household_setting [HouseholdSetting, nil]
   # @return [Hash]
-  def process_intent_response(response, horizon:, existing_proposed_dishes: [], session: nil)
+  def process_intent_response(response, horizon:, existing_proposed_dishes: [], session: nil, household_setting: nil)
+    setting = household_setting || HouseholdSetting.current_or_default
     needs_clarification = cast_bool(response[:needs_clarification]) || false
     raw_intent = response[:intent].to_s.strip
     intent = if AiChatMessage::INTENTS.include?(raw_intent)
@@ -405,7 +429,8 @@ class AiCopilotService
     quick_replies = sanitize_quick_replies(response[:quick_replies])
     profile_suggestions = profile_suggestion_manager.sanitize_turn_suggestions(
       response[:profile_suggestions],
-      session: session
+      session: session,
+      household_setting: setting
     )
 
     if needs_clarification || NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
@@ -422,7 +447,7 @@ class AiCopilotService
         existing_proposed_dishes: existing_proposed_dishes
       )
 
-      allergen_result = AllergenGuard.new.filter_proposed_turn(
+      allergen_result = AllergenGuard.new(diet_guidelines: setting.diet_guidelines).filter_proposed_turn(
         proposed_changes: sanitized_changes,
         new_dishes: new_dishes
       )
@@ -657,9 +682,10 @@ class AiCopilotService
   # Shared context block (household diet profile, catalog, ingredients, pantry, recent weeks).
   #
   # @param horizon [PlanningHorizon]
+  # @param household_setting [HouseholdSetting, nil]
   # @return [Hash]
-  def build_shared_context(horizon:)
-    household_setting = HouseholdSetting.current
+  def build_shared_context(horizon:, household_setting: nil)
+    household_setting ||= HouseholdSetting.current
     allergen_guard = AllergenGuard.new(diet_guidelines: household_setting.diet_guidelines)
     catalog_dishes = if allergen_guard.allergens?
                        allergen_guard.filter_dishes(Dish.includes(dish_ingredients: :ingredient).order(:name).to_a)
@@ -722,9 +748,10 @@ class AiCopilotService
   #
   # @param horizon [PlanningHorizon]
   # @param session [AiChatSession]
+  # @param household_setting [HouseholdSetting, nil]
   # @return [String]
-  def build_intent_system_instruction(horizon:, session:)
-    ctx = build_shared_context(horizon: horizon)
+  def build_intent_system_instruction(horizon:, session:, household_setting: nil)
+    ctx = build_shared_context(horizon: horizon, household_setting: household_setting)
     horizon_plans = MealPlan.includes(:lunch_dish, :dinner_dish)
                             .where(date: horizon.start_date..horizon.end_date)
                             .order(:date)
@@ -1493,6 +1520,105 @@ class AiCopilotService
     end.uniq
 
     normalized.presence || [ "Lunch" ]
+  end
+
+  # Checks whether applying the session's proposed dishes, changes, plan, or overrides
+  # would schedule or create any dish containing a saved household allergen.
+  #
+  # @param session [AiChatSession]
+  # @param dish_overrides [Hash, ActionController::Parameters, nil]
+  # @param plan_overrides [Hash, ActionController::Parameters, nil]
+  # @param allow_lunch [Boolean]
+  # @param allow_dinner [Boolean]
+  # @return [Boolean]
+  def session_plan_violates_allergens?(session:, dish_overrides:, plan_overrides:, allow_lunch:, allow_dinner:)
+    guard = AllergenGuard.new
+    return false unless guard.allergens?
+
+    candidate_dish_ids = Set.new
+    candidate_names = Set.new
+
+    included_dishes = extract_dishes_to_persist(session.proposed_dishes, dish_overrides).select { |d| d[:included] }
+    included_dishes.each do |d|
+      dish_hash = {
+        "name" => d[:name].to_s,
+        "ingredients" => Array(d[:ingredients]).select { |i| i[:included] }.map { |i| { "name" => i[:name].to_s } }
+      }
+      return true if guard.violates_new_dish?(dish_hash)
+
+      name = d[:name].to_s.strip.downcase
+      candidate_names << name if name.present?
+    end
+
+    Array(session.proposed_changes).each do |raw_change|
+      next unless raw_change.is_a?(Hash)
+
+      change = raw_change.stringify_keys
+      next if change["entry_type"] == "exception" || change["exception_kind"].present?
+
+      if change["dish_id"].present?
+        candidate_dish_ids << change["dish_id"].to_i
+      elsif change["new_dish_name"].present?
+        candidate_names << change["new_dish_name"].to_s.strip.downcase
+      end
+    end
+
+    if allow_lunch || allow_dinner
+      Array(session.proposed_plan).each do |raw_entry|
+        next unless raw_entry.is_a?(Hash)
+
+        entry = raw_entry.stringify_keys
+        if allow_lunch
+          candidate_dish_ids << entry["lunch_dish_id"].to_i if entry["lunch_dish_id"].present?
+          candidate_names << entry["lunch_new_dish_name"].to_s.strip.downcase if entry["lunch_new_dish_name"].present?
+        end
+        if allow_dinner
+          candidate_dish_ids << entry["dinner_dish_id"].to_i if entry["dinner_dish_id"].present?
+          candidate_names << entry["dinner_new_dish_name"].to_s.strip.downcase if entry["dinner_new_dish_name"].present?
+        end
+      end
+
+      if plan_overrides.is_a?(Hash) || plan_overrides.respond_to?(:to_unsafe_h)
+        raw_overrides = plan_overrides.respond_to?(:to_unsafe_h) ? plan_overrides.to_unsafe_h : plan_overrides.to_h
+        raw_overrides.each_value do |day_override|
+          next unless day_override.is_a?(Hash)
+
+          str_day = day_override.stringify_keys
+          slots = []
+          slots << str_day["lunch_dish_id"] if allow_lunch
+          slots << str_day["dinner_dish_id"] if allow_dinner
+          slots.each do |val|
+            str = val.to_s.strip
+            next if str.blank?
+
+            if str.start_with?("new:")
+              name = str.delete_prefix("new:").strip.downcase
+              candidate_names << name if name.present?
+            elsif str.to_i.positive?
+              candidate_dish_ids << str.to_i
+            end
+          end
+        end
+      end
+    end
+
+    return true if candidate_names.any? { |name| guard.matching_allergens_for_text(name).any? }
+
+    if candidate_dish_ids.any?
+      violating = Dish.includes(dish_ingredients: :ingredient)
+                      .where(id: candidate_dish_ids.to_a)
+                      .any? { |dish| guard.violates_dish?(dish) }
+      return true if violating
+    end
+
+    if candidate_names.any?
+      violating = Dish.includes(dish_ingredients: :ingredient)
+                      .where("LOWER(name) IN (?)", candidate_names.to_a)
+                      .any? { |dish| guard.violates_dish?(dish) }
+      return true if violating
+    end
+
+    false
   end
 
   # Normalizes a raw supermarket section string to one of Ingredient::SECTIONS.

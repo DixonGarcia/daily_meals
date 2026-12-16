@@ -45,11 +45,14 @@ class AiChatMessage < ApplicationRecord
     Array(proposed_changes).any?
   end
 
-  # Returns the normalized list of diet profile suggestion hashes attached to this message.
+  # Returns the normalized list of valid diet profile suggestion hashes attached to this message.
   #
   # @return [Array<Hash>]
   def profile_suggestions_list
-    Array(profile_suggestions).select { |item| item.is_a?(Hash) }.map(&:stringify_keys)
+    Array(profile_suggestions)
+      .select { |item| item.is_a?(Hash) }
+      .map(&:stringify_keys)
+      .select { |item| HouseholdSetting::PROFILE_SUGGESTION_KINDS.include?(item["kind"].to_s) }
   end
 
   # Checks whether this assistant message carries any diet profile suggestions.

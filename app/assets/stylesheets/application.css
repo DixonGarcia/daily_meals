@@ -7448,10 +7448,14 @@ html {
   transition: filter 0.15s ease, opacity 0.15s ease;
 }
 
-.profile-suggestion-accept-btn:hover,
+.profile-suggestion-accept-btn:hover {
+  filter: brightness(0.95);
+}
+
 .profile-suggestion-accept-btn:focus-visible {
   filter: brightness(0.95);
-  outline: none;
+  outline: 2px solid var(--blue-high);
+  outline-offset: 2px;
 }
 
 .profile-suggestion-dismiss-btn {
@@ -7472,11 +7476,16 @@ html {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.profile-suggestion-dismiss-btn:hover,
+.profile-suggestion-dismiss-btn:hover {
+  border-color: var(--color-primary);
+  background: #f5fbe4;
+}
+
 .profile-suggestion-dismiss-btn:focus-visible {
   border-color: var(--color-primary);
   background: #f5fbe4;
-  outline: none;
+  outline: 2px solid var(--blue-high);
+  outline-offset: 2px;
 }
 
 .profile-suggestion-resolved {

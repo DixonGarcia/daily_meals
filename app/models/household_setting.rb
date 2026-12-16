@@ -57,7 +57,8 @@ class HouseholdSetting < ApplicationRecord
   # @return [String]
   def self.format_diet_guideline(kind:, text:)
     prefix = PROFILE_SUGGESTION_PREFIXES.fetch(kind.to_s)
-    "#{prefix} #{text.to_s.strip}"
+    cleaned = text.to_s.gsub(/\s+/, " ").strip
+    "#{prefix} #{cleaned}"
   end
 
   # Returns true when household diet guidelines have been configured.
@@ -75,21 +76,30 @@ class HouseholdSetting < ApplicationRecord
   end
 
   # Checks whether an equivalent diet preference line already exists in diet_guidelines
-  # (case-insensitive and accent-insensitive).
+  # (case-insensitive and accent-insensitive). For allergies, also matches individual terms
+  # inside comma- or conjunction-separated `Alergia:` lines.
   #
   # @param kind [String] One of PROFILE_SUGGESTION_KINDS.
   # @param text [String] Preference text without prefix.
   # @return [Boolean]
   def includes_guideline?(kind:, text:)
-    formatted = self.class.format_diet_guideline(kind: kind, text: text)
+    cleaned = text.to_s.gsub(/\s+/, " ").strip
+    formatted = self.class.format_diet_guideline(kind: kind, text: cleaned)
     target_formatted = normalize_guideline_key(formatted)
-    target_text = normalize_guideline_key(text)
+    target_text = normalize_guideline_key(cleaned)
     return true if target_text.blank?
 
-    diet_guideline_lines.any? do |line|
+    line_match = diet_guideline_lines.any? do |line|
       normalized_line = normalize_guideline_key(line)
       normalized_line == target_formatted || normalized_line == target_text
     end
+    return true if line_match
+
+    if kind.to_s == "allergy"
+      return AllergenGuard.new(diet_guidelines: diet_guidelines).covers_all_allergens?(cleaned)
+    end
+
+    false
   end
 
   # Appends a clean prefixed preference line to diet_guidelines idempotently and saves.
@@ -98,7 +108,7 @@ class HouseholdSetting < ApplicationRecord
   # @param text [String] Preference text without prefix.
   # @return [Boolean] true when a new line was appended, false when already present.
   def append_diet_guideline!(kind:, text:)
-    cleaned = text.to_s.strip
+    cleaned = text.to_s.gsub(/\s+/, " ").strip
     raise ArgumentError, "text cannot be blank" if cleaned.blank?
     return false if includes_guideline?(kind: kind, text: cleaned)
 

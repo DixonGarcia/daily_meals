@@ -254,5 +254,47 @@ RSpec.describe "Diet Profile Suggestions in AI Chat", type: :request do
       expect(flash[:alert]).to include("camarón")
       expect(proposal.reload.status).to eq("active")
     end
+
+    it "refuses to apply a proposal referencing an allergen-containing catalog dish by new_dish_name" do
+      HouseholdSetting.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón")
+      hidden_shrimp = Dish.create!(name: "Arroz marinero", category: "Lunch")
+      DishIngredient.create!(dish: hidden_shrimp, ingredient: shrimp_ing, suggested_quantity: "150g")
+
+      proposal = chat_session.ai_chat_proposals.create!(
+        status: "active",
+        proposed_changes: [
+          { "change_id" => "chg-2026-12-16-dinner", "date" => "2026-12-16", "slot" => "dinner", "entry_type" => "dish", "dish_id" => nil, "new_dish_name" => "Arroz marinero", "dish_name" => "Arroz marinero" }
+        ],
+        proposed_dishes: []
+      )
+
+      expect {
+        post apply_ai_chat_session_proposal_path(chat_session, proposal),
+             params: { change_ids: [ "chg-2026-12-16-dinner" ] }
+      }.not_to change(MealPlan, :count)
+
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to include("camarón")
+      expect(proposal.reload.status).to eq("active")
+    end
+  end
+
+  describe "POST /ai_chat_sessions/:id/apply (allergen defense-in-depth on legacy apply)" do
+    it "refuses to apply a session plan containing a saved allergen" do
+      HouseholdSetting.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón")
+      chat_session.update!(
+        phase: "proposed",
+        proposed_changes: [
+          { "change_id" => "chg-2026-12-15-dinner", "date" => "2026-12-15", "slot" => "dinner", "entry_type" => "dish", "dish_id" => shrimp_dish.id, "dish_name" => shrimp_dish.name }
+        ]
+      )
+
+      expect {
+        post apply_ai_chat_session_path(chat_session)
+      }.not_to change(MealPlan, :count)
+
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to be_present
+    end
   end
 end

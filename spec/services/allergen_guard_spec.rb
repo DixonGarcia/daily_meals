@@ -16,6 +16,14 @@ RSpec.describe AllergenGuard do
       expect(guard.allergens?).to be(true)
     end
 
+    it "splits conjunction-separated allergies ('y' / 'e') into independent terms" do
+      guard = described_class.new(diet_guidelines: "Alergia: al camarón y al maní\nAlergias: nueces e higos")
+      expect(guard.allergens).to contain_exactly("camarón", "maní", "nueces", "higos")
+      expect(guard.violates_new_dish?("name" => "Pasta con camarones", "ingredients" => [])).to be(true)
+      expect(guard.violates_new_dish?("name" => "Salsa de maní", "ingredients" => [])).to be(true)
+      expect(guard.violates_new_dish?("name" => "Ensalada de higos", "ingredients" => [])).to be(true)
+    end
+
     it "returns empty array when no Alergia lines are present" do
       guard = described_class.new(diet_guidelines: "No nos gusta: brócoli\nPreparación: sin frituras")
       expect(guard.allergens).to eq([])
@@ -65,6 +73,15 @@ RSpec.describe AllergenGuard do
 
       expect(guard.violates_new_dish?(new_shrimp_dish)).to be(true)
       expect(guard.violates_new_dish?(safe_new_dish)).to be(false)
+    end
+
+    it "matches Spanish singular/plural endings including -res, -les, -anes, and -e+s nouns without false positives" do
+      squid_guard = described_class.new(diet_guidelines: "Alergia: calamar, frijol, pan, tomate")
+      expect(squid_guard.violates_new_dish?("name" => "Aros de calamares", "ingredients" => [])).to be(true)
+      expect(squid_guard.violates_new_dish?("name" => "Sopa de frijoles negros", "ingredients" => [])).to be(true)
+      expect(squid_guard.violates_new_dish?("name" => "Panes artesanales", "ingredients" => [])).to be(true)
+      expect(squid_guard.violates_new_dish?("name" => "Salsa de tomates", "ingredients" => [])).to be(true)
+      expect(squid_guard.violates_new_dish?("name" => "Empanada de pollo", "ingredients" => [])).to be(false)
     end
 
     it "does not produce false positives on unrelated words containing a short substring" do

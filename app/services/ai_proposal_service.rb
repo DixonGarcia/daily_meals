@@ -299,7 +299,8 @@ class AiProposalService
 
   private
 
-  # Checks selected slot changes and new dishes to create against saved household allergies.
+  # Checks selected slot changes and new dishes to create against saved household allergies,
+  # including existing catalog dishes that would be matched by name during application.
   #
   # @param selected_changes [Array<Hash>]
   # @param dishes_to_create [Array<Hash>]
@@ -319,11 +320,38 @@ class AiProposalService
       proposed_changes: selected_changes,
       new_dishes: normalized_new_dishes
     )
-    return nil if filtered[:blocked_dishes].empty?
+    blocked_dishes = filtered[:blocked_dishes].dup
+    blocked_allergens = filtered[:blocked_allergens].dup
+
+    candidate_names = Set.new
+    dishes_to_create.each do |d|
+      name = d[:name].to_s.strip.downcase
+      candidate_names << name if name.present?
+    end
+    selected_changes.each do |c|
+      next if c["entry_type"] == "exception" || c["exception_kind"].present? || c["dish_id"].present?
+
+      name = c["new_dish_name"].to_s.strip.downcase
+      candidate_names << name if name.present?
+    end
+
+    if candidate_names.any?
+      Dish.includes(dish_ingredients: :ingredient)
+          .where("LOWER(name) IN (?)", candidate_names.to_a)
+          .each do |existing_dish|
+        matched = guard.matching_allergens_for_dish(existing_dish)
+        next if matched.empty?
+
+        blocked_dishes << existing_dish.name
+        blocked_allergens.concat(matched)
+      end
+    end
+
+    return nil if blocked_dishes.empty?
 
     {
-      blocked_dishes: filtered[:blocked_dishes],
-      blocked_allergens: filtered[:blocked_allergens]
+      blocked_dishes: blocked_dishes.uniq,
+      blocked_allergens: blocked_allergens.uniq
     }
   end
 

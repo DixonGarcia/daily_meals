@@ -24,12 +24,25 @@ RSpec.describe ProfileSuggestionManager do
       raw = [
         { "kind" => "dislike", "text" => "hoy no tengo papas" },
         { "kind" => "dislike", "text" => "esta semana sin cerdo" },
-        { "kind" => "dislike", "text" => "se acabó el arroz" },
+        { "kind" => "dislike", "text" => "esta noche no quiero pasta" },
+        { "kind" => "dislike", "text" => "se nos acabó el arroz" },
+        { "kind" => "dislike", "text" => "me quedé sin tomates" },
         { "kind" => "dislike", "text" => "jengibre fresco" }
       ]
 
       result = manager.sanitize_turn_suggestions(raw, session: session)
       expect(result.map { |s| s["text"] }).to eq([ "jengibre fresco" ])
+    end
+
+    it "strips leading articles on allergy suggestions and collapses embedded newlines" do
+      raw = [
+        { "kind" => "allergy", "text" => "al camarón\nfresco" }
+      ]
+
+      result = manager.sanitize_turn_suggestions(raw, session: session)
+      expect(result.size).to eq(1)
+      expect(result.first["text"]).to eq("camarón fresco")
+      expect(result.first["formatted_line"]).to eq("Alergia: camarón fresco")
     end
 
     it "filters out suggestions already saved in HouseholdSetting#diet_guidelines" do
@@ -117,6 +130,19 @@ RSpec.describe ProfileSuggestionManager do
       }.not_to change(HouseholdSetting, :count)
 
       expect(msg.reload.profile_suggestions.first["status"]).to eq("dismissed")
+    end
+
+    it "ignores malformed suggestion kinds in AiChatMessage#profile_suggestions_list" do
+      msg = session.ai_chat_messages.create!(
+        role: "assistant",
+        content: "Prueba.",
+        profile_suggestions: [
+          { "id" => "psug-bad", "kind" => "unknown_kind", "text" => "algo", "status" => "pending" },
+          { "id" => "psug-ok", "kind" => "dislike", "text" => "brócoli", "formatted_line" => "No nos gusta: brócoli", "status" => "pending" }
+        ]
+      )
+
+      expect(msg.profile_suggestions_list.map { |s| s["id"] }).to eq([ "psug-ok" ])
     end
   end
 end

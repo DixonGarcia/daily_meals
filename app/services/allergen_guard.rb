@@ -3,7 +3,34 @@
 # new dish whose name or ingredients match a saved allergen (accent-insensitive, Spanish plural-aware).
 class AllergenGuard
   ALLERGY_LINE_REGEX = /\A\s*alergias?\s*:\s*(.+)\z/i
+  ALLERGEN_SPLIT_REGEX = /[,;]+|\s+(?:y|e)\s+/i
   LEADING_ARTICLE_REGEX = /\A(?:al|a\s+los|a\s+las|a\s+la|del|de\s+los|de\s+las|de\s+la|de|el|la|los|las)\s+/i
+  TRAILING_PUNCT_REGEX = /[\s.,;:!?)]+\z/
+
+  # Parses individual cleaned allergen terms from a Spanish allergy list string
+  # (e.g. "al camarón, maní y nueces" -> ["camarón", "maní", "nueces"]).
+  #
+  # @param raw_body [String]
+  # @return [Array<String>]
+  def self.parse_terms(raw_body)
+    return [] if raw_body.blank?
+
+    seen = Set.new
+    terms = []
+
+    raw_body.to_s.split(ALLERGEN_SPLIT_REGEX).each do |segment|
+      cleaned = segment.strip.sub(/\A[(]+/, "").sub(LEADING_ARTICLE_REGEX, "").sub(TRAILING_PUNCT_REGEX, "").strip
+      next if cleaned.length < 3
+
+      key = I18n.transliterate(cleaned).downcase.gsub(/[^a-z0-9\s]/, " ").gsub(/\s+/, " ").strip
+      next if key.blank? || seen.include?(key)
+
+      seen << key
+      terms << cleaned
+    end
+
+    terms
+  end
 
   # Initializes the guard from explicit diet_guidelines text or the current HouseholdSetting.
   #
@@ -91,6 +118,19 @@ class AllergenGuard
     end
   end
 
+  # Returns true when every allergen term parsed from raw_text is already covered by saved allergies.
+  #
+  # @param raw_text [String]
+  # @return [Boolean]
+  def covers_all_allergens?(raw_text)
+    return false unless allergens?
+
+    candidate_terms = self.class.parse_terms(raw_text)
+    return false if candidate_terms.empty?
+
+    candidate_terms.all? { |term| matching_allergens_for_text(term).any? }
+  end
+
   # Filters a chat turn's proposed_changes and new_dishes, removing any dish or slot
   # that contains a saved allergen while preserving exception slots and safe dishes.
   #
@@ -152,7 +192,7 @@ class AllergenGuard
         end
       else
         new_id = change["new_dish_id"].to_s
-        new_name = change["new_dish_name"].to_s.strip
+        new_name = (change["new_dish_name"].presence || change["dish_name"]).to_s.strip
         if (new_id.present? && blocked_new_dish_ids.include?(new_id)) ||
            (new_name.present? && blocked_new_dish_names.include?(new_name.downcase))
           blocked_dishes << new_name if new_name.present?
@@ -222,11 +262,7 @@ class AllergenGuard
       match = line.strip.match(ALLERGY_LINE_REGEX)
       next unless match
 
-      raw_body = match[1].to_s.strip
-      raw_body.split(/[,;]+/).each do |segment|
-        cleaned = segment.strip.sub(LEADING_ARTICLE_REGEX, "").sub(/[.\s]+\z/, "").strip
-        next if cleaned.length < 3
-
+      self.class.parse_terms(match[1]).each do |cleaned|
         key = normalize_text(cleaned)
         next if key.blank? || seen.include?(key)
 
@@ -249,16 +285,19 @@ class AllergenGuard
     return false if term_tokens.empty?
 
     if term_tokens.size == 1
-      target_stem = spanish_stem(term_tokens.first)
-      return text_tokens.any? { |tok| spanish_stem(tok) == target_stem }
+      target_variants = spanish_token_variants(term_tokens.first)
+      return text_tokens.any? { |tok| spanish_token_variants(tok).intersect?(target_variants) }
     end
 
-    # Multi-word allergen (e.g. "frutos secos"): require exact phrase or all significant stems present.
+    # Multi-word allergen (e.g. "frutos secos"): require exact phrase or all significant token variants present.
     phrase = term_tokens.join(" ")
     return true if normalized_text.include?(phrase)
 
-    text_stems = text_tokens.map { |tok| spanish_stem(tok) }.to_set
-    term_tokens.all? { |tok| text_stems.include?(spanish_stem(tok)) }
+    text_variant_sets = text_tokens.map { |tok| spanish_token_variants(tok) }
+    term_tokens.all? do |tok|
+      target_variants = spanish_token_variants(tok)
+      text_variant_sets.any? { |variants| variants.intersect?(target_variants) }
+    end
   end
 
   # Normalizes Spanish text to lowercase ASCII for accent-insensitive comparison.
@@ -277,17 +316,19 @@ class AllergenGuard
     normalized.split(" ").reject(&:blank?)
   end
 
-  # Normalizes simple Spanish singular/plural endings (e.g. camarones -> camaron, nueces -> nuez, huevos -> huevo).
+  # Returns normalized Spanish singular/base token variants for plural-aware matching
+  # (e.g. camarones -> camaron, calamares -> calamar, frijoles -> frijol, nueces -> nuez,
+  # tomates -> tomate, huevos -> huevo).
   #
   # @param token [String]
-  # @return [String]
-  def spanish_stem(token)
-    return token if token.length <= 3
-    return "#{token[0..-4]}z" if token.end_with?("ces") && token.length > 4
-    return token[0..-3] if token.end_with?("es") && token.length > 4 && !token.end_with?("tes", "les", "res", "nes", "ses")
-    return token[0..-3] if token.end_with?("ones", "anes", "enes", "ines", "unes") && token.length > 5
-    return token[0..-2] if token.end_with?("s") && token.length > 3
+  # @return [Set<String>]
+  def spanish_token_variants(token)
+    variants = Set[token]
+    return variants if token.length <= 3
 
-    token
+    variants << "#{token[0..-4]}z" if token.end_with?("ces") && token.length > 4
+    variants << token[0..-3] if token.end_with?("es") && token.length > 4
+    variants << token[0..-2] if token.end_with?("s")
+    variants
   end
 end
