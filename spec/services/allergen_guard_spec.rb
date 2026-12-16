@@ -128,4 +128,64 @@ RSpec.describe AllergenGuard do
       expect(result[:errors].join(" ").downcase).to include("allergen")
     end
   end
+
+  describe "integration with AiCopilotService and Agents::ToolRegistry" do
+    let!(:shrimp_ing) { Ingredient.create!(name: "Camarones frescos", supermarket_section: "Carnicería") }
+    let!(:chicken_ing) { Ingredient.create!(name: "Pechuga de pollo", supermarket_section: "Carnicería") }
+    let!(:hidden_shrimp_dish) do
+      d = Dish.create!(name: "Arroz marinero", category: "Lunch")
+      DishIngredient.create!(dish: d, ingredient: shrimp_ing, suggested_quantity: "150g")
+      d
+    end
+    let!(:safe_chicken_dish) do
+      d = Dish.create!(name: "Arroz con pollo", category: "Lunch")
+      DishIngredient.create!(dish: d, ingredient: chicken_ing, suggested_quantity: "150g")
+      d
+    end
+
+    before do
+      HouseholdSetting.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón")
+    end
+
+    it "excludes allergen-containing catalog dishes from AiCopilotService DISH_CATALOG prompt" do
+      captured_prompt = nil
+      fake_client = instance_double(GeminiClient)
+      allow(fake_client).to receive(:generate_intent_response) do |system_instruction:, **_kwargs|
+        captured_prompt = system_instruction
+        {
+          intent: "ask_today",
+          proposal_action: "keep_unchanged",
+          reply: "Te sugiero Arroz con pollo.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [],
+          new_dishes: [],
+          rules: [],
+          profile_suggestions: []
+        }
+      end
+
+      session = AiChatSession.create!(title: "Chat Alergia", mode: "menu")
+      AiCopilotService.new(gemini_client: fake_client).converse!(session: session, user_message: "¿Qué cocino hoy?")
+
+      expect(captured_prompt).to include("Arroz con pollo")
+      expect(captured_prompt).not_to include("Arroz marinero")
+    end
+
+    it "excludes allergen-containing catalog dishes from Agents::ToolRegistry search_dishes" do
+      target_week = PlanningWeek.current
+      run = AgentRun.create!(
+        trigger: "manual",
+        status: "running",
+        target_week_key: target_week.key,
+        week_start_date: target_week.start_date
+      )
+      registry = Agents::ToolRegistry.new(agent_run: run)
+      result = registry.execute("search_dishes", {})
+
+      dish_names = result.dig(:payload, :dishes).map { |d| d[:name] }
+      expect(dish_names).to include("Arroz con pollo")
+      expect(dish_names).not_to include("Arroz marinero")
+    end
+  end
 end

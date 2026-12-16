@@ -225,5 +225,34 @@ RSpec.describe "Diet Profile Suggestions in AI Chat", type: :request do
       expect(flash[:alert]).to include("camarón")
       expect(proposal.reload.status).to eq("active")
     end
+
+    it "refuses to apply a proposal containing a proposed new dish with a saved allergen ingredient" do
+      HouseholdSetting.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón")
+      proposal = chat_session.ai_chat_proposals.create!(
+        status: "active",
+        proposed_changes: [
+          { "change_id" => "chg-2026-12-16-lunch", "date" => "2026-12-16", "slot" => "lunch", "entry_type" => "dish", "dish_id" => nil, "new_dish_id" => "new_1", "new_dish_name" => "Cazuela especial", "dish_name" => "Cazuela especial" }
+        ],
+        proposed_dishes: [
+          {
+            "id" => "new_1",
+            "name" => "Cazuela especial",
+            "categories" => [ "Lunch" ],
+            "ingredients" => [
+              { "name" => "Camarones pelados", "supermarket_section" => "Carnicería", "suggested_quantity" => "150g" }
+            ]
+          }
+        ]
+      )
+
+      expect {
+        post apply_ai_chat_session_proposal_path(chat_session, proposal),
+             params: { change_ids: [ "chg-2026-12-16-lunch" ] }
+      }.not_to change(Dish, :count)
+
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to include("camarón")
+      expect(proposal.reload.status).to eq("active")
+    end
   end
 end

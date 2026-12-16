@@ -659,14 +659,20 @@ class AiCopilotService
   # @param horizon [PlanningHorizon]
   # @return [Hash]
   def build_shared_context(horizon:)
-    catalog = Dish.order(:name).map do |d|
+    household_setting = HouseholdSetting.current
+    allergen_guard = AllergenGuard.new(diet_guidelines: household_setting.diet_guidelines)
+    catalog_dishes = if allergen_guard.allergens?
+                       allergen_guard.filter_dishes(Dish.includes(dish_ingredients: :ingredient).order(:name).to_a)
+    else
+                       Dish.order(:name).to_a
+    end
+    catalog = catalog_dishes.map do |d|
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
     all_ingredients = Ingredient.order(:name).to_a
     ingredients = all_ingredients.map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
     recent_weeks = MealPlan.recent_weeks_summary(before: horizon.current_week, count: 2)
 
-    household_setting = HouseholdSetting.current
     household_profile_lines = [
       "- Household size: #{household_setting.servings_multiplier} people (catalog ingredient quantities represent 1 single serving per person; the shopping list automatically multiplies by household size)."
     ]
