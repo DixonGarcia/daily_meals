@@ -233,8 +233,6 @@ class AiChatSessionsController < ApplicationController
     pretarget_week_from_params(@active_chat_session)
 
     @household_setting = HouseholdSetting.current_or_default
-    @current_week = PlanningWeek.current
-    @upcoming_week = PlanningWeek.upcoming
     @copilot_target_week = @active_chat_session.target_week
     @chat_sessions = AiChatSession.menu_mode
                                   .left_joins(:ai_chat_messages)
@@ -247,16 +245,6 @@ class AiChatSessionsController < ApplicationController
     @active_proposal = @proposals.find(&:active?)
     @proposals_by_message_id = @proposals.select(&:ai_chat_message_id).group_by(&:ai_chat_message_id)
     @unattached_proposals = @proposals.select { |p| p.ai_chat_message_id.nil? }
-
-    if @active_proposal.nil? && @active_chat_session.proposed_plan.present?
-      @dishes = Dish.order(:name)
-      @dishes_by_id = @dishes.index_by(&:id)
-      @copilot_target_plans_by_date = MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
-    else
-      @dishes = []
-      @dishes_by_id = {}
-      @copilot_target_plans_by_date = {}
-    end
   end
 
   # Loads state for the pantry & fridge inventory workspace (?mode=pantry).
