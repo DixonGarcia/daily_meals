@@ -800,4 +800,90 @@ RSpec.describe AiCopilotService do
       end
     end
   end
+
+  describe "FIX-07 profile suggestion no-save-claim guard" do
+    let(:chat_session) { AiChatSession.create!(title: "Alergias sin confirmar") }
+    let(:gemini_client) { instance_double(GeminiClient) }
+    let(:service_with_client) { described_class.new(gemini_client: gemini_client) }
+
+    it "instructs Gemini in the system prompt never to claim a diet profile preference was saved" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        captured_instruction = nil
+        allow(gemini_client).to receive(:generate_intent_response) do |args|
+          captured_instruction = args[:system_instruction]
+          {
+            intent: "ask_today",
+            proposal_action: "keep_unchanged",
+            reply: "Detecté la alergia al camarón; confírmala en la tarjeta de abajo para guardarla en tu perfil.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [],
+            new_dishes: [],
+            rules: [],
+            profile_suggestions: [ { "kind" => "allergy", "text" => "camarón" } ]
+          }
+        end
+
+        service_with_client.converse!(session: chat_session, user_message: "En casa somos alérgicos al camarón")
+
+        expect(captured_instruction).to include("does NOT save")
+        expect(captured_instruction).to match(/NEVER write in `reply` that you saved/i)
+      end
+    end
+
+    it "strips false save claims in converse! before persisting the assistant message and keeps diet_guidelines untouched" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        allow(gemini_client).to receive(:generate_intent_response).and_return(
+          intent: "adjust_partial",
+          proposal_action: "create_new",
+          reply: "Listo, propongo Carne molida con papas para el almuerzo del Martes 15 dic y dejé la cena del Sábado 19 dic como Fuera de casa. He guardado la alergia al camarón en tu perfil.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id },
+            { "date" => "2026-12-19", "slot" => "dinner", "entry_type" => "exception", "exception_kind" => "eating_out", "exception_label" => "Fuera de casa" }
+          ],
+          new_dishes: [],
+          rules: [],
+          profile_suggestions: [ { "kind" => "allergy", "text" => "camarón" } ]
+        )
+
+        msg = service_with_client.converse!(
+          session: chat_session,
+          user_message: "Pon carne molida para mañana, el sábado comemos fuera y somos alérgicos al camarón"
+        )
+
+        expect(msg.content).to include("Martes 15 dic")
+        expect(msg.content).to include("Fuera de casa")
+        expect(msg.content).not_to include("He guardado")
+        expect(msg.content).to include(I18n.t("ai_chat_sessions.profile_suggestions.pending_confirmation_notice"))
+        expect(msg.profile_suggestions.first["status"]).to eq("pending")
+        expect(HouseholdSetting.current.diet_guidelines.to_s).not_to include("camarón")
+      end
+    end
+
+    it "strips false save claims in generate_menu! as well" do
+      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+        allow(gemini_client).to receive(:generate_intent_response).and_return(
+          intent: "plan_full_week",
+          proposal_action: "create_new",
+          reply: "Aquí tienes tu menú semanal del Lunes 14 dic. Guardé tu alergia al camarón en tu perfil de dieta.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-14", "slot" => "lunch", "dish_id" => dish1.id }
+          ],
+          new_dishes: [],
+          rules: [],
+          profile_suggestions: [ { "kind" => "allergy", "text" => "camarón" } ]
+        )
+
+        msg = service_with_client.generate_menu!(session: chat_session)
+
+        expect(msg.content).to include("Lunes 14 dic")
+        expect(msg.content).not_to include("Guardé tu alergia")
+        expect(msg.content).to include(I18n.t("ai_chat_sessions.profile_suggestions.pending_confirmation_notice"))
+      end
+    end
+  end
 end
