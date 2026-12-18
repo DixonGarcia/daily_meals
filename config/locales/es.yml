@@ -328,6 +328,7 @@ es:
       not_found_alert: "No se encontró esa regla en la conversación."
       slot_lunch_short: "almuerzo"
       slot_dinner_short: "cena"
+      exception_slot_blocked_notice: "Omití platos en turnos con excepción activa (%{rules}). Si prefieres cocinar ahí, quita la regla con ×."
     profile_suggestions:
       card_aria: "Sugerencias para tu perfil de dieta"
       card_title: "¿Guardar en tu perfil de dieta?"
