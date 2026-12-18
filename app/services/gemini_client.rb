@@ -65,65 +65,88 @@ class GeminiClient
     required: %w[name categories ingredients]
   }.freeze
 
-  DISCUSSION_SCHEMA = {
+  INTENTS = AiChatMessage::INTENTS
+
+  PROPOSED_CHANGE_ITEM_SCHEMA = {
     type: "OBJECT",
     properties: {
-      reply: {
+      date: {
         type: "STRING",
-        description: "Short, friendly conversational reply in Spanish asking 1-2 clarifying questions or confirming shortlisted dishes."
+        description: "ISO-8601 date (YYYY-MM-DD) strictly within HORIZON_CALENDAR (today through next week's Sunday)."
       },
-      new_dishes: {
-        type: "ARRAY",
-        description: "New dishes with their ingredients to be created in the catalog if they do not exist yet.",
-        items: NEW_DISH_ITEM_SCHEMA
+      slot: {
+        type: "STRING",
+        enum: %w[lunch dinner],
+        description: "Meal slot: 'lunch' (Almuerzo) or 'dinner' (Cena)."
       },
-      shortlisted_dish_ids: {
-        type: "ARRAY",
-        description: "IDs of existing catalog dishes agreed upon or shortlisted during the conversation.",
-        items: { type: "INTEGER" }
+      dish_id: {
+        type: "INTEGER",
+        nullable: true,
+        description: "Existing catalog dish ID from DISH_CATALOG, or null when proposing a new dish."
       },
-      shortlisted_new_dish_names: {
-        type: "ARRAY",
-        description: "Names of newly proposed dishes shortlisted during the conversation.",
-        items: { type: "STRING" }
-      },
-      ready_to_generate: {
-        type: "BOOLEAN",
-        description: "True when enough household preferences or dishes have been discussed to generate a solid weekly menu."
+      new_dish_name: {
+        type: "STRING",
+        nullable: true,
+        description: "Exact Spanish name of a newly proposed dish defined in new_dishes when dish_id is null."
       }
     },
-    required: %w[reply new_dishes shortlisted_dish_ids ready_to_generate]
+    required: %w[date slot]
   }.freeze
 
-  RESPONSE_SCHEMA = {
+  RULE_ITEM_SCHEMA = {
     type: "OBJECT",
     properties: {
+      scope: {
+        type: "STRING",
+        enum: %w[temporary permanent],
+        description: "Whether the constraint applies only temporarily ('temporary') or permanently to household diet ('permanent')."
+      },
+      text: {
+        type: "STRING",
+        description: "Concise Spanish summary of the meal preference or constraint."
+      }
+    },
+    required: %w[scope text]
+  }.freeze
+
+  INTENT_CHAT_SCHEMA = {
+    type: "OBJECT",
+    properties: {
+      intent: {
+        type: "STRING",
+        enum: INTENTS,
+        description: "Detected user intent from free text."
+      },
       reply: {
         type: "STRING",
-        description: "Conversational response in Spanish explaining the menu proposal, new dishes, or answering the user."
+        description: "Friendly, concise Spanish reply. Always echo the exact resolved Spanish date (e.g. 'Martes 15 dic') whenever acting on or clarifying a date."
+      },
+      needs_clarification: {
+        type: "BOOLEAN",
+        description: "True when required information (e.g. slot or scope) is missing before proposing changes."
+      },
+      quick_replies: {
+        type: "ARRAY",
+        description: "2-4 concise Spanish quick-reply chip labels (slot options, scope options, or 2-3 suggestions for today).",
+        items: { type: "STRING" }
+      },
+      proposed_changes: {
+        type: "ARRAY",
+        description: "Date-anchored slot proposals within the 2-week horizon. Must be empty when needs_clarification is true or intent is ask_today, clarify_ambiguous, or decline_out_of_horizon.",
+        items: PROPOSED_CHANGE_ITEM_SCHEMA
       },
       new_dishes: {
         type: "ARRAY",
-        description: "New dishes with their ingredients to be created in the catalog if they do not exist yet.",
+        description: "New dishes with single-serving ingredients to create if referenced by proposed_changes.",
         items: NEW_DISH_ITEM_SCHEMA
       },
-      meal_plan: {
+      rules: {
         type: "ARRAY",
-        description: "Proposed weekly schedule using existing dish IDs or new dish names.",
-        items: {
-          type: "OBJECT",
-          properties: {
-            day: { type: "STRING" },
-            lunch_dish_id: { type: "INTEGER", nullable: true },
-            dinner_dish_id: { type: "INTEGER", nullable: true },
-            lunch_new_dish_name: { type: "STRING", nullable: true },
-            dinner_new_dish_name: { type: "STRING", nullable: true }
-          },
-          required: %w[day]
-        }
+        description: "Optional temporary or permanent household meal preferences mentioned by the owner.",
+        items: RULE_ITEM_SCHEMA
       }
     },
-    required: %w[reply new_dishes meal_plan]
+    required: %w[intent reply needs_clarification quick_replies proposed_changes new_dishes rules]
   }.freeze
 
   DISH_SUGGESTION_SCHEMA = {
@@ -211,43 +234,27 @@ class GeminiClient
     @model = MODEL_ALIASES.fetch(cleaned, cleaned)
   end
 
-  # Sends the conversation history and system instruction to Gemini in Phase 1 (Discussion)
-  # using DISCUSSION_SCHEMA (no meal_plan) and parses the structured JSON response.
+  # Sends the conversation history and intent-driven system instruction to Gemini using
+  # INTENT_CHAT_SCHEMA and parses the structured JSON response.
+  # Automatically falls back across the active profile's fallback models on HTTP 404/429/5xx.
   #
-  # @param system_instruction [String] System prompt containing dish catalog, shortlist, and planning context.
+  # @param system_instruction [String] System prompt containing horizon calendar, catalog, pantry, and rules.
   # @param messages [Array<Hash>] Array of message hashes with :role ("user" or "assistant") and :content.
-  # @return [Hash] Parsed hash with :reply, :new_dishes, :shortlisted_dish_ids, :shortlisted_new_dish_names, and :ready_to_generate.
+  # @return [Hash] Parsed hash with :intent, :reply, :needs_clarification, :quick_replies, :proposed_changes, :new_dishes, and :rules.
   # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
   # @raise [ApiError] if the HTTP request fails or returns malformed output.
-  def generate_discussion_response(system_instruction:, messages:)
-    payload_json = build_request_body(system_instruction, messages, DISCUSSION_SCHEMA).to_json
+  def generate_intent_response(system_instruction:, messages:)
+    payload_json = build_request_body(system_instruction, messages, INTENT_CHAT_SCHEMA).to_json
     parsed = execute_structured_request(payload_json)
 
     {
+      intent: parsed["intent"].to_s,
       reply: parsed["reply"].to_s,
+      needs_clarification: ActiveModel::Type::Boolean.new.cast(parsed["needs_clarification"]) || false,
+      quick_replies: Array(parsed["quick_replies"]).map { |item| item.to_s.strip }.reject(&:blank?),
+      proposed_changes: Array(parsed["proposed_changes"]),
       new_dishes: Array(parsed["new_dishes"]),
-      shortlisted_dish_ids: Array(parsed["shortlisted_dish_ids"]).map(&:to_i),
-      shortlisted_new_dish_names: Array(parsed["shortlisted_new_dish_names"]).map(&:to_s),
-      ready_to_generate: ActiveModel::Type::Boolean.new.cast(parsed["ready_to_generate"]) || false
-    }
-  end
-
-  # Sends the conversation history and system instruction to Gemini and parses the structured JSON response.
-  # Automatically falls back across the active profile's fallback models if a model returns HTTP 404/429/5xx.
-  #
-  # @param system_instruction [String] System prompt containing dish catalog and planning parameters.
-  # @param messages [Array<Hash>] Array of message hashes with :role ("user" or "assistant") and :content.
-  # @return [Hash] Parsed hash with :reply (String), :new_dishes (Array<Hash>), and :meal_plan (Array<Hash>).
-  # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
-  # @raise [ApiError] if the HTTP request fails or returns malformed output.
-  def generate_plan_response(system_instruction:, messages:)
-    payload_json = build_request_body(system_instruction, messages, RESPONSE_SCHEMA).to_json
-    parsed = execute_structured_request(payload_json)
-
-    {
-      reply: parsed["reply"].to_s,
-      new_dishes: Array(parsed["new_dishes"]),
-      meal_plan: Array(parsed["meal_plan"])
+      rules: Array(parsed["rules"])
     }
   end
 
@@ -461,7 +468,7 @@ class GeminiClient
   # @param messages [Array<Hash>]
   # @param schema [Hash]
   # @return [Hash]
-  def build_request_body(system_instruction, messages, schema = RESPONSE_SCHEMA)
+  def build_request_body(system_instruction, messages, schema = INTENT_CHAT_SCHEMA)
     contents = messages.map do |msg|
       role = msg[:role].to_s == "assistant" ? "model" : "user"
       {
@@ -493,6 +500,9 @@ class GeminiClient
     text_payload = outer.dig("candidates", 0, "content", "parts", 0, "text")
     raise ApiError, "Empty response candidate from Gemini" if text_payload.blank?
 
-    JSON.parse(text_payload.to_s.dup.force_encoding(Encoding::UTF_8))
+    parsed = JSON.parse(text_payload.to_s.dup.force_encoding(Encoding::UTF_8))
+    raise ApiError, "Unexpected JSON structure from Gemini" unless parsed.is_a?(Hash)
+
+    parsed
   end
 end

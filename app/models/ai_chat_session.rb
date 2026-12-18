@@ -72,6 +72,13 @@ class AiChatSession < ApplicationRecord
     Array(pending_pantry_changes).any?
   end
 
+  # Checks whether this menu session has active date-anchored slot change proposals.
+  #
+  # @return [Boolean]
+  def proposed_changes?
+    Array(proposed_changes).any?
+  end
+
   # Returns the merged planning parameters with defaults guaranteed.
   # Normalizes legacy days_scope "none" to "weekdays".
   #

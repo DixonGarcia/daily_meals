@@ -1,7 +1,13 @@
-# Service to handle 3-phase conversational AI Copilot planning with Gemini,
-# "Platos en la mira" shortlist curation, on-the-fly dish and ingredient creation,
+# Service to handle intent-driven conversational AI Copilot planning with Gemini
+# across a deterministic 2-week horizon, on-the-fly dish and ingredient creation,
 # dish ingredient autocomplete, and JSON import/export.
 class AiCopilotService
+  NON_PROPOSING_INTENTS = %w[ask_today clarify_ambiguous decline_out_of_horizon].freeze
+  VALID_SLOTS = %w[lunch dinner].freeze
+  VALID_RULE_SCOPES = %w[temporary permanent].freeze
+  MAX_QUICK_REPLIES = 4
+  MAX_QUICK_REPLY_LENGTH = 80
+
   CATEGORY_MAP = {
     "breakfast" => "Breakfast",
     "desayuno" => "Breakfast",
@@ -56,50 +62,48 @@ class AiCopilotService
     false
   end
 
-  # Conducts a conversational turn with Gemini.
-  # - In Phase 1 (discussing): uses DISCUSSION_SCHEMA (never writes proposed_plan),
-  #   updates shortlist, proposed_dishes, and ready_to_generate.
-  # - In Phase 3 (proposed): uses RESPONSE_SCHEMA to refine the existing proposed_plan.
+  # Conducts a single intent-driven conversational turn with Gemini within the 2-week horizon.
+  # Detects user intent from free text without requiring parameter panels, enforces horizon bounds
+  # server-side, guarantees exact Spanish date echoing, and never overwrites existing proposals
+  # during clarification or non-proposing turns.
   #
   # @param session [AiChatSession] The active chat session.
   # @param user_message [String] Natural language prompt from the owner.
-  # @param parameters [Hash] Planning parameters selected in the UI.
-  # @param target_week [String, nil] Optional ISO week key (e.g. "2026-W50") validated strictly.
+  # @param parameters [Hash] Optional planning parameter overrides.
+  # @param target_week [String, nil] Optional ISO week key (e.g. "2026-W51") validated strictly.
   # @return [AiChatMessage] The persisted assistant message.
   def converse!(session:, user_message:, parameters: {}, target_week: nil)
     ensure_latest_schema_cache!
-    merged_params = normalize_parameters(session.effective_parameters.merge(parameters.to_h.stringify_keys))
+    horizon = PlanningHorizon.current
+    merged_params = normalize_parameters(session.effective_parameters.merge((parameters || {}).to_h.stringify_keys))
     cleaned_message = user_message.to_s.strip
     parsed_target_week = PlanningWeek.parse_strict(target_week)
-    resolved_target_week = parsed_target_week || session.target_week
 
     history = session.ai_chat_messages.map { |msg| { role: msg.role, content: msg.content } }
     history << { role: "user", content: cleaned_message }
 
-    if session.discussing?
-      converse_discussion!(
-        session: session,
-        cleaned_message: cleaned_message,
-        history: history,
-        merged_params: merged_params,
-        parsed_target_week: parsed_target_week,
-        resolved_target_week: resolved_target_week
-      )
-    else
-      converse_refinement!(
-        session: session,
-        cleaned_message: cleaned_message,
-        history: history,
-        merged_params: merged_params,
-        parsed_target_week: parsed_target_week,
-        resolved_target_week: resolved_target_week
-      )
-    end
+    response = client.generate_intent_response(
+      system_instruction: build_intent_system_instruction(
+        horizon: horizon,
+        session: session
+      ),
+      messages: history
+    )
+
+    processed = process_intent_response(response, horizon: horizon)
+
+    persist_intent_turn!(
+      session: session,
+      cleaned_message: cleaned_message,
+      processed: processed,
+      horizon: horizon,
+      merged_params: merged_params,
+      parsed_target_week: parsed_target_week
+    )
   end
 
-  # Phase 2: Generates a structured weekly menu proposal from the full conversation history,
-  # curated shortlist, current target-week schedule, and recent cooked/skipped history.
-  # Transitions the session to phase "proposed".
+  # Transitional action: generates a full-week proposal within the 2-week horizon using
+  # INTENT_CHAT_SCHEMA and populates both proposed_changes and transitional proposed_plan.
   #
   # @param session [AiChatSession]
   # @param parameters [Hash, nil] Optional updated planning parameters.
@@ -107,47 +111,70 @@ class AiCopilotService
   # @return [AiChatMessage] The persisted assistant message.
   def generate_menu!(session:, parameters: nil, target_week: nil)
     ensure_latest_schema_cache!
+    horizon = PlanningHorizon.current
     merged_params = normalize_parameters(
       session.effective_parameters.merge((parameters || {}).to_h.stringify_keys)
     )
     parsed_target_week = PlanningWeek.parse_strict(target_week)
-    resolved_target_week = parsed_target_week || session.target_week
+    candidate_week = parsed_target_week || session.target_week
+    resolved_target_week = if [ horizon.current_week, horizon.next_week ].include?(candidate_week)
+                             candidate_week
+    else
+                             PlanningWeek.default_for_planning
+    end
 
     history = session.ai_chat_messages.map { |msg| { role: msg.role, content: msg.content } }
     history << {
       role: "user",
-      content: "Genera ahora el menú semanal completo usando los platos en la mira y lo conversado."
+      content: "Genera ahora el menú completo para la semana #{resolved_target_week.key} (#{resolved_target_week.start_date.iso8601} a #{resolved_target_week.end_date.iso8601}) usando lo conversado."
     }
 
-    response = client.generate_plan_response(
-      system_instruction: build_plan_system_instruction(
-        merged_params,
-        target_week: resolved_target_week,
-        shortlist: session.shortlist
+    response = client.generate_intent_response(
+      system_instruction: build_intent_system_instruction(
+        horizon: horizon,
+        session: session
       ),
       messages: history
     )
 
-    sanitized_dishes = merge_proposed_dishes(session.proposed_dishes, sanitize_proposed_dishes(response[:new_dishes]))
-    sanitized_plan = sanitize_proposed_plan(response[:meal_plan])
+    processed = process_intent_response(response, horizon: horizon)
+    sanitized_changes = processed[:proposed_changes]
+    sanitized_dishes = merge_proposed_dishes(session.proposed_dishes, processed[:new_dishes])
+    primary_week = if sanitized_changes.any?
+                     PlanningWeek.new(Date.iso8601(sanitized_changes.first["date"]))
+    else
+                     resolved_target_week
+    end
+    bridged_plan = build_transitional_proposed_plan(sanitized_changes, week: primary_week)
 
     assistant_message = nil
     ActiveRecord::Base.transaction do
       session_attrs = {
         parameters: merged_params,
         status: "active",
-        phase: "proposed",
-        proposed_plan: sanitized_plan,
-        proposed_dishes: sanitized_dishes,
         ready_to_generate: false
       }
-      session_attrs[:week_start_date] = resolved_target_week.start_date if parsed_target_week || session.week_start_date.nil?
+
+      if sanitized_changes.any?
+        session_attrs.merge!(
+          phase: "proposed",
+          proposed_changes: sanitized_changes,
+          proposed_plan: bridged_plan,
+          proposed_dishes: sanitized_dishes,
+          week_start_date: primary_week.start_date
+        )
+      end
 
       assistant_message = session.ai_chat_messages.create!(
         role: "assistant",
-        content: response[:reply].presence || "He generado la propuesta de menú semanal.",
-        proposed_plan: sanitized_plan,
-        proposed_dishes: sanitized_dishes
+        content: processed[:reply].presence || I18n.t("ai_chat_sessions.intent.default_proposal_reply"),
+        intent: processed[:intent],
+        needs_clarification: processed[:needs_clarification],
+        quick_replies: processed[:quick_replies],
+        proposed_changes: sanitized_changes,
+        proposed_plan: bridged_plan,
+        proposed_dishes: processed[:new_dishes],
+        rules: processed[:rules]
       )
 
       session.update!(session_attrs)
@@ -171,20 +198,20 @@ class AiCopilotService
     session
   end
 
-  # Returns a session from Phase 3 ("proposed") back to Phase 1 ("discussing"),
-  # clearing proposed_plan while preserving shortlist and proposed_dishes.
+  # Returns a session from "proposed" back to "discussing",
+  # clearing proposed_plan and proposed_changes while preserving shortlist and proposed_dishes.
   #
   # @param session [AiChatSession]
   # @return [AiChatSession]
   def back_to_discussion!(session)
     ensure_latest_schema_cache!
-    session.update!(phase: "discussing", proposed_plan: [])
+    session.update!(phase: "discussing", proposed_plan: [], proposed_changes: [])
     session
   end
 
   # Atomically creates any included proposed_dishes (and their checked ingredients with overridden quantities)
-  # and, when in Phase 3 ("proposed"), merges optional plan_overrides and applies resolved MealPlan slots
-  # to session.target_week before resetting the session back to "discussing".
+  # and applies either date-anchored proposed_changes or transitional proposed_plan/plan_overrides
+  # to MealPlan before resetting the session back to "discussing".
   #
   # @param session [AiChatSession]
   # @param dish_overrides [Hash, ActionController::Parameters, nil] Optional user overrides for checkboxes and quantities.
@@ -193,7 +220,7 @@ class AiCopilotService
   def apply_session_plan!(session, dish_overrides: nil, plan_overrides: nil)
     ensure_latest_schema_cache!
 
-    if session.discussing?
+    if session.discussing? && session.proposed_changes.blank?
       return false if session.proposed_dishes.blank?
 
       ActiveRecord::Base.transaction do
@@ -208,7 +235,8 @@ class AiCopilotService
       return true
     end
 
-    return false if session.proposed_plan.blank? && session.proposed_dishes.blank? && plan_overrides.blank?
+    has_changes = session.proposed_changes.present?
+    return false if !has_changes && session.proposed_plan.blank? && session.proposed_dishes.blank? && plan_overrides.blank?
 
     params = session.effective_parameters
     allow_lunch = cast_bool(params["include_lunch"])
@@ -218,13 +246,25 @@ class AiCopilotService
     ActiveRecord::Base.transaction do
       created_dishes_by_name = persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
 
-      if session.proposed_plan.present? || plan_overrides.present?
-        resolved_plan = if plan_overrides.present?
-          resolve_plan_overrides(plan_overrides, session.proposed_plan, created_dishes_by_name)
-        else
-          resolve_plan_dish_ids(session.proposed_plan, created_dishes_by_name)
+      if plan_overrides.present?
+        resolved_plan = resolve_plan_overrides(plan_overrides, session.proposed_plan, created_dishes_by_name)
+        apply_selective_meal_plan!(
+          resolved_plan,
+          allow_lunch: allow_lunch,
+          allow_dinner: allow_dinner,
+          week: session.target_week
+        )
+        if has_changes
+          other_week_changes = session.proposed_changes.reject do |change|
+            date = PlanningWeek.parse_date(change["date"] || change[:date])
+            date && session.target_week.include?(date)
+          end
+          apply_proposed_changes!(other_week_changes, created_dishes_by_name) if other_week_changes.any?
         end
-
+      elsif has_changes
+        apply_proposed_changes!(session.proposed_changes, created_dishes_by_name)
+      elsif session.proposed_plan.present?
+        resolved_plan = resolve_plan_dish_ids(session.proposed_plan, created_dishes_by_name)
         apply_selective_meal_plan!(
           resolved_plan,
           allow_lunch: allow_lunch,
@@ -236,6 +276,7 @@ class AiCopilotService
       session.update!(
         status: "applied",
         phase: "discussing",
+        proposed_changes: [],
         proposed_plan: [],
         proposed_dishes: [],
         shortlist: [],
@@ -244,7 +285,7 @@ class AiCopilotService
       applied = true
     end
     applied
-  rescue ActiveRecord::RecordInvalid
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::InvalidForeignKey
     false
   end
 
@@ -292,83 +333,123 @@ class AiCopilotService
 
   private
 
-  # Executes a Phase 1 (discussing) conversational turn using DISCUSSION_SCHEMA.
-  # Never modifies session.proposed_plan.
+  # Sanitizes and enforces defense-in-depth rules on Gemini's structured intent response:
+  # - Blocks proposed_changes when needs_clarification is true or intent is non-proposing.
+  # - Rejects out-of-horizon or past dates server-side and returns a polite Spanish decline.
+  # - Guarantees exact Spanish date echo (e.g. "Martes 15 dic") whenever proposing changes.
+  # - Defaults ambiguous scope quick-reply chips when clarify_ambiguous returns none.
   #
-  # @return [AiChatMessage]
-  def converse_discussion!(session:, cleaned_message:, history:, merged_params:, parsed_target_week:, resolved_target_week:)
-    response = client.generate_discussion_response(
-      system_instruction: build_discussion_system_instruction(
-        merged_params,
-        target_week: resolved_target_week,
-        shortlist: session.shortlist
-      ),
-      messages: history
-    )
-
-    sanitized_new_dishes = sanitize_proposed_dishes(response[:new_dishes])
-    merged_dishes = merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
-    merged_shortlist = merge_shortlist(
-      session.shortlist,
-      dish_ids: response[:shortlisted_dish_ids],
-      new_dish_names: response[:shortlisted_new_dish_names]
-    )
-
-    assistant_message = nil
-    ActiveRecord::Base.transaction do
-      session_attrs = {
-        parameters: merged_params,
-        status: "active",
-        shortlist: merged_shortlist,
-        proposed_dishes: merged_dishes,
-        ready_to_generate: cast_bool(response[:ready_to_generate])
-      }
-      session_attrs[:week_start_date] = resolved_target_week.start_date if parsed_target_week || session.week_start_date.nil?
-      session.update!(session_attrs)
-
-      session.ai_chat_messages.create!(
-        role: "user",
-        content: cleaned_message
-      )
-
-      assistant_message = session.ai_chat_messages.create!(
-        role: "assistant",
-        content: response[:reply].presence || "¿Qué más te provoca incluir esta semana?",
-        proposed_plan: [],
-        proposed_dishes: sanitized_new_dishes
-      )
+  # @param response [Hash]
+  # @param horizon [PlanningHorizon]
+  # @return [Hash]
+  def process_intent_response(response, horizon:)
+    needs_clarification = cast_bool(response[:needs_clarification]) || false
+    raw_intent = response[:intent].to_s.strip
+    intent = if AiChatMessage::INTENTS.include?(raw_intent)
+               raw_intent
+    elsif needs_clarification
+               "clarify_ambiguous"
+    elsif Array(response[:proposed_changes]).empty?
+               "ask_today"
+    else
+               "adjust_partial"
     end
 
-    assistant_message
+    reply = response[:reply].to_s.strip
+    new_dishes = sanitize_proposed_dishes(response[:new_dishes])
+    rules = sanitize_rules(response[:rules])
+    quick_replies = sanitize_quick_replies(response[:quick_replies])
+
+    if needs_clarification || NON_PROPOSING_INTENTS.include?(intent)
+      sanitized_changes = []
+      new_dishes = []
+      if intent == "clarify_ambiguous" && quick_replies.empty?
+        quick_replies = Array(I18n.t("ai_chat_sessions.intent.ambiguous_scope_chips"))
+      end
+    else
+      sanitized_changes, rejected_out_of_horizon = sanitize_proposed_changes(
+        response[:proposed_changes],
+        horizon: horizon,
+        new_dishes: new_dishes
+      )
+
+      if sanitized_changes.empty? && rejected_out_of_horizon
+        intent = "decline_out_of_horizon"
+        new_dishes = []
+        quick_replies = []
+        reply = I18n.t(
+          "ai_chat_sessions.intent.out_of_horizon_decline",
+          max_date: horizon.format_spanish_date(horizon.end_date)
+        )
+      elsif sanitized_changes.any? && rejected_out_of_horizon
+        notice = I18n.t(
+          "ai_chat_sessions.intent.partial_out_of_horizon_notice",
+          max_date: horizon.format_spanish_date(horizon.end_date)
+        )
+        reply = reply.blank? ? notice : "#{reply}\n#{notice}"
+      end
+    end
+
+    reply = ensure_date_echo(reply, sanitized_changes) if sanitized_changes.any?
+    reply = I18n.t("ai_chat_sessions.intent.default_reply") if reply.blank?
+
+    {
+      intent: intent,
+      reply: reply,
+      needs_clarification: needs_clarification,
+      quick_replies: quick_replies,
+      proposed_changes: sanitized_changes,
+      new_dishes: new_dishes,
+      rules: rules
+    }
   end
 
-  # Executes a Phase 3 (proposed) refinement turn using RESPONSE_SCHEMA.
+  # Persists the user and assistant messages and updates session state atomically.
+  # Preserves existing session proposals when the current turn produced no new changes.
   #
+  # @param session [AiChatSession]
+  # @param cleaned_message [String]
+  # @param processed [Hash]
+  # @param horizon [PlanningHorizon]
+  # @param merged_params [Hash]
+  # @param parsed_target_week [PlanningWeek, nil]
   # @return [AiChatMessage]
-  def converse_refinement!(session:, cleaned_message:, history:, merged_params:, parsed_target_week:, resolved_target_week:)
-    response = client.generate_plan_response(
-      system_instruction: build_refinement_system_instruction(
-        merged_params,
-        target_week: resolved_target_week,
-        shortlist: session.shortlist,
-        current_proposed_plan: session.proposed_plan
-      ),
-      messages: history
-    )
-
-    sanitized_new_dishes = sanitize_proposed_dishes(response[:new_dishes])
-    merged_dishes = merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
-    sanitized_plan = sanitize_proposed_plan(response[:meal_plan])
+  def persist_intent_turn!(session:, cleaned_message:, processed:, horizon:, merged_params:, parsed_target_week:)
+    sanitized_changes = processed[:proposed_changes]
+    sanitized_new_dishes = processed[:new_dishes]
 
     assistant_message = nil
     ActiveRecord::Base.transaction do
       session_attrs = {
         parameters: merged_params,
-        status: "active",
-        proposed_plan: sanitized_plan,
-        proposed_dishes: merged_dishes
+        status: "active"
       }
-      session_attrs[:week_start_date] = resolved_target_week.start_date if parsed_target_week || session.week_start_date.nil?
+
+      if sanitized_changes.any?
+        active_changes = if processed[:intent] == "plan_full_week"
+                           sanitized_changes
+        else
+                           merge_proposed_changes(session.proposed_changes, sanitized_changes, horizon: horizon)
+        end
+        primary_week = PlanningWeek.new(Date.iso8601(active_changes.first["date"]))
+        bridged_plan = build_transitional_proposed_plan(active_changes, week: primary_week)
+
+        session_attrs[:phase] = "proposed"
+        session_attrs[:proposed_changes] = active_changes
+        session_attrs[:proposed_plan] = bridged_plan
+        session_attrs[:proposed_dishes] = merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
+        session_attrs[:week_start_date] = primary_week.start_date
+      else
+        if parsed_target_week
+          session_attrs[:week_start_date] = parsed_target_week.start_date
+        elsif session.week_start_date.nil?
+          session_attrs[:week_start_date] = horizon.current_week.start_date
+        end
+        if sanitized_new_dishes.any?
+          session_attrs[:proposed_dishes] = merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
+        end
+      end
+
       session.update!(session_attrs)
 
       session.ai_chat_messages.create!(
@@ -376,11 +457,25 @@ class AiCopilotService
         content: cleaned_message
       )
 
+      msg_bridged_plan = if sanitized_changes.any?
+                           build_transitional_proposed_plan(
+                             sanitized_changes,
+                             week: PlanningWeek.new(Date.iso8601(sanitized_changes.first["date"]))
+                           )
+      else
+                           []
+      end
+
       assistant_message = session.ai_chat_messages.create!(
         role: "assistant",
-        content: response[:reply].presence || "He actualizado la propuesta.",
-        proposed_plan: sanitized_plan,
-        proposed_dishes: sanitized_new_dishes
+        content: processed[:reply],
+        intent: processed[:intent],
+        needs_clarification: processed[:needs_clarification],
+        quick_replies: processed[:quick_replies],
+        proposed_changes: sanitized_changes,
+        proposed_plan: msg_bridged_plan,
+        proposed_dishes: sanitized_new_dishes,
+        rules: processed[:rules]
       )
     end
 
@@ -391,12 +486,13 @@ class AiCopilotService
   #
   # @return [void]
   def ensure_latest_schema_cache!
-    required_session_cols = %w[proposed_dishes week_start_date phase shortlist ready_to_generate mode pending_pantry_changes]
+    required_session_cols = %w[proposed_dishes proposed_changes week_start_date phase shortlist ready_to_generate mode pending_pantry_changes]
     unless (required_session_cols - AiChatSession.column_names).empty?
       AiChatSession.connection.schema_cache.clear!
       AiChatSession.reset_column_information
     end
-    unless AiChatMessage.column_names.include?("proposed_dishes")
+    required_message_cols = %w[proposed_dishes intent needs_clarification quick_replies proposed_changes rules]
+    unless (required_message_cols - AiChatMessage.column_names).empty?
       AiChatMessage.connection.schema_cache.clear!
       AiChatMessage.reset_column_information
     end
@@ -443,30 +539,18 @@ class AiCopilotService
     ActiveModel::Type::Boolean.new.cast(value)
   end
 
-  # Shared context block (household diet profile, catalog, ingredients, schedule, recent weeks).
+  # Shared context block (household diet profile, catalog, ingredients, pantry, recent weeks).
   #
-  # @param params [Hash]
-  # @param target_week [PlanningWeek]
+  # @param horizon [PlanningHorizon]
   # @return [Hash]
-  def build_shared_context(params, target_week:)
+  def build_shared_context(horizon:)
     catalog = Dish.order(:name).map do |d|
       { id: d.id, name: d.name, categories: d.effective_categories }
     end
     all_ingredients = Ingredient.order(:name).to_a
     ingredients = all_ingredients.map { |i| { name: i.name, supermarket_section: i.supermarket_section } }
-    current_schedule = MealPlan.in_week(target_week).map do |mp|
-      { day: mp.day_of_week, lunch_dish_id: mp.lunch_dish_id, dinner_dish_id: mp.dinner_dish_id }
-    end
-    recent_weeks = MealPlan.recent_weeks_summary(before: target_week, count: 2)
+    recent_weeks = MealPlan.recent_weeks_summary(before: horizon.current_week, count: 2)
 
-    days_rule = params["days_scope"] == "full_week" ? "Monday through Sunday (all 7 days)" : "Monday through Friday (5 weekdays)"
-
-    slots_rule = []
-    slots_rule << "Lunch (`lunch_dish_id` / `lunch_new_dish_name`)" if cast_bool(params["include_lunch"])
-    slots_rule << "Dinner (`dinner_dish_id` / `dinner_new_dish_name`)" if cast_bool(params["include_dinner"])
-    slots_text = slots_rule.presence&.join(" and ") || "None"
-
-    repetition_rule = cast_bool(params["avoid_repetition"]) ? "Avoid repeating the same dish on consecutive days or over-repeating dishes from RECENT_WEEKS." : "Repetition is allowed."
     household_setting = HouseholdSetting.current
     household_profile_lines = [
       "- Household size: #{household_setting.servings_multiplier} people (catalog ingredient quantities represent 1 single serving per person; the shopping list automatically multiplies by household size)."
@@ -501,38 +585,49 @@ class AiCopilotService
         stale: item.stale_perishable?
       }
     end
-    prioritize_pantry = cast_bool(params["prioritize_pantry"]) || false
-    prioritize_pantry_rule = prioritize_pantry ?
-      "YES — strongly prioritize dishes that use `in_stock` perishables first, then `in_stock` pantry staples." :
-      "No (use PANTRY_INVENTORY as helpful context, but variety and cravings come first)."
 
     {
       catalog: catalog,
       ingredients: ingredients,
-      current_schedule: current_schedule,
       recent_weeks: recent_weeks,
       pantry_inventory: pantry_inventory,
       ad_hoc_pantry_items: ad_hoc_pantry_items,
-      prioritize_pantry_rule: prioritize_pantry_rule,
-      current_date_caracas: Date.current.iso8601,
-      days_rule: days_rule,
-      slots_text: slots_text,
-      repetition_rule: repetition_rule,
       household_profile: household_profile_lines.join("\n")
     }
   end
 
-  # Constructs the Phase 1 (Discussion) system prompt where Gemini acts as a culinary planning partner.
+  # Constructs the unified intent-driven system instruction with deterministic 2-week horizon
+  # calendar, nearest-upcoming weekday lookup, today/horizon schedules, pantry, and diet profile.
   #
-  # @param params [Hash]
-  # @param target_week [PlanningWeek]
-  # @param shortlist [Array<Hash>]
+  # @param horizon [PlanningHorizon]
+  # @param session [AiChatSession]
   # @return [String]
-  def build_discussion_system_instruction(params, target_week:, shortlist: [])
-    ctx = build_shared_context(params, target_week: target_week)
+  def build_intent_system_instruction(horizon:, session:)
+    ctx = build_shared_context(horizon: horizon)
+    horizon_plans = MealPlan.includes(:lunch_dish, :dinner_dish)
+                            .where(date: horizon.start_date..horizon.end_date)
+                            .order(:date)
+                            .to_a
+    today_plan = horizon_plans.find { |mp| mp.date == horizon.today }
+    today_schedule = {
+      date: horizon.today.iso8601,
+      spanish_label: horizon.format_spanish_date(horizon.today),
+      lunch: today_plan&.lunch_dish&.name,
+      dinner: today_plan&.dinner_dish&.name
+    }
+    horizon_schedule = horizon_plans.map do |mp|
+      {
+        date: mp.date.iso8601,
+        spanish_label: horizon.format_spanish_date(mp.date),
+        lunch_dish_id: mp.lunch_dish_id,
+        lunch_dish_name: mp.lunch_dish&.name,
+        dinner_dish_id: mp.dinner_dish_id,
+        dinner_dish_name: mp.dinner_dish&.name
+      }
+    end
 
     <<~PROMPT
-      You are the DailyMeals AI Culinary Planning Partner in Phase 1 (Conversational Discussion).
+      You are the DailyMeals AI Culinary Assistant. Infer the owner's intent directly from natural Spanish text without requiring parameter panels.
       Always write your `reply` in friendly, concise Spanish.
       Allowed dish `categories` values: #{Dish::CATEGORIES.join(', ')} (a dish can have MULTIPLE categories, e.g. ["Lunch", "Dinner"]).
       Allowed ingredient `supermarket_section` values: #{Ingredient::SECTIONS.join(', ')}.
@@ -540,85 +635,42 @@ class AiCopilotService
       HOUSEHOLD_DIET_PROFILE:
       #{ctx[:household_profile]}
 
-      PHASE 1 CONVERSATION RULES:
-      - DO NOT generate or output a day-by-day weekly schedule yet. The user will click "Generar menú de la semana" when ready.
-      - Ask 1-2 short, practical questions per turn to understand cravings, dislikes, proteins/ingredients already on hand, or busy days.
-      - Check DISH_CATALOG before suggesting new dishes. Add any existing catalog dishes agreed upon or strongly considered to `shortlisted_dish_ids`.
-      - If the user asks for or agrees to a dish NOT in DISH_CATALOG, add its full definition (Spanish `name`, `categories`, single-serving `ingredients` reusing exact names from EXISTING_INGREDIENTS) to `new_dishes`, AND include its exact `name` in `shortlisted_new_dish_names`.
-      - Use RECENT_WEEKS (where `lunch_cooked` / `dinner_cooked` indicate whether each dish was actually cooked) to avoid suggesting recently cooked dishes while treating uncooked (`false`) dishes as good candidates to reuse.
-      - Set `ready_to_generate` to `true` once you have enough preferences or shortlisted dishes to assemble a great weekly menu; otherwise keep it `false`.
+      STRICT 2-WEEK PLANNING HORIZON (America/Caracas, UTC-4):
+      - CURRENT_DATE_CARACAS: #{horizon.today.iso8601} (#{horizon.format_spanish_date(horizon.today)})
+      - Plannable range: #{horizon.start_date.iso8601} (#{horizon.format_spanish_date(horizon.start_date)}) through #{horizon.end_date.iso8601} (#{horizon.format_spanish_date(horizon.end_date)}).
+      - Resolve everyday Spanish date expressions ("hoy", "mañana", "el martes", "el próximo martes") strictly using HORIZON_CALENDAR and NEAREST_UPCOMING_WEEKDAYS below — never do mental calendar math.
+      - ALWAYS echo back the exact resolved Spanish date label (e.g. "Martes 15 dic") in `reply` whenever acting on or asking about a date.
+      - If the owner requests any date beyond #{horizon.end_date.iso8601} (#{horizon.format_spanish_date(horizon.end_date)}) or in the past, set `intent: "decline_out_of_horizon"`, politely decline in Spanish, and return `proposed_changes: []`.
 
-      ACTIVE PLANNING PARAMETERS:
-      - CURRENT_DATE_CARACAS: #{ctx[:current_date_caracas]}
-      - Target week: #{target_week.key} (#{target_week.start_date.iso8601} to #{target_week.end_date.iso8601})
-      - Target days: #{ctx[:days_rule]}
-      - Meal slots to fill: #{ctx[:slots_text]}
-      - Variety rule: #{ctx[:repetition_rule]}
-      - Prioritize pantry: #{ctx[:prioritize_pantry_rule]}
-      - Pantry temporal guidance: Compare CURRENT_DATE_CARACAS against Target week. Perishables (`pantry_staple: false`) updated recently are great for the current week or early next week, but do not assume fresh produce will last into distant weeks or when `stale: true` (mention or ask before relying on stale items).
-      - Leftovers & ad-hoc fridge items priority: Items in AD_HOC_PANTRY_AND_LEFTOVERS spoil fastest — prioritize suggesting or pairing fresh leftovers (`stale: false`) early in the week (Monday–Tuesday), and warn/ask before relying on any item with `stale: true` (> 7 days). Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
+      SUPPORTED INTENTS:
+      1. `ask_today`: The owner asks what to cook today (e.g. "¿Qué cocino hoy?"). Suggest 2-3 practical options in `reply` and `quick_replies` based on TODAY_SCHEDULE, PANTRY_INVENTORY, AD_HOC_PANTRY_AND_LEFTOVERS, and RECENT_WEEKS. Set `proposed_changes: []` and `needs_clarification: false`.
+      2. `plan_slot`: The owner wants to schedule a specific slot/day (e.g. "Hamburguesas el próximo martes"). If the slot (`lunch` vs `dinner`) is missing, set `needs_clarification: true`, ask naturally ("¿Almuerzo o cena?") echoing the exact Spanish date (e.g. "Martes 15 dic"), set `quick_replies: ["Almuerzo", "Cena"]`, and return `proposed_changes: []`. Once both date and slot are known, emit ONLY that date+slot in `proposed_changes`.
+      3. `adjust_partial`: The owner wants to tweak specific days or slots. Emit ONLY the targeted dates/slots in `proposed_changes` (never overwrite untouched days/slots).
+      4. `plan_full_week`: The owner wants to plan a full week. If important details (exceptions/weekend) are unclear, ask 1-2 brief questions with `needs_clarification: true`, `quick_replies`, and `proposed_changes: []`; otherwise emit the full-week `proposed_changes` within the horizon.
+      5. `clarify_ambiguous`: The request is ambiguous (e.g. "Haz el menú"). Set `needs_clarification: true`, `proposed_changes: []`, and offer `quick_replies: ["Solo hoy", "Mañana", "Lo que queda de semana", "Semana completa"]`.
+      6. `decline_out_of_horizon`: Any request targeting dates outside HORIZON_CALENDAR. Politely decline in Spanish with `proposed_changes: []`.
 
-      PANTRY_INVENTORY (JSON):
-      #{ctx[:pantry_inventory].to_json}
+      DISH & PANTRY RULES:
+      - Check DISH_CATALOG first: if a dish exists, set `dish_id` to its integer `id` and `new_dish_name` to null.
+      - If a dish is NOT in DISH_CATALOG, define it in `new_dishes` (Spanish `name`, `categories`, single-serving `ingredients` reusing exact names from EXISTING_INGREDIENTS) and reference its exact `name` in `new_dish_name` with `dish_id: null`.
+      - Use RECENT_WEEKS (`lunch_cooked` / `dinner_cooked`) to avoid repeating recently cooked dishes (`true`) while reusing skipped (`false`) dishes when helpful.
+      - Prioritize fresh leftovers (`AD_HOC_PANTRY_AND_LEFTOVERS` with `stale: false`) early in the week and warn before relying on `stale: true` items. Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
+      - Capture any explicit dietary/planning preferences mentioned by the owner in `rules` (`scope: "temporary"` or `"permanent"`).
 
-      AD_HOC_PANTRY_AND_LEFTOVERS (JSON):
-      #{ctx[:ad_hoc_pantry_items].to_json}
+      HORIZON_CALENDAR (JSON):
+      #{horizon.calendar_entries.to_json}
 
-      CURRENT_SHORTLIST ("Platos en la mira", JSON):
-      #{Array(shortlist).to_json}
+      NEAREST_UPCOMING_WEEKDAYS (JSON):
+      #{horizon.nearest_upcoming_weekdays.to_json}
 
-      DISH_CATALOG (JSON):
-      #{ctx[:catalog].to_json}
+      TODAY_SCHEDULE (JSON):
+      #{today_schedule.to_json}
 
-      EXISTING_INGREDIENTS (JSON):
-      #{ctx[:ingredients].to_json}
+      HORIZON_SCHEDULE (JSON):
+      #{horizon_schedule.to_json}
 
-      CURRENT_WEEKLY_SCHEDULE (JSON):
-      #{ctx[:current_schedule].to_json}
-
-      RECENT_WEEKS (JSON):
-      #{ctx[:recent_weeks].to_json}
-    PROMPT
-  end
-
-  # Constructs the Phase 2 (Menu Generation) system prompt using the full conversation and shortlist.
-  #
-  # @param params [Hash]
-  # @param target_week [PlanningWeek]
-  # @param shortlist [Array<Hash>]
-  # @return [String]
-  def build_plan_system_instruction(params, target_week:, shortlist: [])
-    ctx = build_shared_context(params, target_week: target_week)
-
-    <<~PROMPT
-      You are the DailyMeals AI Culinary Copilot generating a weekly menu proposal (Phase 2).
-      Always write your `reply` in friendly, concise Spanish summarizing the proposed weekly schedule.
-      Valid day names for `meal_plan` are strictly: #{MealPlan::DAYS_OF_WEEK.join(', ')}.
-      Allowed dish `categories` values: #{Dish::CATEGORIES.join(', ')} (a dish can have MULTIPLE categories, e.g. ["Lunch", "Dinner"]).
-      Allowed ingredient `supermarket_section` values: #{Ingredient::SECTIONS.join(', ')}.
-
-      HOUSEHOLD_DIET_PROFILE:
-      #{ctx[:household_profile]}
-
-      CRITICAL RULES FOR `meal_plan`:
-      - Emit AT MOST ONE object per day in `meal_plan` (never repeat the same `day` twice).
-      - Prioritize including the dishes listed in SHORTLIST ("Platos en la mira") across the requested days.
-      - Only populate the meal slots requested in ACTIVE PLANNING PARAMETERS (`Meal slots to fill`). Leave unrequested slots as null.
-      - Use RECENT_WEEKS to keep weekly variety fresh: each day includes `lunch_cooked` and `dinner_cooked` booleans. Avoid repeating dishes that were actually cooked (`true`) in recent weeks, while dishes marked not cooked (`false`) were skipped (and may still have leftover ingredients) so they are good candidates to re-suggest.
-
-      HOW TO HANDLE EXISTING VS. NEW DISHES:
-      1. If a dish already exists in DISH_CATALOG, set `lunch_dish_id` or `dinner_dish_id` to its integer `id` and leave `lunch_new_dish_name` / `dinner_new_dish_name` null.
-      2. If a dish is NOT in DISH_CATALOG, add it to `new_dishes` with its `name` (in Spanish), `categories` (array of applicable categories), and single-serving `ingredients` (reusing exact names from EXISTING_INGREDIENTS whenever applicable, with realistic quantities in Spanish like "120g", "1 lata", "2 unidades"). Then reference that exact dish `name` in `lunch_new_dish_name` or `dinner_new_dish_name` on the scheduled day.
-
-      ACTIVE PLANNING PARAMETERS:
-      - CURRENT_DATE_CARACAS: #{ctx[:current_date_caracas]}
-      - Target week: #{target_week.key} (#{target_week.start_date.iso8601} to #{target_week.end_date.iso8601})
-      - Target days: #{ctx[:days_rule]}
-      - Meal slots to fill: #{ctx[:slots_text]}
-      - Variety rule: #{ctx[:repetition_rule]}
-      - Prioritize pantry: #{ctx[:prioritize_pantry_rule]}
-      - Pantry temporal guidance: Compare CURRENT_DATE_CARACAS against Target week. Perishables (`pantry_staple: false`) updated recently are ideal for the current week or early next week, but do not assume fresh items will stay fresh into distant weeks or when `stale: true`.
-      - Leftovers & ad-hoc fridge items priority: Items in AD_HOC_PANTRY_AND_LEFTOVERS spoil fastest — prioritize pairing or consuming fresh leftovers (`stale: false`) early in the week (Monday–Tuesday) and mention them in your Spanish `reply`. Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
+      ACTIVE_PROPOSED_CHANGES (JSON):
+      #{Array(session.proposed_changes).to_json}
 
       PANTRY_INVENTORY (JSON):
       #{ctx[:pantry_inventory].to_json}
@@ -626,98 +678,227 @@ class AiCopilotService
       AD_HOC_PANTRY_AND_LEFTOVERS (JSON):
       #{ctx[:ad_hoc_pantry_items].to_json}
 
-      SHORTLIST ("Platos en la mira", JSON):
-      #{Array(shortlist).to_json}
-
       DISH_CATALOG (JSON):
       #{ctx[:catalog].to_json}
 
       EXISTING_INGREDIENTS (JSON):
       #{ctx[:ingredients].to_json}
 
-      CURRENT_WEEKLY_SCHEDULE (JSON):
-      #{ctx[:current_schedule].to_json}
-
       RECENT_WEEKS (JSON):
       #{ctx[:recent_weeks].to_json}
     PROMPT
   end
 
-  # Constructs the Phase 3 (Refinement) system prompt to apply targeted tweaks while preserving untouched slots.
+  # Sanitizes date-anchored proposed_changes, validating horizon bounds, slot enum, and dish references.
+  # Assigns deterministic `chg-YYYY-MM-DD-slot` IDs and deduplicates by [date, slot].
   #
-  # @param params [Hash]
-  # @param target_week [PlanningWeek]
-  # @param shortlist [Array<Hash>]
-  # @param current_proposed_plan [Array<Hash>]
-  # @return [String]
-  def build_refinement_system_instruction(params, target_week:, shortlist: [], current_proposed_plan: [])
-    base = build_plan_system_instruction(params, target_week: target_week, shortlist: shortlist)
+  # @param raw_changes [Array<Hash>]
+  # @param horizon [PlanningHorizon]
+  # @param new_dishes [Array<Hash>]
+  # @return [Array(Array<Hash>, Boolean)] Tuple of [sanitized_changes, any_rejected_out_of_horizon].
+  def sanitize_proposed_changes(raw_changes, horizon:, new_dishes: [])
+    return [ [], false ] unless raw_changes.is_a?(Array)
 
-    <<~PROMPT
-      #{base}
+    dish_rows = Dish.pluck(:id, :name)
+    dishes_by_id = dish_rows.to_h
+    dishes_by_downcase = dish_rows.each_with_object({}) { |(id, name), map| map[name.downcase] = id }
+    new_dish_names_by_downcase = Array(new_dishes).each_with_object({}) do |dish, map|
+      name = (dish["name"] || dish[:name]).to_s.strip
+      map[name.downcase] = name if name.present?
+    end
 
-      PHASE 3 REFINEMENT INSTRUCTIONS:
-      - The user is reviewing CURRENT_PROPOSED_PLAN below and asking for specific tweaks.
-      - Apply ONLY the requested changes and PRESERVE all untouched days and slots from CURRENT_PROPOSED_PLAN.
-      - Return the complete updated `meal_plan` (including the preserved days and slots).
+    rejected_out_of_horizon = false
+    by_key = {}
 
-      CURRENT_PROPOSED_PLAN (JSON):
-      #{Array(current_proposed_plan).to_json}
-    PROMPT
+    raw_changes.each do |entry|
+      next unless entry.is_a?(Hash)
+
+      parsed_date = PlanningWeek.parse_date(entry["date"] || entry[:date])
+      next unless parsed_date
+
+      unless horizon.include?(parsed_date)
+        rejected_out_of_horizon = true
+        next
+      end
+
+      slot = (entry["slot"] || entry[:slot]).to_s.strip.downcase
+      next unless VALID_SLOTS.include?(slot)
+
+      raw_dish_id = entry["dish_id"] || entry[:dish_id]
+      dish_id = raw_dish_id.present? && dishes_by_id.key?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
+      raw_new_name = (entry["new_dish_name"] || entry[:new_dish_name]).to_s.strip.presence
+      if dish_id.nil? && raw_new_name && dishes_by_downcase.key?(raw_new_name.downcase)
+        dish_id = dishes_by_downcase[raw_new_name.downcase]
+        raw_new_name = nil
+      end
+      new_dish_name = dish_id.nil? && raw_new_name ? (new_dish_names_by_downcase[raw_new_name.downcase] || raw_new_name) : nil
+      next if dish_id.nil? && new_dish_name.nil?
+
+      iso_date = parsed_date.iso8601
+      change_id = "chg-#{iso_date}-#{slot}"
+      by_key[change_id] = {
+        "change_id" => change_id,
+        "date" => iso_date,
+        "day" => parsed_date.strftime("%A"),
+        "date_label" => horizon.format_spanish_date(parsed_date),
+        "slot" => slot,
+        "dish_id" => dish_id,
+        "dish_name" => dish_id ? dishes_by_id[dish_id] : new_dish_name,
+        "new_dish_name" => new_dish_name
+      }
+    end
+
+    sorted = by_key.values.sort_by { |c| [ c["date"], c["slot"] == "lunch" ? 0 : 1 ] }
+    [ sorted, rejected_out_of_horizon ]
   end
 
-  # Merges sanitized shortlist items from Gemini into the existing shortlist, deduplicated case-insensitively.
+  # Merges newly proposed slot changes into existing in-horizon proposed_changes by change_id.
   #
-  # @param existing_shortlist [Array<Hash>]
-  # @param dish_ids [Array<Integer>]
-  # @param new_dish_names [Array<String>]
+  # @param existing_changes [Array<Hash>]
+  # @param new_changes [Array<Hash>]
+  # @param horizon [PlanningHorizon]
   # @return [Array<Hash>]
-  def merge_shortlist(existing_shortlist, dish_ids:, new_dish_names:)
-    merged = []
-    index_by_downcase = {}
+  def merge_proposed_changes(existing_changes, new_changes, horizon:)
+    merged = {}
+    Array(existing_changes).each do |change|
+      next unless change.is_a?(Hash)
 
-    upsert = lambda do |dish_id, name|
-      cleaned = name.to_s.strip
-      return if cleaned.blank?
+      date = PlanningWeek.parse_date(change["date"] || change[:date])
+      next unless date && horizon.include?(date)
 
-      key = cleaned.downcase
-      if index_by_downcase.key?(key)
-        existing_entry = merged[index_by_downcase[key]]
-        existing_entry["dish_id"] = dish_id if existing_entry["dish_id"].nil? && dish_id.present?
+      key = (change["change_id"] || change[:change_id]).to_s
+      merged[key] = change.stringify_keys if key.present?
+    end
+
+    Array(new_changes).each do |change|
+      merged[change["change_id"]] = change
+    end
+
+    merged.values.sort_by { |c| [ c["date"], c["slot"] == "lunch" ? 0 : 1 ] }
+  end
+
+  # Ensures the Spanish reply echoes every exact resolved date label (e.g. "Martes 15 dic")
+  # present in proposed_changes so the owner can immediately catch any date mismatch.
+  #
+  # @param reply [String]
+  # @param proposed_changes [Array<Hash>]
+  # @return [String]
+  def ensure_date_echo(reply, proposed_changes)
+    labels = Array(proposed_changes).filter_map { |c| c["date_label"].presence }.uniq
+    return reply if labels.empty?
+
+    downcased_reply = reply.downcase
+    missing_labels = labels.reject { |label| downcased_reply.include?(label.downcase) }
+    return reply if missing_labels.empty?
+
+    suffix = I18n.t("ai_chat_sessions.intent.date_echo_suffix", dates: missing_labels.join(", "))
+    reply.blank? ? suffix : "#{reply}\n#{suffix}"
+  end
+
+  # Sanitizes quick-reply chip labels (trimmed, unique, capped at MAX_QUICK_REPLIES).
+  #
+  # @param raw_replies [Array<String>]
+  # @return [Array<String>]
+  def sanitize_quick_replies(raw_replies)
+    Array(raw_replies)
+      .map { |item| item.to_s.strip.truncate(MAX_QUICK_REPLY_LENGTH, omission: "") }
+      .reject(&:blank?)
+      .uniq
+      .first(MAX_QUICK_REPLIES)
+  end
+
+  # Sanitizes extracted temporary/permanent rules from Gemini's response.
+  #
+  # @param raw_rules [Array<Hash>]
+  # @return [Array<Hash>]
+  def sanitize_rules(raw_rules)
+    return [] unless raw_rules.is_a?(Array)
+
+    raw_rules.filter_map do |rule|
+      next unless rule.is_a?(Hash)
+
+      scope = (rule["scope"] || rule[:scope]).to_s.strip.downcase
+      text = (rule["text"] || rule[:text]).to_s.strip
+      next unless VALID_RULE_SCOPES.include?(scope) && text.present?
+
+      { "scope" => scope, "text" => text }
+    end.uniq
+  end
+
+  # Builds a transitional weekday-keyed proposed_plan array for a given week from date-anchored
+  # proposed_changes so the existing _workspace.html.erb review grid continues functioning until Slice D.
+  #
+  # @param proposed_changes [Array<Hash>]
+  # @param week [PlanningWeek]
+  # @return [Array<Hash>]
+  def build_transitional_proposed_plan(proposed_changes, week:)
+    by_day = {}
+    Array(proposed_changes).each do |change|
+      date = PlanningWeek.parse_date(change["date"])
+      next unless date && week.include?(date)
+
+      day = date.strftime("%A")
+      entry = by_day[day] ||= { "day" => day, "lunch_dish_id" => nil, "dinner_dish_id" => nil }
+      if change["slot"] == "lunch"
+        entry["lunch_dish_id"] = change["dish_id"] if change["dish_id"].present?
+        entry["lunch_new_dish_name"] = change["new_dish_name"] if change["new_dish_name"].present?
+      elsif change["slot"] == "dinner"
+        entry["dinner_dish_id"] = change["dish_id"] if change["dish_id"].present?
+        entry["dinner_new_dish_name"] = change["new_dish_name"] if change["new_dish_name"].present?
+      end
+    end
+
+    MealPlan::DAYS_OF_WEEK.filter_map { |day| by_day[day] }
+  end
+
+  # Applies date-anchored proposed_changes directly to MealPlan, touching ONLY the targeted
+  # date and slot (lunch or dinner) while leaving all other days and slots completely untouched.
+  #
+  # @param proposed_changes [Array<Hash>]
+  # @param created_dishes_by_name [Hash<String, Integer>]
+  # @return [void]
+  def apply_proposed_changes!(proposed_changes, created_dishes_by_name)
+    dish_rows = Dish.pluck(:id, :name)
+    valid_dish_ids = dish_rows.map(&:first).to_set
+    valid_dish_ids.merge(created_dishes_by_name.values)
+    by_name = dish_rows.each_with_object({}) { |(id, name), h| h[name.downcase] = id }
+
+    resolved_changes = Array(proposed_changes).filter_map do |change|
+      next unless change.is_a?(Hash)
+
+      date = PlanningWeek.parse_date(change["date"] || change[:date])
+      slot = (change["slot"] || change[:slot]).to_s.strip.downcase
+      next unless date && VALID_SLOTS.include?(slot)
+
+      raw_dish_id = change["dish_id"] || change[:dish_id]
+      dish_id = raw_dish_id.present? && valid_dish_ids.include?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
+      new_name = (change["new_dish_name"] || change[:new_dish_name]).to_s.strip
+      if dish_id.nil? && new_name.present?
+        dish_id = created_dishes_by_name[new_name.downcase] || by_name[new_name.downcase]
+      end
+      next if dish_id.blank?
+
+      [ date, slot, dish_id ]
+    end
+    return if resolved_changes.empty?
+
+    target_dates = resolved_changes.map(&:first).uniq
+    plans_by_date = MealPlan.where(date: target_dates).index_by(&:date)
+    touched_plans = {}
+
+    resolved_changes.each do |date, slot, dish_id|
+      plan = plans_by_date[date] ||= MealPlan.new(date: date)
+      if slot == "lunch"
+        plan.lunch_dish_id = dish_id
+        plan.lunch_cooked = true
       else
-        index_by_downcase[key] = merged.length
-        merged << { "dish_id" => dish_id, "name" => cleaned }
+        plan.dinner_dish_id = dish_id
+        plan.dinner_cooked = true
       end
+      touched_plans[date] = plan
     end
 
-    Array(existing_shortlist).each do |item|
-      next unless item.is_a?(Hash)
-
-      upsert.call(item["dish_id"] || item[:dish_id], item["name"] || item[:name])
-    end
-
-    ids = Array(dish_ids).map(&:to_i).select(&:positive?).uniq
-    if ids.any?
-      Dish.where(id: ids).order(:id).each do |dish|
-        upsert.call(dish.id, dish.name)
-      end
-    end
-
-    cleaned_new_names = Array(new_dish_names).map { |n| n.to_s.strip }.reject(&:blank?).uniq
-    if cleaned_new_names.any?
-      existing_by_downcase = Dish.where("LOWER(name) IN (?)", cleaned_new_names.map(&:downcase))
-                                 .index_by { |d| d.name.downcase }
-      cleaned_new_names.each do |raw_name|
-        matched = existing_by_downcase[raw_name.downcase]
-        if matched
-          upsert.call(matched.id, matched.name)
-        else
-          upsert.call(nil, raw_name)
-        end
-      end
-    end
-
-    merged
+    touched_plans.each_value(&:save!)
   end
 
   # Merges newly proposed dishes into existing proposed_dishes, deduplicated case-insensitively by name.
@@ -782,43 +963,6 @@ class AiCopilotService
         "ingredients" => ingredients
       }
     end
-  end
-
-  # Filters, sanitizes, and merges duplicate day entries in Gemini's meal_plan output.
-  #
-  # @param raw_plan [Array<Hash>]
-  # @return [Array<Hash>]
-  def sanitize_proposed_plan(raw_plan)
-    return [] unless raw_plan.is_a?(Array)
-
-    valid_dish_ids = Dish.pluck(:id).to_set
-    valid_days = MealPlan::DAYS_OF_WEEK
-    merged_by_day = {}
-
-    raw_plan.each do |entry|
-      next unless entry.is_a?(Hash)
-
-      day = (entry["day"] || entry[:day]).to_s
-      next unless valid_days.include?(day)
-
-      raw_lunch = entry["lunch_dish_id"] || entry[:lunch_dish_id]
-      raw_dinner = entry["dinner_dish_id"] || entry[:dinner_dish_id]
-
-      lunch_id = raw_lunch.present? && valid_dish_ids.include?(raw_lunch.to_i) ? raw_lunch.to_i : nil
-      dinner_id = raw_dinner.present? && valid_dish_ids.include?(raw_dinner.to_i) ? raw_dinner.to_i : nil
-
-      lunch_new_name = (entry["lunch_new_dish_name"] || entry[:lunch_new_dish_name]).to_s.strip.presence
-      dinner_new_name = (entry["dinner_new_dish_name"] || entry[:dinner_new_dish_name]).to_s.strip.presence
-
-      existing = merged_by_day[day] || { "day" => day, "lunch_dish_id" => nil, "dinner_dish_id" => nil }
-      existing["lunch_dish_id"] = lunch_id if lunch_id.present?
-      existing["dinner_dish_id"] = dinner_id if dinner_id.present?
-      existing["lunch_new_dish_name"] = lunch_new_name if lunch_new_name.present?
-      existing["dinner_new_dish_name"] = dinner_new_name if dinner_new_name.present?
-      merged_by_day[day] = existing
-    end
-
-    valid_days.filter_map { |d| merged_by_day[d] }
   end
 
   # Updates only active & resolved slots in MealPlan so untouched slots and unchecked dishes are preserved.
