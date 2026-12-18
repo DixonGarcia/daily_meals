@@ -51,6 +51,42 @@ RSpec.describe "AI Chat Mixed-Horizon Partial Proposals (FIX-09)", type: :reques
       expect(chat_session.reload.active_proposal.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-27" ])
     end
 
+    it "renders the proposal card and omitted-date notice even if Gemini returns contradictory needs_clarification: true with a declarative reply (JSON)" do
+      fake_client = instance_double(GeminiClient)
+      allow(GeminiClient).to receive(:new).and_return(fake_client)
+      allow(fake_client).to receive(:generate_intent_response).and_return(
+        {
+          intent: "plan_slot",
+          reply: "He programado Pollo con arroz blanco y coliflor para el almuerzo de mañana, Martes 15 dic.",
+          needs_clarification: true,
+          quick_replies: [ "Almuerzo", "Cena" ],
+          proposed_changes: [
+            { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish_chicken.id }
+          ],
+          new_dishes: [],
+          rules: [],
+          out_of_horizon_requests: [ "2027-01-15" ]
+        }
+      )
+
+      post ai_chat_session_ai_chat_messages_path(chat_session),
+           params: { ai_chat_message: { content: "Pon pollo a la plancha mañana en el almuerzo y lasaña el 15 de enero de 2027 en la cena" } },
+           headers: json_headers
+
+      expect(response).to have_http_status(:ok)
+      payload = response.parsed_body
+      expect(payload["ok"]).to be(true)
+      expect(payload["has_active_proposal"]).to be(true)
+      expect(payload["thread_html"]).to include("living-proposal-card")
+      expect(payload["thread_html"]).to include("Pollo con arroz blanco y coliflor")
+      expect(payload["thread_html"]).to include("Martes 15 dic")
+      expect(payload["thread_html"]).to include(
+        I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Viernes 15 ene", max_date: "Domingo 27 dic")
+      )
+      expect(payload["thread_html"]).not_to include("quick-reply-chip")
+      expect(chat_session.reload.active_proposal.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15" ])
+    end
+
     it "redirects and renders the proposal card and omitted-date notice on HTML submit" do
       fake_client = instance_double(GeminiClient)
       allow(GeminiClient).to receive(:new).and_return(fake_client)

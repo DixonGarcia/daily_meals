@@ -217,11 +217,11 @@ class GeminiClient
       },
       needs_clarification: {
         type: "BOOLEAN",
-        description: "True when required information (e.g. slot or scope) is missing before proposing changes."
+        description: "True ONLY when required information (e.g. slot or scope) is missing and you are asking a clarifying question with proposed_changes: []. Must be false whenever emitting proposed_changes."
       },
       quick_replies: {
         type: "ARRAY",
-        description: "2-4 concise Spanish quick-reply chip labels (slot options, scope options, or 2-3 suggestions for today).",
+        description: "2-4 concise Spanish quick-reply chip labels (slot options, scope options, or 2-3 suggestions for today). Must be empty [] whenever emitting proposed_changes.",
         items: { type: "STRING" }
       },
       proposed_changes: {

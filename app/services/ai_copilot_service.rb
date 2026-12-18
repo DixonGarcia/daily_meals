@@ -4,6 +4,7 @@
 class AiCopilotService
   NON_PROPOSING_INTENTS = %w[ask_today clarify_ambiguous decline_out_of_horizon].freeze
   STRICT_NON_PROPOSING_INTENTS = %w[ask_today clarify_ambiguous].freeze
+  PROPOSING_INTENTS = %w[plan_slot adjust_partial plan_full_week].freeze
   VALID_SLOTS = %w[lunch dinner].freeze
   VALID_RULE_SCOPES = %w[temporary permanent].freeze
   MAX_QUICK_REPLIES = 4
@@ -398,7 +399,9 @@ class AiCopilotService
   private
 
   # Sanitizes and enforces defense-in-depth rules on Gemini's structured intent response:
-  # - Blocks proposed_changes when needs_clarification is true or intent is non-proposing.
+  # - Blocks proposed_changes when genuine needs_clarification is true or intent is strictly non-proposing.
+  # - Recovers valid proposed_changes (and clears quick_replies) when Gemini emits a contradictory
+  #   needs_clarification: true alongside a declarative reply and proposed_changes on a proposing intent.
   # - Rejects out-of-horizon or past dates server-side and returns a polite Spanish decline.
   # - Guarantees exact Spanish date echo (e.g. "Martes 15 dic") whenever proposing changes.
   # - Defaults ambiguous scope quick-reply chips when clarify_ambiguous returns none.
@@ -437,6 +440,17 @@ class AiCopilotService
       household_setting: setting
     )
     allergen_blocked = false
+
+    if contradictory_clarification_response?(
+      needs_clarification: needs_clarification,
+      intent: intent,
+      proposal_action: proposal_action,
+      raw_proposed_changes: response[:proposed_changes],
+      reply: reply
+    )
+      needs_clarification = false
+      quick_replies = []
+    end
 
     if needs_clarification || STRICT_NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
       sanitized_changes = []
@@ -705,6 +719,34 @@ class AiCopilotService
     ActiveModel::Type::Boolean.new.cast(value)
   end
 
+  # Detects contradictory model responses where needs_clarification is true
+  # despite a proposing (or reclassifiable) intent, non-empty proposed_changes,
+  # and a declarative reply that does not ask a clarifying question.
+  #
+  # @param needs_clarification [Boolean]
+  # @param intent [String]
+  # @param proposal_action [String, nil]
+  # @param raw_proposed_changes [Array<Hash>, nil]
+  # @param reply [String]
+  # @return [Boolean]
+  def contradictory_clarification_response?(needs_clarification:, intent:, proposal_action:, raw_proposed_changes:, reply:)
+    return false unless needs_clarification
+    return false unless PROPOSING_INTENTS.include?(intent) || intent == "decline_out_of_horizon"
+    return false if proposal_action == "keep_unchanged"
+    return false if Array(raw_proposed_changes).empty?
+
+    !reply_asks_question?(reply)
+  end
+
+  # Checks whether a reply contains a Spanish or standard question mark
+  # indicating a genuine clarifying question.
+  #
+  # @param text [String]
+  # @return [Boolean]
+  def reply_asks_question?(text)
+    text.include?("?") || text.include?("¿")
+  end
+
   # Shared context block (household diet profile, catalog, ingredients, pantry, recent weeks).
   #
   # @param horizon [PlanningHorizon]
@@ -835,11 +877,11 @@ class AiCopilotService
       - Resolve everyday Spanish date expressions ("hoy", "mañana", "el martes", "el próximo martes") strictly using HORIZON_CALENDAR and NEAREST_UPCOMING_WEEKDAYS below — never do mental calendar math.
       - ALWAYS echo back the exact resolved Spanish date label (e.g. "Martes 15 dic") in `reply` whenever acting on or asking about a date.
       - If ALL dates requested by the owner are beyond #{horizon.end_date.iso8601} (#{horizon.format_spanish_date(horizon.end_date)}) or in the past, set `intent: "decline_out_of_horizon"`, politely decline in Spanish, and return `proposed_changes: []`.
-      - MIXED-DATE REQUESTS (combining valid in-horizon dates AND out-of-horizon or past dates in one message): NEVER decline the whole turn. Use `plan_slot` (for 1 valid slot) or `adjust_partial` (for multiple valid slots), emit ONLY the valid in-horizon slot(s) in `proposed_changes`, list every omitted out-of-horizon date in `out_of_horizon_requests` (as ISO-8601 `YYYY-MM-DD`, e.g. `["#{(horizon.end_date + 1).iso8601}"]`), and explain clearly in Spanish `reply` which valid date(s) you are proposing and which out-of-horizon date(s) were left out. Example: if the owner asks for a meal on #{horizon.format_spanish_date(horizon.end_date)} and another on #{horizon.format_spanish_date(horizon.end_date + 1)}, propose ONLY #{horizon.format_spanish_date(horizon.end_date)} in `proposed_changes`, set `out_of_horizon_requests: ["#{(horizon.end_date + 1).iso8601}"]`, and explain in `reply` that #{horizon.format_spanish_date(horizon.end_date + 1)} falls outside the 2-week horizon.
+      - MIXED-DATE REQUESTS (combining valid in-horizon dates AND out-of-horizon or past dates in one message): NEVER decline the whole turn. Use `plan_slot` (for 1 valid slot) or `adjust_partial` (for multiple valid slots), emit ONLY the valid in-horizon slot(s) in `proposed_changes`, list every omitted out-of-horizon date in `out_of_horizon_requests` (as ISO-8601 `YYYY-MM-DD`, e.g. `["#{(horizon.end_date + 1).iso8601}"]`), and explain clearly in Spanish `reply` which valid date(s) you are proposing and which out-of-horizon date(s) were left out. When the valid date(s) and slot(s) (`lunch`/`dinner`) are already specified in the owner's message, you MUST set `needs_clarification: false` and `quick_replies: []` (never ask for slot clarification or return `["Almuerzo", "Cena"]` chips when the slot was already given). Example: if the owner asks for a meal on #{horizon.format_spanish_date(horizon.end_date)} and another on #{horizon.format_spanish_date(horizon.end_date + 1)}, set `needs_clarification: false`, `quick_replies: []`, propose ONLY #{horizon.format_spanish_date(horizon.end_date)} in `proposed_changes`, set `out_of_horizon_requests: ["#{(horizon.end_date + 1).iso8601}"]`, and explain in `reply` that #{horizon.format_spanish_date(horizon.end_date + 1)} falls outside the 2-week horizon.
 
       SUPPORTED INTENTS:
       1. `ask_today`: The owner asks what to cook today (e.g. "¿Qué cocino hoy?"). Suggest 2-3 practical options in `reply` and `quick_replies` based on TODAY_SCHEDULE, PANTRY_INVENTORY, AD_HOC_PANTRY_AND_LEFTOVERS, and RECENT_WEEKS. Set `proposed_changes: []` and `needs_clarification: false`.
-      2. `plan_slot`: The owner wants to schedule a specific slot/day (e.g. "Hamburguesas el próximo martes"). If the slot (`lunch` vs `dinner`) is missing, set `needs_clarification: true`, ask naturally ("¿Almuerzo o cena?") echoing the exact Spanish date (e.g. "Martes 15 dic"), set `quick_replies: ["Almuerzo", "Cena"]`, and return `proposed_changes: []`. Once both date and slot are known, emit ONLY that date+slot in `proposed_changes`.
+      2. `plan_slot`: The owner wants to schedule a specific slot/day (e.g. "Hamburguesas el próximo martes"). If the slot (`lunch` vs `dinner`) is missing, set `needs_clarification: true`, ask naturally ("¿Almuerzo o cena?") echoing the exact Spanish date (e.g. "Martes 15 dic"), set `quick_replies: ["Almuerzo", "Cena"]`, and return `proposed_changes: []`. Once both date and slot are known, set `needs_clarification: false`, `quick_replies: []`, and emit ONLY that date+slot in `proposed_changes`.
       3. `adjust_partial`: The owner wants to tweak specific days or slots. Emit ONLY the targeted dates/slots in `proposed_changes` (never overwrite untouched days/slots).
       4. `plan_full_week`: The owner wants to plan a full week. If important details (exceptions/weekend) are unclear, ask 1-2 brief questions with `needs_clarification: true`, `quick_replies`, and `proposed_changes: []`; otherwise emit the full-week `proposed_changes` within the horizon.
       5. `clarify_ambiguous`: The request is ambiguous (e.g. "Haz el menú"). Set `needs_clarification: true`, `proposed_changes: []`, and offer `quick_replies: ["Solo hoy", "Mañana", "Lo que queda de semana", "Semana completa"]`.

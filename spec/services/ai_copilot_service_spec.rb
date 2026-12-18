@@ -341,6 +341,7 @@ RSpec.describe AiCopilotService do
           expect(captured_instruction).to include("out_of_horizon_requests")
           expect(captured_instruction).to include("2026-12-28")
           expect(captured_instruction).to include("ONLY when ALL requested dates fall outside HORIZON_CALENDAR")
+          expect(captured_instruction).to include("`needs_clarification: false` and `quick_replies: []`")
           expect(captured_instruction).not_to include("If the owner requests any date beyond")
         end
       end
@@ -539,6 +540,97 @@ RSpec.describe AiCopilotService do
           )
 
           expect(msg.needs_clarification?).to be(true)
+          expect(msg.proposed_changes).to eq([])
+          expect(chat_session.reload.active_proposal).to be_nil
+        end
+      end
+
+      it "recovers valid proposed_changes and clears quick_replies when Gemini sends contradictory needs_clarification: true on plan_slot with a declarative reply" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "He programado la Carne molida con papas para el almuerzo de mañana, Martes 15 dic.",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pon carne molida mañana en el almuerzo y lasaña el 15 de enero de 2027 en la cena"
+          )
+
+          expect(msg.intent).to eq("plan_slot")
+          expect(msg.needs_clarification?).to be(false)
+          expect(msg.quick_replies).to eq([])
+          expect(msg.proposed_changes.size).to eq(1)
+          expect(msg.proposed_changes.first).to include("date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id)
+          expect(msg.content).to include("Martes 15 dic")
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Viernes 15 ene", max_date: "Domingo 27 dic")
+          )
+          expect(chat_session.reload.active_proposal).to be_present
+          expect(chat_session.active_proposal.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15" ])
+        end
+      end
+
+      it "recovers valid proposed_changes on adjust_partial when needs_clarification is contradictorily true with a declarative reply" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "adjust_partial",
+            reply: "He preparado las opciones para el Martes 15 dic y el Miércoles 16 dic.",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id },
+              { "date" => "2026-12-16", "slot" => "dinner", "dish_id" => dish2.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Carne el martes almuerzo, pasta el miércoles cena y lasaña el 15 de enero"
+          )
+
+          expect(msg.intent).to eq("adjust_partial")
+          expect(msg.needs_clarification?).to be(false)
+          expect(msg.quick_replies).to eq([])
+          expect(msg.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15", "2026-12-16" ])
+          expect(chat_session.reload.active_proposal).to be_present
+        end
+      end
+
+      it "declines cleanly when contradictory needs_clarification: true contains only out-of-horizon proposed_changes" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "He programado la lasaña para el Viernes 15 ene.",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2027-01-15", "slot" => "dinner", "dish_id" => dish2.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Lasaña el 15 de enero de 2027 en la cena"
+          )
+
+          expect(msg.intent).to eq("decline_out_of_horizon")
+          expect(msg.needs_clarification?).to be(false)
+          expect(msg.quick_replies).to eq([])
           expect(msg.proposed_changes).to eq([])
           expect(chat_session.reload.active_proposal).to be_nil
         end
