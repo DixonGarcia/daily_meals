@@ -306,7 +306,445 @@ RSpec.describe AiCopilotService do
         expect(msg.proposed_changes.size).to eq(1)
         expect(msg.proposed_changes.first).to include("dish_id" => dish2.id, "new_dish_name" => nil)
         expect(msg.content).to include("Miércoles 16 dic")
-        expect(msg.content).to include(I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice", max_date: "Domingo 27 dic"))
+        expect(msg.content).to include(
+          I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Martes 5 ene", max_date: "Domingo 27 dic")
+        )
+      end
+    end
+
+    context "mixed in-horizon and out-of-horizon date requests (FIX-09)" do
+      it "instructs Gemini in the system prompt to propose valid dates and only decline when all dates are out of horizon" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          captured_instruction = nil
+          allow(gemini_client).to receive(:generate_intent_response) do |args|
+            captured_instruction = args[:system_instruction]
+            {
+              intent: "plan_slot",
+              reply: "Propongo Pasta boloñesa para la cena del Domingo 27 dic.",
+              needs_clarification: false,
+              quick_replies: [],
+              proposed_changes: [
+                { "date" => "2026-12-27", "slot" => "dinner", "dish_id" => dish2.id }
+              ],
+              new_dishes: [],
+              rules: [],
+              out_of_horizon_requests: [ "2026-12-28" ]
+            }
+          end
+
+          service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pasta el domingo 27 de diciembre y carne el lunes 28 de diciembre"
+          )
+
+          expect(captured_instruction).to include("MIXED-DATE REQUESTS")
+          expect(captured_instruction).to include("out_of_horizon_requests")
+          expect(captured_instruction).to include("2026-12-28")
+          expect(captured_instruction).to include("ONLY when ALL requested dates fall outside HORIZON_CALENDAR")
+          expect(captured_instruction).to include("`needs_clarification: false` and `quick_replies: []`")
+          expect(captured_instruction).not_to include("If the owner requests any date beyond")
+        end
+      end
+
+      it "reclassifies decline_out_of_horizon to plan_slot when 1 valid in-horizon change is present alongside an out-of-horizon date" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "decline_out_of_horizon",
+            reply: "Lo siento, solo puedo planificar hasta el Domingo 27 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-27", "slot" => "dinner", "dish_id" => dish2.id },
+              { "date" => "2026-12-28", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: []
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pasta el domingo 27 de diciembre y carne el lunes 28 de diciembre"
+          )
+
+          expect(msg.intent).to eq("plan_slot")
+          expect(msg.proposed_changes.size).to eq(1)
+          expect(msg.proposed_changes.first).to include("date" => "2026-12-27", "slot" => "dinner", "dish_id" => dish2.id)
+          expect(msg.content).to include("Domingo 27 dic")
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Lunes 28 dic", max_date: "Domingo 27 dic")
+          )
+          expect(chat_session.reload.active_proposal).to be_present
+          expect(chat_session.active_proposal.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-27" ])
+        end
+      end
+
+      it "reclassifies decline_out_of_horizon to adjust_partial when multiple valid changes are present alongside out-of-horizon dates" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "decline_out_of_horizon",
+            reply: "No puedo planificar enero.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id },
+              { "date" => "2026-12-27", "slot" => "dinner", "dish_id" => dish2.id },
+              { "date" => "2027-01-15", "slot" => "dinner", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: []
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Carne mañana, pasta el 27 dic y carne el 15 de enero"
+          )
+
+          expect(msg.intent).to eq("adjust_partial")
+          expect(msg.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15", "2026-12-27" ])
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Viernes 15 ene", max_date: "Domingo 27 dic")
+          )
+        end
+      end
+
+      it "appends the partial notice with omitted dates when Gemini omits invalid dates from proposed_changes and lists them in out_of_horizon_requests" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "Propongo Carne molida para el almuerzo del Martes 15 dic. No puedo planificar el 15 de enero.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pon carne molida mañana en el almuerzo y pasta el 15 de enero"
+          )
+
+          expect(msg.intent).to eq("plan_slot")
+          expect(msg.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15" ])
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Viernes 15 ene", max_date: "Domingo 27 dic")
+          )
+        end
+      end
+
+      it "keeps non-ISO date text in out_of_horizon_requests and ignores dates that are actually inside the horizon" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "Propongo Carne molida para el Martes 15 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2026-12-20", "dentro de un mes" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Carne mañana y lasaña dentro de un mes"
+          )
+
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "dentro de un mes", max_date: "Domingo 27 dic")
+          )
+          expect(msg.content).not_to include("Domingo 20 dic")
+        end
+      end
+
+      it "deduplicates omitted dates reported in both proposed_changes and out_of_horizon_requests" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "adjust_partial",
+            reply: "Propongo Pasta boloñesa para el Domingo 27 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-27", "slot" => "dinner", "dish_id" => dish2.id },
+              { "date" => "2026-12-28", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2026-12-28" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pasta el 27 dic y carne el 28 dic"
+          )
+
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Lunes 28 dic", max_date: "Domingo 27 dic")
+          )
+          expect(msg.content.scan("Lunes 28 dic").size).to eq(1)
+        end
+      end
+
+      it "still declines without a proposal when decline_out_of_horizon has no valid dates" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "decline_out_of_horizon",
+            reply: "Solo puedo planificar hasta el Domingo 27 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-28", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [
+              { "name" => "Lasaña", "categories" => [ "Dinner" ], "ingredients" => [] }
+            ],
+            rules: [],
+            out_of_horizon_requests: [ "2026-12-28" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Lasaña el 28 de diciembre"
+          )
+
+          expect(msg.intent).to eq("decline_out_of_horizon")
+          expect(msg.proposed_changes).to eq([])
+          expect(msg.proposed_dishes).to eq([])
+          expect(chat_session.reload.active_proposal).to be_nil
+        end
+      end
+
+      it "still blocks proposed_changes on clarification turns even when out_of_horizon_requests is present" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "Para el Martes 15 dic, ¿almuerzo o cena?",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Carne mañana y lasaña el 15 de enero"
+          )
+
+          expect(msg.needs_clarification?).to be(true)
+          expect(msg.proposed_changes).to eq([])
+          expect(chat_session.reload.active_proposal).to be_nil
+        end
+      end
+
+      it "recovers valid proposed_changes and clears quick_replies when Gemini sends contradictory needs_clarification: true on plan_slot with a declarative reply" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "He programado la Carne molida con papas para el almuerzo de mañana, Martes 15 dic.",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pon carne molida mañana en el almuerzo y lasaña el 15 de enero de 2027 en la cena"
+          )
+
+          expect(msg.intent).to eq("plan_slot")
+          expect(msg.needs_clarification?).to be(false)
+          expect(msg.quick_replies).to eq([])
+          expect(msg.proposed_changes.size).to eq(1)
+          expect(msg.proposed_changes.first).to include("date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id)
+          expect(msg.content).to include("Martes 15 dic")
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Viernes 15 ene", max_date: "Domingo 27 dic")
+          )
+          expect(chat_session.reload.active_proposal).to be_present
+          expect(chat_session.active_proposal.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15" ])
+        end
+      end
+
+      it "recovers valid proposed_changes on adjust_partial when needs_clarification is contradictorily true with a declarative reply" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "adjust_partial",
+            reply: "He preparado las opciones para el Martes 15 dic y el Miércoles 16 dic.",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish1.id },
+              { "date" => "2026-12-16", "slot" => "dinner", "dish_id" => dish2.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Carne el martes almuerzo, pasta el miércoles cena y lasaña el 15 de enero"
+          )
+
+          expect(msg.intent).to eq("adjust_partial")
+          expect(msg.needs_clarification?).to be(false)
+          expect(msg.quick_replies).to eq([])
+          expect(msg.proposed_changes.map { |c| c["date"] }).to eq([ "2026-12-15", "2026-12-16" ])
+          expect(chat_session.reload.active_proposal).to be_present
+        end
+      end
+
+      it "declines cleanly when contradictory needs_clarification: true contains only out-of-horizon proposed_changes" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "plan_slot",
+            reply: "He programado la lasaña para el Viernes 15 ene.",
+            needs_clarification: true,
+            quick_replies: [ "Almuerzo", "Cena" ],
+            proposed_changes: [
+              { "date" => "2027-01-15", "slot" => "dinner", "dish_id" => dish2.id }
+            ],
+            new_dishes: [],
+            rules: [],
+            out_of_horizon_requests: [ "2027-01-15" ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Lasaña el 15 de enero de 2027 en la cena"
+          )
+
+          expect(msg.intent).to eq("decline_out_of_horizon")
+          expect(msg.needs_clarification?).to be(false)
+          expect(msg.quick_replies).to eq([])
+          expect(msg.proposed_changes).to eq([])
+          expect(chat_session.reload.active_proposal).to be_nil
+        end
+      end
+
+      it "keeps valid day_exception rules while rejecting out-of-horizon day_exception rules and naming the omitted date" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "adjust_partial",
+            reply: "Anoté la salida del Jueves 17 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              {
+                "date" => "2026-12-17",
+                "slot" => "dinner",
+                "entry_type" => "exception",
+                "exception_kind" => "eating_out",
+                "exception_label" => "Fuera de casa"
+              }
+            ],
+            new_dishes: [],
+            rules: [
+              {
+                "action" => "add",
+                "kind" => "day_exception",
+                "date" => "2026-12-17",
+                "slot" => "dinner",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "El jueves cenamos fuera"
+              },
+              {
+                "action" => "add",
+                "kind" => "day_exception",
+                "date" => "2027-01-10",
+                "slot" => "all_day",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "El 10 de enero comemos fuera"
+              }
+            ]
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "El jueves 17 cenamos fuera y el 10 de enero también"
+          )
+
+          expect(msg.rules.size).to eq(1)
+          expect(msg.rules.first["date"]).to eq("2026-12-17")
+          expect(chat_session.reload.conversation_rules.size).to eq(1)
+          expect(msg.content).to include(
+            I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates", dates: "Domingo 10 ene", max_date: "Domingo 27 dic")
+          )
+        end
+      end
+
+      it "still enforces AllergenGuard on valid in-horizon rows in a mixed-horizon turn and preserves the allergen notice" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          HouseholdSetting.current.update!(diet_guidelines: "Alergia: camarón")
+          shrimp_dish = Dish.create!(name: "Arroz con camarones", categories: [ "Lunch" ])
+
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "decline_out_of_horizon",
+            reply: "Propongo arroz con camarones el Martes 15 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => shrimp_dish.id },
+              { "date" => "2026-12-28", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: []
+          })
+
+          msg = service_with_client.converse!(
+            session: chat_session,
+            user_message: "Arroz con camarones mañana y carne el 28 de diciembre"
+          )
+
+          expect(msg.proposed_changes).to eq([])
+          expect(msg.content).to include("camarón")
+          expect(chat_session.reload.active_proposal).to be_nil
+        end
+      end
+
+      it "never writes MealPlan records for out-of-horizon dates when applying the resulting partial proposal" do
+        travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
+          allow(gemini_client).to receive(:generate_intent_response).and_return({
+            intent: "decline_out_of_horizon",
+            reply: "Solo hasta el Domingo 27 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-27", "slot" => "dinner", "dish_id" => dish2.id },
+              { "date" => "2026-12-28", "slot" => "lunch", "dish_id" => dish1.id }
+            ],
+            new_dishes: [],
+            rules: []
+          })
+
+          service_with_client.converse!(
+            session: chat_session,
+            user_message: "Pasta el 27 dic y carne el 28 dic"
+          )
+
+          proposal = chat_session.reload.active_proposal
+          expect(proposal).to be_present
+          result = AiProposalService.new.apply!(proposal: proposal)
+          expect(result[:applied]).to be(true)
+          expect(MealPlan.find_by(date: Date.new(2026, 12, 27))&.dinner_dish).to eq(dish2)
+          expect(MealPlan.where("date > ?", Date.new(2026, 12, 27)).count).to eq(0)
+        end
       end
     end
 
