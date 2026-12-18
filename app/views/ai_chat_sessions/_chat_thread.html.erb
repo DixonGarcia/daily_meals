@@ -23,6 +23,10 @@
         <%= render "ai_chat_sessions/proposal_history_pill", proposal: proposal %>
       <% end %>
 
+      <% if msg.assistant? && msg.profile_suggestions? %>
+        <%= render "ai_chat_sessions/profile_suggestions_card", message: msg, chat_session: chat_session %>
+      <% end %>
+
       <% if quick_reply_options.any? %>
         <div class="copilot-quick-replies-strip" role="group" aria-label="<%= t('ai_chat_sessions.quick_replies_aria') %>">
           <% quick_reply_options.each do |reply_label| %>

@@ -301,6 +301,8 @@ module Agents
       scope = scope.for_category(category) if Dish::CATEGORIES.include?(category)
 
       dishes = scope.to_a
+      allergen_guard = AllergenGuard.new
+      dishes = allergen_guard.filter_dishes(dishes) if allergen_guard.allergens?
 
       query = args["query"].to_s.strip.downcase
       if query.present?

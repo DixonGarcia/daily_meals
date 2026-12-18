@@ -54,6 +54,8 @@ Rails.application.routes.draw do
       patch :back_to_discussion
       delete :remove_shortlist_item
       delete :remove_rule
+      post :accept_profile_suggestion
+      post :dismiss_profile_suggestion
       post :apply_pantry
       delete :discard_pantry
       post :undo_pantry

@@ -48,4 +48,34 @@ RSpec.describe HouseholdSetting, type: :model do
       expect(existing.guidelines_present?).to be(true)
     end
   end
+
+  describe "#append_diet_guideline! and #includes_guideline?" do
+    it "appends prefixed lines idempotently and detects duplicates accent-insensitively" do
+      setting = described_class.create!(servings_multiplier: 2, diet_guidelines: "Plan 2172 kcal")
+
+      expect(setting.append_diet_guideline!(kind: "allergy", text: "camarón")).to be(true)
+      expect(setting.reload.diet_guidelines).to eq("Plan 2172 kcal\nAlergia: camarón")
+
+      expect(setting.includes_guideline?(kind: "allergy", text: "CAMARON")).to be(true)
+      expect(setting.append_diet_guideline!(kind: "allergy", text: "camaron")).to be(false)
+
+      expect(setting.append_diet_guideline!(kind: "preparation", text: "el pescado solo al horno")).to be(true)
+      expect(setting.reload.diet_guideline_lines).to eq([
+        "Plan 2172 kcal",
+        "Alergia: camarón",
+        "Preparación: el pescado solo al horno"
+      ])
+    end
+
+    it "collapses embedded newlines and detects allergies inside comma/conjunction lists" do
+      setting = described_class.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón, maní y nueces")
+
+      expect(setting.includes_guideline?(kind: "allergy", text: "camarón")).to be(true)
+      expect(setting.includes_guideline?(kind: "allergy", text: "al maní")).to be(true)
+      expect(setting.includes_guideline?(kind: "allergy", text: "almendras")).to be(false)
+
+      expect(setting.append_diet_guideline!(kind: "preparation", text: "el pescado\nsolo al horno")).to be(true)
+      expect(setting.reload.diet_guideline_lines).to include("Preparación: el pescado solo al horno")
+    end
+  end
 end

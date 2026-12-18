@@ -1,0 +1,60 @@
+<% suggestions = message.profile_suggestions_list %>
+<% return if suggestions.empty? %>
+
+<div class="profile-suggestions-card"
+     role="region"
+     aria-label="<%= t('ai_chat_sessions.profile_suggestions.card_aria') %>"
+     data-profile-suggestions-message-id="<%= message.id %>">
+  <% if suggestions.any? { |s| s["status"] == "pending" } %>
+    <div class="profile-suggestions-header">
+      <span class="profile-suggestions-title"><%= t('ai_chat_sessions.profile_suggestions.card_title') %></span>
+    </div>
+  <% end %>
+
+  <div class="profile-suggestions-list">
+    <% suggestions.each do |suggestion| %>
+      <% kind = suggestion["kind"].to_s %>
+      <% status = suggestion["status"].to_s %>
+      <% if status == "pending" %>
+        <div class="profile-suggestion-item is-<%= kind %>" data-suggestion-id="<%= suggestion['id'] %>">
+          <div class="profile-suggestion-body">
+            <span class="profile-suggestion-kind-badge is-<%= kind %>">
+              <%= t("ai_chat_sessions.profile_suggestions.kinds.#{kind}") %>
+            </span>
+            <span class="profile-suggestion-text"><%= suggestion["text"] %></span>
+            <% if kind == "allergy" %>
+              <p class="profile-suggestion-strict-note">
+                <%= t("ai_chat_sessions.profile_suggestions.allergy_strict_note") %>
+              </p>
+            <% end %>
+          </div>
+
+          <div class="profile-suggestion-actions">
+            <% accept_data = kind == "allergy" ? { confirm: t("ai_chat_sessions.profile_suggestions.allergy_confirm", text: suggestion["text"]) } : {} %>
+            <%= button_to t("ai_chat_sessions.profile_suggestions.accept_button"),
+                          accept_profile_suggestion_ai_chat_session_path(chat_session),
+                          method: :post,
+                          params: { message_id: message.id, suggestion_id: suggestion["id"] },
+                          class: "profile-suggestion-accept-btn",
+                          form_class: "profile-suggestion-action-form",
+                          data: accept_data %>
+            <%= button_to t("ai_chat_sessions.profile_suggestions.dismiss_button"),
+                          dismiss_profile_suggestion_ai_chat_session_path(chat_session),
+                          method: :post,
+                          params: { message_id: message.id, suggestion_id: suggestion["id"] },
+                          class: "profile-suggestion-dismiss-btn",
+                          form_class: "profile-suggestion-action-form" %>
+          </div>
+        </div>
+      <% elsif status == "accepted" %>
+        <div class="profile-suggestion-resolved is-accepted" data-suggestion-id="<%= suggestion['id'] %>">
+          <%= t("ai_chat_sessions.profile_suggestions.accepted_status", line: suggestion["formatted_line"]) %>
+        </div>
+      <% else %>
+        <div class="profile-suggestion-resolved is-dismissed" data-suggestion-id="<%= suggestion['id'] %>">
+          <%= t("ai_chat_sessions.profile_suggestions.dismissed_status", text: suggestion["text"]) %>
+        </div>
+      <% end %>
+    <% end %>
+  </div>
+</div>
