@@ -470,12 +470,37 @@ class AiCopilotService
           "ai_chat_sessions.intent.out_of_horizon_decline",
           max_date: horizon.format_spanish_date(horizon.end_date)
         )
-      elsif rejected_out_of_horizon || rule_out_of_horizon
-        notice = I18n.t(
-          "ai_chat_sessions.intent.partial_out_of_horizon_notice",
-          max_date: horizon.format_spanish_date(horizon.end_date)
+      else
+        if rejected_out_of_horizon || rule_out_of_horizon
+          notice = I18n.t(
+            "ai_chat_sessions.intent.partial_out_of_horizon_notice",
+            max_date: horizon.format_spanish_date(horizon.end_date)
+          )
+          reply = reply.blank? ? notice : "#{reply}\n#{notice}"
+        end
+
+        derived_rules = derive_missing_exception_rules(
+          sanitized_changes,
+          existing_turn_rules: rules,
+          session_rules: session&.active_conversation_rules
         )
-        reply = reply.blank? ? notice : "#{reply}\n#{notice}"
+        rules = rules + derived_rules if derived_rules.any?
+
+        exception_guard_result = filter_active_exception_slots(
+          proposed_changes: sanitized_changes,
+          new_dishes: new_dishes,
+          session_rules: session&.active_conversation_rules,
+          turn_rules: rules
+        )
+        sanitized_changes = exception_guard_result[:proposed_changes]
+        new_dishes = exception_guard_result[:new_dishes]
+        if exception_guard_result[:blocked_rule_labels].any?
+          exception_notice = I18n.t(
+            "ai_chat_sessions.rules.exception_slot_blocked_notice",
+            rules: exception_guard_result[:blocked_rule_labels].join(", ")
+          )
+          reply = reply.blank? ? exception_notice : "#{reply}\n#{exception_notice}"
+        end
       end
     end
 
@@ -826,9 +851,10 @@ class AiCopilotService
       - Capture any explicit dietary/planning preferences mentioned by the owner in `rules` (`scope: "temporary"` or `"permanent"`).
 
       CONVERSATION RULES & EXCEPTIONS (respect ACTIVE_CONVERSATION_RULES on EVERY turn):
-      - Day/slot exceptions (e.g. "el jueves comemos fuera", "el viernes pedimos pizza para cenar"):
-        1. Emit in `rules` with `action: "add"`, `kind: "day_exception"`, `date` (YYYY-MM-DD in HORIZON_CALENDAR), `slot` ("all_day", "lunch", or "dinner"), `exception_kind` ("eating_out", "delivery", or "other"), short Spanish `label` (e.g. "Fuera de casa", "Pedido · Pizza"), and `text`.
+      - MANDATORY PAIRING for day/slot exceptions (e.g. "el jueves comemos fuera", "el viernes pedimos pizza para cenar", even when combined with dish requests or allergy/preference statements in the same message):
+        1. ALWAYS emit a matching `day_exception` entry in `rules` with `action: "add"`, `kind: "day_exception"`, `date` (YYYY-MM-DD in HORIZON_CALENDAR), `slot` ("all_day", "lunch", or "dinner"), `exception_kind` ("eating_out", "delivery", or "other"), short Spanish `label` (e.g. "Fuera de casa", "Pedido · Pizza"), and `text`. NEVER return `rules: []` when `proposed_changes` contains an `entry_type: "exception"` row.
         2. Emit the affected slot(s) in `proposed_changes` with `entry_type: "exception"`, `exception_kind`, `exception_label`, `dish_id: null`, `new_dish_name: null` (NEVER assign a cooked dish to an exception slot).
+      - Respect EVERY active `day_exception` in ACTIVE_CONVERSATION_RULES on later turns: NEVER propose a cooked dish on a date/slot covered by an active `day_exception` unless the owner explicitly asks to remove or undo that exception (in which case emit `action: "remove"` with its `rule_id`).
       - Week-wide constraints (e.g. "esta semana sin cerdo", "sin mariscos esta semana"):
         1. Emit in `rules` with `action: "add"`, `kind: "week_constraint"`, short Spanish `label` (e.g. "Sin cerdo"), and `text`.
         2. Strictly respect every active `week_constraint` in ACTIVE_CONVERSATION_RULES across all initial and refined proposals.
@@ -1118,6 +1144,155 @@ class AiCopilotService
     end.uniq
 
     [ sanitized_rules, rejected_out_of_horizon ]
+  end
+
+  # Derives missing `day_exception` conversation rules from exception rows in `proposed_changes`
+  # when Gemini omits them (e.g. mixed dish + exception prompts returning `rules: []`).
+  # Skips slots already covered by Gemini's rules or active session rules (without downgrading
+  # an identical `all_day` rule) and slots explicitly removed in the same turn. Collapses
+  # matching lunch + dinner exceptions on the same date into a single `all_day` rule.
+  #
+  # @param proposed_changes [Array<Hash>] Sanitized date-anchored slot changes.
+  # @param existing_turn_rules [Array<Hash>] Sanitized rules emitted by Gemini in this turn.
+  # @param session_rules [Array<Hash>, nil] Active conversation rules currently persisted on the session.
+  # @return [Array<Hash>] Additional normalized `day_exception` rule hashes to append.
+  def derive_missing_exception_rules(proposed_changes, existing_turn_rules:, session_rules:)
+    exception_rows = Array(proposed_changes).select { |c| c["entry_type"] == "exception" }
+    return [] if exception_rows.empty?
+
+    removed_ids = Array(existing_turn_rules)
+                    .select { |r| r["action"] == "remove" }
+                    .map { |r| r["rule_id"].to_s }
+                    .to_set
+    turn_day_exceptions = Array(existing_turn_rules).select do |r|
+      r["action"] != "remove" && r["kind"] == "day_exception"
+    end
+    active_session_exceptions = Array(session_rules).select do |r|
+      r.is_a?(Hash) && r["kind"] == "day_exception" && !removed_ids.include?(r["id"].to_s)
+    end
+
+    uncovered_rows = exception_rows.reject do |row|
+      date = row["date"]
+      slot = row["slot"]
+      exc_kind = row["exception_kind"]
+      exc_label_down = row["exception_label"].to_s.strip.downcase
+
+      removed_in_turn = removed_ids.include?("rule-exc-#{date}-#{slot}") ||
+                        removed_ids.include?("rule-exc-#{date}-all_day")
+      covered_by_turn = turn_day_exceptions.any? do |r|
+        r["date"] == date && (r["slot"] == slot || r["slot"] == "all_day")
+      end
+      covered_by_session = active_session_exceptions.any? do |r|
+        r["date"] == date &&
+          (r["slot"] == slot || r["slot"] == "all_day") &&
+          r["exception_kind"] == exc_kind &&
+          r["label"].to_s.strip.downcase == exc_label_down
+      end
+
+      removed_in_turn || covered_by_turn || covered_by_session
+    end
+
+    return [] if uncovered_rows.empty?
+
+    uncovered_rows.group_by { |row| row["date"] }.flat_map do |date, rows|
+      lunch_row = rows.find { |r| r["slot"] == "lunch" }
+      dinner_row = rows.find { |r| r["slot"] == "dinner" }
+
+      if lunch_row && dinner_row &&
+         lunch_row["exception_kind"] == dinner_row["exception_kind"] &&
+         lunch_row["exception_label"].to_s.strip.downcase == dinner_row["exception_label"].to_s.strip.downcase
+        [ build_derived_day_exception_rule(lunch_row, date: date, slot: "all_day") ]
+      else
+        rows.map { |row| build_derived_day_exception_rule(row, date: date, slot: row["slot"]) }
+      end
+    end
+  end
+
+  # Builds a normalized `day_exception` rule hash from a sanitized exception row.
+  #
+  # @param row [Hash]
+  # @param date [String] ISO-8601 date.
+  # @param slot [String] "all_day", "lunch", or "dinner".
+  # @return [Hash]
+  def build_derived_day_exception_rule(row, date:, slot:)
+    exc_kind = row["exception_kind"]
+    exc_label = row["exception_label"].to_s.strip.presence || MealPlan.default_exception_label(exc_kind)
+    date_label = row["date_label"].to_s.strip
+    text = (date_label.present? ? "#{date_label} · #{exc_label}" : exc_label)
+             .truncate(ConversationRuleManager::MAX_TEXT_LENGTH, omission: "")
+
+    {
+      "action" => "add",
+      "kind" => "day_exception",
+      "date" => date,
+      "slot" => slot,
+      "exception_kind" => exc_kind,
+      "label" => exc_label,
+      "text" => text
+    }
+  end
+
+  # Deterministically strips proposed dish rows targeting any date/slot covered by an effective
+  # active `day_exception` rule (persisted session rules minus same-turn removals plus same-turn
+  # additions), pruning any newly proposed dishes left orphaned by the removal.
+  #
+  # @param proposed_changes [Array<Hash>]
+  # @param new_dishes [Array<Hash>]
+  # @param session_rules [Array<Hash>, nil]
+  # @param turn_rules [Array<Hash>]
+  # @return [Hash] Hash with :proposed_changes, :new_dishes, and :blocked_rule_labels.
+  def filter_active_exception_slots(proposed_changes:, new_dishes:, session_rules:, turn_rules:)
+    return { proposed_changes: proposed_changes, new_dishes: new_dishes, blocked_rule_labels: [] } if proposed_changes.empty?
+
+    removed_ids = Array(turn_rules)
+                    .select { |r| r["action"] == "remove" }
+                    .map { |r| r["rule_id"].to_s }
+                    .to_set
+
+    effective_exceptions = Array(turn_rules).select do |r|
+      r.is_a?(Hash) && r["action"] != "remove" && r["kind"] == "day_exception"
+    end
+    effective_exceptions += Array(session_rules).select do |r|
+      r.is_a?(Hash) && r["kind"] == "day_exception" && !removed_ids.include?(r["id"].to_s)
+    end
+
+    return { proposed_changes: proposed_changes, new_dishes: new_dishes, blocked_rule_labels: [] } if effective_exceptions.empty?
+
+    kept_changes = []
+    blocked_rule_labels = []
+
+    proposed_changes.each do |change|
+      if change["entry_type"] == "exception"
+        kept_changes << change
+        next
+      end
+
+      matching_rule = effective_exceptions.find do |rule|
+        rule["date"] == change["date"] && (rule["slot"] == "all_day" || rule["slot"] == change["slot"])
+      end
+
+      if matching_rule
+        blocked_rule_labels << ConversationRuleManager.chip_label(matching_rule)
+      else
+        kept_changes << change
+      end
+    end
+
+    return { proposed_changes: kept_changes, new_dishes: new_dishes, blocked_rule_labels: [] } if blocked_rule_labels.empty?
+
+    referenced_ids = kept_changes.filter_map { |c| c["new_dish_id"].to_s.strip.presence }.to_set
+    referenced_names = kept_changes.filter_map { |c| c["new_dish_name"].to_s.strip.downcase.presence }.to_set
+    kept_new_dishes = Array(new_dishes).select do |dish|
+      dish_id = dish["id"].to_s.strip.presence
+      dish_name = dish["name"].to_s.strip.downcase
+      (dish_id && referenced_ids.include?(dish_id)) || referenced_names.include?(dish_name)
+    end
+
+    {
+      proposed_changes: kept_changes,
+      new_dishes: kept_new_dishes,
+      blocked_rule_labels: blocked_rule_labels.uniq
+    }
   end
 
   # Builds a transitional weekday-keyed proposed_plan array for a given week from date-anchored

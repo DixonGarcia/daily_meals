@@ -236,7 +236,7 @@ class GeminiClient
       },
       rules: {
         type: "ARRAY",
-        description: "Optional temporary or permanent household meal preferences mentioned by the owner.",
+        description: "Active conversation rules (day_exception, week_constraint) added or removed on this turn. MUST include a matching day_exception rule for EVERY exception row emitted in proposed_changes, even when the message also requests dishes or states lasting preferences.",
         items: RULE_ITEM_SCHEMA
       },
       profile_suggestions: {
