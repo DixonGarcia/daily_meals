@@ -204,14 +204,17 @@ RSpec.describe "Pantry::Items", type: :request do
       expect(response).to redirect_to(new_session_path)
 
       post pantry_items_path, params: { pantry_item: { name: "Intruso", stock_status: "in_stock" } }, as: :json
-      expect(response).to redirect_to(new_session_path)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["redirect_url"]).to eq(new_session_path)
 
       patch pantry_item_path(item), params: { pantry_item: { stock_status: "low" } }, as: :json
-      expect(response).to redirect_to(new_session_path)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["redirect_url"]).to eq(new_session_path)
       expect(item.reload.stock_status).to eq("in_stock")
 
       delete pantry_item_path(item), as: :json
-      expect(response).to redirect_to(new_session_path)
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.parsed_body["redirect_url"]).to eq(new_session_path)
       expect(PantryItem.exists?(item.id)).to be(true)
     end
   end

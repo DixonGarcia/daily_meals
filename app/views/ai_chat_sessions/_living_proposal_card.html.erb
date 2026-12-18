@@ -1,10 +1,12 @@
 <% changes = Array(proposal.proposed_changes) %>
+<% selected_count = proposal.selected_changes_count %>
 <% new_dishes = Array(proposal.proposed_dishes) %>
 <% apply_form_id = "living-proposal-apply-form-#{proposal.id}" %>
 
 <div id="living-proposal-card-<%= proposal.id %>"
      class="living-proposal-card"
      data-proposal-id="<%= proposal.id %>"
+     data-toggle-url="<%= toggle_change_ai_chat_session_proposal_path(chat_session, proposal) %>"
      data-singular-count="<%= t('ai_chat_sessions.proposals.selected_count.one') %>"
      data-plural-count="<%= t('ai_chat_sessions.proposals.selected_count.other', count: '__COUNT__') %>"
      data-singular-cta="<%= t('ai_chat_sessions.proposals.apply_button.one') %>"
@@ -14,7 +16,7 @@
       <span class="living-proposal-title"><%= t("ai_chat_sessions.proposals.card_title") %></span>
       <% if changes.any? %>
         <span class="living-proposal-count-pill" data-proposal-count>
-          <%= t("ai_chat_sessions.proposals.selected_count", count: changes.size) %>
+          <%= t("ai_chat_sessions.proposals.selected_count", count: selected_count) %>
         </span>
       <% end %>
     </div>
@@ -34,7 +36,7 @@
           <% dish_name = (dish["name"] || dish[:name]).to_s %>
           <% dish_cats = Array(dish["categories"] || dish[:categories]).reject(&:blank?) %>
           <% dish_ings = Array(dish["ingredients"] || dish[:ingredients]) %>
-          <div class="living-proposal-new-dish-item">
+          <div class="living-proposal-new-dish-item" data-dish-id="<%= dish_id %>" data-dish-name="<%= dish_name.downcase %>">
             <div class="living-proposal-new-dish-row">
               <div class="living-proposal-new-dish-info">
                 <span class="living-proposal-new-badge"><%= t("ai_chat_sessions.proposals.new_dish_badge") %></span>
@@ -49,7 +51,7 @@
                             remove_new_dish_ai_chat_session_proposal_path(chat_session, proposal, dish_id: dish_id),
                             method: :delete,
                             class: "btn-living-proposal-remove-dish",
-                            form_class: "living-proposal-inline-form",
+                            form_class: "living-proposal-inline-form living-proposal-remove-dish-form",
                             aria: { label: t("ai_chat_sessions.proposals.remove_new_dish_aria", name: dish_name) } %>
             </div>
             <% if dish_ings.any? %>
@@ -82,16 +84,20 @@
       <div class="living-proposal-rows">
         <% changes.each do |change| %>
           <% change_id = change["change_id"].to_s %>
+          <% is_selected = change["selected"] != false %>
           <% slot_label = change["slot"] == "lunch" ? t("meal_plans.index.lunch") : t("meal_plans.index.dinner") %>
           <% date_label = change["date_label"].presence || change["date"].to_s %>
           <% is_exception = change["entry_type"] == "exception" || change["exception_kind"].present? %>
           <% is_new = !is_exception && change["dish_id"].blank? %>
-          <label class="living-proposal-row<%= ' is-exception' if is_exception %>" data-change-id="<%= change_id %>">
+          <label class="living-proposal-row<%= ' is-exception' if is_exception %><%= ' is-unchecked' unless is_selected %>"
+                 data-change-id="<%= change_id %>"
+                 data-new-dish-id="<%= change['new_dish_id'] %>"
+                 data-new-dish-name="<%= change['new_dish_name'].to_s.downcase %>">
             <input type="checkbox"
                    name="change_ids[]"
                    value="<%= change_id %>"
                    class="living-proposal-checkbox"
-                   checked>
+                   <%= "checked" if is_selected %>>
             <div class="living-proposal-row-body">
               <span class="living-proposal-row-meta"><%= date_label %> · <%= slot_label %></span>
               <span class="living-proposal-row-dish">
@@ -112,9 +118,12 @@
     <% end %>
 
     <div class="living-proposal-actions">
-      <button type="submit" class="btn-living-proposal-apply" data-proposal-submit>
+      <button type="submit"
+              class="btn-living-proposal-apply"
+              data-proposal-submit
+              <%= "disabled" if changes.any? && selected_count.zero? %>>
         <% if changes.any? %>
-          <%= t("ai_chat_sessions.proposals.apply_button", count: changes.size) %>
+          <%= t("ai_chat_sessions.proposals.apply_button", count: selected_count) %>
         <% else %>
           <%= t("ai_chat_sessions.proposals.apply_dishes_only_button") %>
         <% end %>

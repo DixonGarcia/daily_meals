@@ -3,8 +3,8 @@
 class AiChatMessagesController < ApplicationController
   rate_limit to: 15, within: 5.minutes, only: :create, with: -> {
     respond_to do |format|
-      format.json { render json: { error: t("ai_chat_messages.controller.rate_limited") }, status: :too_many_requests }
       format.html { redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited") }
+      format.json { render json: { ok: false, error: t("ai_chat_messages.controller.rate_limited") }, status: :too_many_requests }
     end
   }
 
@@ -37,7 +37,7 @@ class AiChatMessagesController < ApplicationController
 
     content = msg_params[:content].to_s.strip
     if content.blank?
-      redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.blank_message")
+      render_menu_error(t("ai_chat_messages.controller.blank_message"), status: :unprocessable_content)
       return
     end
 
@@ -63,11 +63,72 @@ class AiChatMessagesController < ApplicationController
       target_week: msg_params[:target_week]
     )
 
-    redirect_to ai_chat_path
+    respond_to do |format|
+      format.html { redirect_to ai_chat_path }
+      format.json { render json: menu_workspace_payload(chat_session.reload), status: :ok }
+    end
   rescue GeminiClient::ConfigurationError
-    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.missing_api_key")
+    render_menu_error(t("ai_chat_messages.controller.missing_api_key"), status: :service_unavailable)
   rescue GeminiClient::ApiError
-    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.api_error")
+    render_menu_error(t("ai_chat_messages.controller.api_error"), status: :bad_gateway)
+  end
+
+  # Builds the JSON response payload with server-rendered HTML fragments for an async menu turn.
+  #
+  # @param chat_session [AiChatSession]
+  # @return [Hash]
+  def menu_workspace_payload(chat_session)
+    messages = chat_session.ai_chat_messages.to_a
+    proposals = chat_session.ai_chat_proposals.to_a
+    active_proposal = proposals.find(&:active?)
+    proposals_by_message_id = proposals.select(&:ai_chat_message_id).group_by(&:ai_chat_message_id)
+    unattached_proposals = proposals.select { |p| p.ai_chat_message_id.nil? }
+
+    thread_html = render_to_string(
+      partial: "ai_chat_sessions/chat_thread",
+      formats: [ :html ],
+      locals: {
+        chat_session: chat_session,
+        messages: messages,
+        proposals_by_message_id: proposals_by_message_id,
+        unattached_proposals: unattached_proposals
+      }
+    )
+    rules_strip_html = render_to_string(
+      partial: "ai_chat_sessions/rules_strip",
+      formats: [ :html ],
+      locals: {
+        chat_session: chat_session,
+        active_rules: chat_session.active_conversation_rules
+      }
+    )
+    pending_bar_html = render_to_string(
+      partial: "ai_chat_sessions/pending_jump_bar",
+      formats: [ :html ],
+      locals: { active_proposal: active_proposal }
+    )
+
+    {
+      ok: true,
+      thread_html: thread_html,
+      rules_strip_html: rules_strip_html,
+      pending_bar_html: pending_bar_html,
+      has_active_proposal: active_proposal.present?,
+      active_proposal_id: active_proposal&.id,
+      composer_placeholder: active_proposal.present? ? t("ai_chat_sessions.refinement_placeholder") : t("ai_chat_sessions.message_placeholder")
+    }
+  end
+
+  # Renders a menu message error in JSON or redirects back to menu chat for HTML.
+  #
+  # @param message [String]
+  # @param status [Symbol]
+  # @return [void]
+  def render_menu_error(message, status:)
+    respond_to do |format|
+      format.html { redirect_to ai_chat_path, alert: message }
+      format.json { render json: { ok: false, error: message }, status: status }
+    end
   end
 
   # Processes a pantry inventory text or multipart voice note turn.
@@ -92,8 +153,8 @@ class AiChatMessagesController < ApplicationController
     )
 
     respond_to do |format|
-      format.json { render json: { ok: true, redirect_url: ai_chat_path(mode: "pantry") }, status: :ok }
       format.html { redirect_to ai_chat_path(mode: "pantry") }
+      format.json { render json: { ok: true, redirect_url: ai_chat_path(mode: "pantry") }, status: :ok }
     end
   rescue PantryCopilotService::InvalidAudioError
     render_pantry_error(t("ai_chat_sessions.pantry.mic_invalid_audio"), status: :unprocessable_content)
@@ -110,8 +171,8 @@ class AiChatMessagesController < ApplicationController
   # @return [void]
   def render_pantry_error(message, status:)
     respond_to do |format|
-      format.json { render json: { ok: false, error: message }, status: status }
       format.html { redirect_to ai_chat_path(mode: "pantry"), alert: message }
+      format.json { render json: { ok: false, error: message }, status: status }
     end
   end
 end

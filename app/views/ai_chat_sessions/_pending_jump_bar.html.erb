@@ -1,0 +1,23 @@
+<% if active_proposal.present? %>
+  <% selected_changes_count = active_proposal.selected_changes_count %>
+  <% has_changes = active_proposal.changes? %>
+  <div id="copilot-pending-jump-bar"
+       class="copilot-pending-jump-bar"
+       role="region"
+       aria-label="<%= t('ai_chat_sessions.pending_bar.aria') %>"
+       data-target-card-id="living-proposal-card-<%= active_proposal.id %>"
+       data-singular-label="<%= t('ai_chat_sessions.pending_bar.label.one') %>"
+       data-plural-label="<%= t('ai_chat_sessions.pending_bar.label.other', count: '__COUNT__') %>"
+       hidden>
+    <span class="copilot-pending-jump-text" data-pending-jump-text>
+      <% if has_changes %>
+        <%= t('ai_chat_sessions.pending_bar.label', count: selected_changes_count) %>
+      <% else %>
+        <%= t('ai_chat_sessions.pending_bar.dishes_only') %>
+      <% end %>
+    </span>
+    <button type="button" id="copilot-pending-jump-btn" class="copilot-pending-jump-btn">
+      <%= t('ai_chat_sessions.pending_bar.view_button') %>
+    </button>
+  </div>
+<% end %>

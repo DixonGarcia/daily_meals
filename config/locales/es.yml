@@ -266,6 +266,12 @@ es:
     refinement_placeholder: "Ej. Cambia la cena del miércoles por algo más rápido..."
     send_button: "Enviar"
     sending_button: "Enviando..."
+    async:
+      thinking: "Pensando…"
+      send_failed_badge: "No se envió"
+      retry_button: "Reintentar"
+      generic_error: "No se pudo enviar el mensaje. Intenta de nuevo."
+      action_error: "No se pudo guardar el cambio. Intenta de nuevo."
     mode_menu: "Menú"
     mode_pantry: "Despensa"
     mode_switcher_aria: "Cambiar modo del asistente IA"
@@ -312,6 +318,7 @@ es:
       discarded_notice: "Propuesta descartada."
       new_dish_removed_notice: "Plato nuevo quitado de la propuesta."
       not_active_alert: "Esta propuesta ya no está activa."
+      change_not_found_alert: "No se encontró ese cambio en la propuesta."
       exception_badge: "Sin compras"
     rules:
       strip_aria: "Reglas activas de esta conversación"

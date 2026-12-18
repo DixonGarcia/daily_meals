@@ -26,6 +26,7 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 - [x] **FEAT-27**: Living Proposal & In-Place Refinement (Epic `#19` / Slice B)
 - [x] **FEAT-28**: Conversation Exceptions Persisted to Calendar & Shopping List (Epic `#19` / Slice C)
 - [x] **FEAT-29**: Conversational AI Chat UI — Embedded Proposal Card, Rule Chips & Quick Replies (Epic `#19` / Slice D)
+- [x] **FEAT-30**: Async Chat Send with Locked Input & In-Place Micro-Actions (Epic `#19` / Slice E)
 
 *(The original `FEAT-18` backlog placeholder — Persistent Pantry & Fridge Inventory + server-backed shopping list check-offs — moved to **FEAT-19** and **Phase 2** below and expanded with voice-enabled chat.)*
 
