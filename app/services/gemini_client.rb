@@ -213,7 +213,7 @@ class GeminiClient
       },
       reply: {
         type: "STRING",
-        description: "Friendly, concise Spanish reply. Always echo the exact resolved Spanish date (e.g. 'Martes 15 dic') whenever acting on or clarifying a date."
+        description: "Friendly, concise Spanish reply. Always echo the exact resolved Spanish date (e.g. 'Martes 15 dic') whenever acting on or clarifying a date. Never claim you saved, added, or recorded an allergy, dislike, or preparation preference in the diet profile — emitting profile_suggestions only leaves them pending user confirmation in the card below."
       },
       needs_clarification: {
         type: "BOOLEAN",
@@ -241,7 +241,7 @@ class GeminiClient
       },
       profile_suggestions: {
         type: "ARRAY",
-        description: "Optional lasting household diet preferences (allergy, dislike, preparation) stated by the owner to offer saving once to the diet profile. MUST be empty for one-off situations ('hoy no tengo...', 'esta semana sin...').",
+        description: "Optional lasting household diet preferences (allergy, dislike, preparation) stated by the owner to offer saving once to the diet profile. Emitting items here does NOT save them — they remain pending until the owner taps 'Sí, guardar' (and confirms allergies) in the card. MUST be empty for one-off situations ('hoy no tengo...', 'esta semana sin...').",
         items: PROFILE_SUGGESTION_ITEM_SCHEMA
       }
     },
