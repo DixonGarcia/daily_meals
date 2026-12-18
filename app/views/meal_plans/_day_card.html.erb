@@ -21,10 +21,14 @@
 
   <% if authenticated? && view_mode == "week" %>
     <% lunch_skipped = plan.lunch_dish_id.present? && !plan.lunch_cooked? %>
-    <div class="meal-slot meal-slot-spaced<%= ' meal-slot-skipped' if lunch_skipped %>">
+    <% lunch_exception = plan.lunch_exception? %>
+    <% lunch_exception_label = plan.slot_exception_label("lunch") %>
+    <div class="meal-slot meal-slot-spaced<%= ' meal-slot-skipped' if lunch_skipped %><%= ' meal-slot-exception' if lunch_exception %>">
       <div class="week-slot-header">
         <span class="meal-label"><%= t('meal_plans.index.lunch') %></span>
-        <% if plan.lunch_dish_id.present? %>
+        <% if lunch_exception %>
+          <span class="week-slot-exception-pill"><%= lunch_exception_label %></span>
+        <% elsif plan.lunch_dish_id.present? %>
           <label class="week-slot-status-toggle">
             <%= hidden_field_tag "days[#{date.iso8601}][lunch_cooked]", "1", id: nil %>
             <%= check_box_tag "days[#{date.iso8601}][lunch_cooked]", "0", !plan.lunch_cooked?,
@@ -36,15 +40,19 @@
       </div>
       <%= select_tag "days[#{date.iso8601}][lunch_dish_id]",
                      options_from_collection_for_select(@dishes, :id, :name, plan.lunch_dish_id),
-                     include_blank: t('meal_plans.index.none'),
+                     include_blank: lunch_exception ? t('meal_plans.index.exception_keep_option', label: lunch_exception_label) : t('meal_plans.index.none'),
                      class: "meal-dish-selector week-dish-selector" %>
     </div>
 
     <% dinner_skipped = plan.dinner_dish_id.present? && !plan.dinner_cooked? %>
-    <div class="meal-slot meal-slot-last<%= ' meal-slot-skipped' if dinner_skipped %>">
+    <% dinner_exception = plan.dinner_exception? %>
+    <% dinner_exception_label = plan.slot_exception_label("dinner") %>
+    <div class="meal-slot meal-slot-last<%= ' meal-slot-skipped' if dinner_skipped %><%= ' meal-slot-exception' if dinner_exception %>">
       <div class="week-slot-header">
         <span class="meal-label"><%= t('meal_plans.index.dinner') %></span>
-        <% if plan.dinner_dish_id.present? %>
+        <% if dinner_exception %>
+          <span class="week-slot-exception-pill"><%= dinner_exception_label %></span>
+        <% elsif plan.dinner_dish_id.present? %>
           <label class="week-slot-status-toggle">
             <%= hidden_field_tag "days[#{date.iso8601}][dinner_cooked]", "1", id: nil %>
             <%= check_box_tag "days[#{date.iso8601}][dinner_cooked]", "0", !plan.dinner_cooked?,
@@ -56,7 +64,7 @@
       </div>
       <%= select_tag "days[#{date.iso8601}][dinner_dish_id]",
                      options_from_collection_for_select(@dishes, :id, :name, plan.dinner_dish_id),
-                     include_blank: t('meal_plans.index.none'),
+                     include_blank: dinner_exception ? t('meal_plans.index.exception_keep_option', label: dinner_exception_label) : t('meal_plans.index.none'),
                      class: "meal-dish-selector week-dish-selector" %>
     </div>
   <% else %>
@@ -65,6 +73,8 @@
                  label: t('meal_plans.index.lunch'),
                  dish: plan.lunch_dish,
                  cooked: plan.lunch_cooked?,
+                 exception_kind: plan.lunch_exception_kind,
+                 exception_label: plan.slot_exception_label("lunch"),
                  plan_date: date,
                  slot_name: "lunch",
                  show_cooked_toggle: (view_mode == "day"),
@@ -74,6 +84,8 @@
                  label: t('meal_plans.index.dinner'),
                  dish: plan.dinner_dish,
                  cooked: plan.dinner_cooked?,
+                 exception_kind: plan.dinner_exception_kind,
+                 exception_label: plan.slot_exception_label("dinner"),
                  plan_date: date,
                  slot_name: "dinner",
                  show_cooked_toggle: (view_mode == "day"),
@@ -91,7 +103,7 @@
             <span class="meal-label"><%= t('meal_plans.index.lunch') %></span>
             <%= f.select :lunch_dish_id,
                          options_from_collection_for_select(@dishes, :id, :name, plan.lunch_dish_id),
-                         { include_blank: t('meal_plans.index.none') },
+                         { include_blank: plan.lunch_exception? ? t('meal_plans.index.exception_keep_option', label: plan.slot_exception_label("lunch")) : t('meal_plans.index.none') },
                          { class: "meal-dish-selector" } %>
           </div>
 
@@ -99,7 +111,7 @@
             <span class="meal-label"><%= t('meal_plans.index.dinner') %></span>
             <%= f.select :dinner_dish_id,
                          options_from_collection_for_select(@dishes, :id, :name, plan.dinner_dish_id),
-                         { include_blank: t('meal_plans.index.none') },
+                         { include_blank: plan.dinner_exception? ? t('meal_plans.index.exception_keep_option', label: plan.slot_exception_label("dinner")) : t('meal_plans.index.none') },
                          { class: "meal-dish-selector" } %>
           </div>
 

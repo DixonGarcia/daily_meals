@@ -121,13 +121,13 @@
               <span class="tomorrow-radar-cta"><%= t('meal_plans.index.view_next_day') %></span>
             </div>
 
-            <% tomorrow_lunch = @tomorrow_plan.lunch_cooked? ? @tomorrow_plan.lunch_dish : nil %>
-            <% tomorrow_dinner = @tomorrow_plan.dinner_cooked? ? @tomorrow_plan.dinner_dish : nil %>
-            <% if tomorrow_lunch.present? || tomorrow_dinner.present? %>
+            <% tomorrow_lunch_label = @tomorrow_plan.lunch_exception? ? @tomorrow_plan.slot_exception_label("lunch") : (@tomorrow_plan.lunch_cooked? ? @tomorrow_plan.lunch_dish&.name : nil) %>
+            <% tomorrow_dinner_label = @tomorrow_plan.dinner_exception? ? @tomorrow_plan.slot_exception_label("dinner") : (@tomorrow_plan.dinner_cooked? ? @tomorrow_plan.dinner_dish&.name : nil) %>
+            <% if tomorrow_lunch_label.present? || tomorrow_dinner_label.present? %>
               <div class="tomorrow-radar-dishes">
-                <span>☀️ <span class="tomorrow-radar-dish"><%= tomorrow_lunch&.name || t('meal_plans.index.none') %></span></span>
+                <span>☀️ <span class="tomorrow-radar-dish"><%= tomorrow_lunch_label || t('meal_plans.index.none') %></span></span>
                 <span class="tomorrow-radar-sep">·</span>
-                <span>🌙 <span class="tomorrow-radar-dish"><%= tomorrow_dinner&.name || t('meal_plans.index.none') %></span></span>
+                <span>🌙 <span class="tomorrow-radar-dish"><%= tomorrow_dinner_label || t('meal_plans.index.none') %></span></span>
               </div>
             <% else %>
               <div class="tomorrow-radar-empty"><%= t('meal_plans.index.tomorrow_empty') %></div>
@@ -226,6 +226,12 @@
               if (toggleLabel) toggleLabel.hidden = (select.value === "");
             }
             slotEl.classList.remove("meal-slot-skipped");
+            const exceptionPill = slotEl.querySelector(".week-slot-exception-pill");
+            if (exceptionPill) {
+              const keepingException = (select.value === "");
+              slotEl.classList.toggle("meal-slot-exception", keepingException);
+              exceptionPill.hidden = !keepingException;
+            }
           }
           weekSaveHint.textContent = "<%= j t('meal_plans.index.week_unsaved_changes') %>";
           weekSaveHint.classList.add("week-save-hint-dirty");

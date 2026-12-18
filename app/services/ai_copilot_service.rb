@@ -180,6 +180,7 @@ class AiCopilotService
       )
 
       session.update!(session_attrs)
+      rule_manager.apply_turn_rules!(session: session, raw_rules: processed[:rules], horizon: horizon) if processed[:rules].any?
 
       if sanitized_changes.any? || processed[:new_dishes].any?
         proposal_service.upsert_from_turn!(
@@ -389,7 +390,7 @@ class AiCopilotService
 
     reply = response[:reply].to_s.strip
     new_dishes = sanitize_proposed_dishes(response[:new_dishes])
-    rules = sanitize_rules(response[:rules])
+    rules, rule_out_of_horizon = sanitize_rules(response[:rules], horizon: horizon)
     quick_replies = sanitize_quick_replies(response[:quick_replies])
 
     if needs_clarification || NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
@@ -406,7 +407,8 @@ class AiCopilotService
         existing_proposed_dishes: existing_proposed_dishes
       )
 
-      if sanitized_changes.empty? && rejected_out_of_horizon
+      if (sanitized_changes.empty? && rejected_out_of_horizon) ||
+         (sanitized_changes.empty? && rules.empty? && rule_out_of_horizon)
         intent = "decline_out_of_horizon"
         new_dishes = []
         quick_replies = []
@@ -414,13 +416,23 @@ class AiCopilotService
           "ai_chat_sessions.intent.out_of_horizon_decline",
           max_date: horizon.format_spanish_date(horizon.end_date)
         )
-      elsif sanitized_changes.any? && rejected_out_of_horizon
+      elsif rejected_out_of_horizon || rule_out_of_horizon
         notice = I18n.t(
           "ai_chat_sessions.intent.partial_out_of_horizon_notice",
           max_date: horizon.format_spanish_date(horizon.end_date)
         )
         reply = reply.blank? ? notice : "#{reply}\n#{notice}"
       end
+    end
+
+    if sanitized_changes.empty? && rules.empty? && rule_out_of_horizon && intent != "decline_out_of_horizon"
+      intent = "decline_out_of_horizon"
+      needs_clarification = false
+      quick_replies = []
+      reply = I18n.t(
+        "ai_chat_sessions.intent.out_of_horizon_decline",
+        max_date: horizon.format_spanish_date(horizon.end_date)
+      )
     end
 
     reply = ensure_date_echo(reply, sanitized_changes) if sanitized_changes.any?
@@ -486,6 +498,7 @@ class AiCopilotService
       end
 
       session.update!(session_attrs)
+      rule_manager.apply_turn_rules!(session: session, raw_rules: processed[:rules], horizon: horizon) if processed[:rules].any?
 
       session.ai_chat_messages.create!(
         role: "user",
@@ -531,10 +544,15 @@ class AiCopilotService
   #
   # @return [void]
   def ensure_latest_schema_cache!
-    required_session_cols = %w[proposed_dishes proposed_changes week_start_date phase shortlist ready_to_generate mode pending_pantry_changes]
+    required_session_cols = %w[proposed_dishes proposed_changes week_start_date phase shortlist ready_to_generate mode pending_pantry_changes conversation_rules]
     unless (required_session_cols - AiChatSession.column_names).empty?
       AiChatSession.connection.schema_cache.clear!
       AiChatSession.reset_column_information
+    end
+    required_meal_plan_cols = %w[lunch_exception_kind lunch_exception_label dinner_exception_kind dinner_exception_label]
+    unless (required_meal_plan_cols - MealPlan.column_names).empty?
+      MealPlan.connection.schema_cache.clear!
+      MealPlan.reset_column_information
     end
     required_message_cols = %w[proposed_dishes intent needs_clarification quick_replies proposed_changes rules]
     unless (required_message_cols - AiChatMessage.column_names).empty?
@@ -564,6 +582,13 @@ class AiCopilotService
   # @return [AiProposalService]
   def proposal_service
     @proposal_service ||= AiProposalService.new
+  end
+
+  # Lazily instantiates the ConversationRuleManager used to persist chat rules and exceptions.
+  #
+  # @return [ConversationRuleManager]
+  def rule_manager
+    @rule_manager ||= ConversationRuleManager.new
   end
 
   # Lazily instantiates a Flash-Lite GeminiClient for fast dish ingredient autocomplete.
@@ -665,7 +690,9 @@ class AiCopilotService
       date: horizon.today.iso8601,
       spanish_label: horizon.format_spanish_date(horizon.today),
       lunch: today_plan&.lunch_dish&.name,
-      dinner: today_plan&.dinner_dish&.name
+      lunch_exception: today_plan&.slot_exception_label("lunch"),
+      dinner: today_plan&.dinner_dish&.name,
+      dinner_exception: today_plan&.slot_exception_label("dinner")
     }
     horizon_schedule = horizon_plans.map do |mp|
       {
@@ -673,10 +700,15 @@ class AiCopilotService
         spanish_label: horizon.format_spanish_date(mp.date),
         lunch_dish_id: mp.lunch_dish_id,
         lunch_dish_name: mp.lunch_dish&.name,
+        lunch_exception_kind: mp.lunch_exception_kind,
+        lunch_exception_label: mp.slot_exception_label("lunch"),
         dinner_dish_id: mp.dinner_dish_id,
-        dinner_dish_name: mp.dinner_dish&.name
+        dinner_dish_name: mp.dinner_dish&.name,
+        dinner_exception_kind: mp.dinner_exception_kind,
+        dinner_exception_label: mp.slot_exception_label("dinner")
       }
     end
+    active_conversation_rules = session.active_conversation_rules
 
     active_proposal = session.active_proposal
     active_proposal_payload = if active_proposal
@@ -722,6 +754,17 @@ class AiCopilotService
       - Prioritize fresh leftovers (`AD_HOC_PANTRY_AND_LEFTOVERS` with `stale: false`) early in the week and warn before relying on `stale: true` items. Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
       - Capture any explicit dietary/planning preferences mentioned by the owner in `rules` (`scope: "temporary"` or `"permanent"`).
 
+      CONVERSATION RULES & EXCEPTIONS (respect ACTIVE_CONVERSATION_RULES on EVERY turn):
+      - Day/slot exceptions (e.g. "el jueves comemos fuera", "el viernes pedimos pizza para cenar"):
+        1. Emit in `rules` with `action: "add"`, `kind: "day_exception"`, `date` (YYYY-MM-DD in HORIZON_CALENDAR), `slot` ("all_day", "lunch", or "dinner"), `exception_kind` ("eating_out", "delivery", or "other"), short Spanish `label` (e.g. "Fuera de casa", "Pedido · Pizza"), and `text`.
+        2. Emit the affected slot(s) in `proposed_changes` with `entry_type: "exception"`, `exception_kind`, `exception_label`, `dish_id: null`, `new_dish_name: null` (NEVER assign a cooked dish to an exception slot).
+      - Week-wide constraints (e.g. "esta semana sin cerdo", "sin mariscos esta semana"):
+        1. Emit in `rules` with `action: "add"`, `kind: "week_constraint"`, short Spanish `label` (e.g. "Sin cerdo"), and `text`.
+        2. Strictly respect every active `week_constraint` in ACTIVE_CONVERSATION_RULES across all initial and refined proposals.
+      - Removing rules via chat (e.g. "mejor sí comemos en casa el jueves", "quita la regla de sin cerdo"):
+        1. Emit in `rules` with `action: "remove"`, `rule_id` matching the rule's `id` in ACTIVE_CONVERSATION_RULES, and concise `text`.
+        2. Stop applying the removed rule immediately in your response and proposals.
+
       IN-PLACE REFINEMENT RULES (when ACTIVE_PROPOSAL has rows or new dishes):
       - There is ALWAYS at most ONE active proposal. When the owner asks for an adjustment, edit the existing proposal in place instead of adding extra dishes or creating a second proposal.
       - Rule 1 (Catalog dish + minor ingredient missing, e.g. "no tengo pimentón"): do NOT change the dish and do NOT edit its recipe. Set `proposal_action: "keep_unchanged"`, `proposed_changes: []`, `new_dishes: []`, and briefly acknowledge in Spanish (e.g. "Dale, va sin pimentón.").
@@ -746,6 +789,9 @@ class AiCopilotService
 
       ACTIVE_PROPOSED_CHANGES (JSON):
       #{active_proposal_payload[:proposed_changes].to_json}
+
+      ACTIVE_CONVERSATION_RULES (JSON):
+      #{active_conversation_rules.to_json}
 
       PANTRY_INVENTORY (JSON):
       #{ctx[:pantry_inventory].to_json}
@@ -808,6 +854,34 @@ class AiCopilotService
       slot = (entry["slot"] || entry[:slot]).to_s.strip.downcase
       next unless VALID_SLOTS.include?(slot)
 
+      iso_date = parsed_date.iso8601
+      change_id = "chg-#{iso_date}-#{slot}"
+      raw_entry_type = (entry["entry_type"] || entry[:entry_type]).to_s.strip.downcase
+      raw_exception_kind = (entry["exception_kind"] || entry[:exception_kind]).to_s.strip.downcase
+
+      if raw_entry_type == "exception" || MealPlan::EXCEPTION_KINDS.include?(raw_exception_kind)
+        exc_kind = MealPlan::EXCEPTION_KINDS.include?(raw_exception_kind) ? raw_exception_kind : "eating_out"
+        exc_label = (entry["exception_label"] || entry[:exception_label]).to_s.strip
+                      .truncate(MealPlan::MAX_EXCEPTION_LABEL_LENGTH, omission: "").presence ||
+                    MealPlan.default_exception_label(exc_kind)
+
+        by_key[change_id] = {
+          "change_id" => change_id,
+          "date" => iso_date,
+          "day" => parsed_date.strftime("%A"),
+          "date_label" => horizon.format_spanish_date(parsed_date),
+          "slot" => slot,
+          "entry_type" => "exception",
+          "exception_kind" => exc_kind,
+          "exception_label" => exc_label,
+          "dish_id" => nil,
+          "dish_name" => exc_label,
+          "new_dish_id" => nil,
+          "new_dish_name" => nil
+        }
+        next
+      end
+
       raw_dish_id = entry["dish_id"] || entry[:dish_id]
       dish_id = raw_dish_id.present? && dishes_by_id.key?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
       raw_new_dish_id = (entry["new_dish_id"] || entry[:new_dish_id]).to_s.strip.presence
@@ -822,14 +896,15 @@ class AiCopilotService
       new_dish_name = dish_id.nil? && raw_new_name ? (new_dish_names_by_downcase[raw_new_name.downcase] || raw_new_name) : nil
       next if dish_id.nil? && new_dish_name.nil?
 
-      iso_date = parsed_date.iso8601
-      change_id = "chg-#{iso_date}-#{slot}"
       by_key[change_id] = {
         "change_id" => change_id,
         "date" => iso_date,
         "day" => parsed_date.strftime("%A"),
         "date_label" => horizon.format_spanish_date(parsed_date),
         "slot" => slot,
+        "entry_type" => "dish",
+        "exception_kind" => nil,
+        "exception_label" => nil,
         "dish_id" => dish_id,
         "dish_name" => dish_id ? dishes_by_id[dish_id] : new_dish_name,
         "new_dish_id" => dish_id ? nil : raw_new_dish_id,
@@ -896,22 +971,72 @@ class AiCopilotService
       .first(MAX_QUICK_REPLIES)
   end
 
-  # Sanitizes extracted temporary/permanent rules from Gemini's response.
+  # Sanitizes extracted temporary/permanent rules, day exceptions, week constraints, and rule removals.
+  # Enforces the 2-week Caracas horizon, enum bounds, and length limits on day_exception rules so
+  # ai_chat_messages.rules stays strictly aligned with ConversationRuleManager.
   #
   # @param raw_rules [Array<Hash>]
-  # @return [Array<Hash>]
-  def sanitize_rules(raw_rules)
-    return [] unless raw_rules.is_a?(Array)
+  # @param horizon [PlanningHorizon]
+  # @return [Array(Array<Hash>, Boolean)] Tuple of [sanitized_rules, any_day_exception_out_of_horizon].
+  def sanitize_rules(raw_rules, horizon:)
+    return [ [], false ] unless raw_rules.is_a?(Array)
 
-    raw_rules.filter_map do |rule|
+    rejected_out_of_horizon = false
+
+    sanitized_rules = raw_rules.filter_map do |rule|
       next unless rule.is_a?(Hash)
 
-      scope = (rule["scope"] || rule[:scope]).to_s.strip.downcase
-      text = (rule["text"] || rule[:text]).to_s.strip
-      next unless VALID_RULE_SCOPES.include?(scope) && text.present?
+      r = rule.stringify_keys
+      action = r["action"].to_s.strip.downcase
+      rule_id = r["rule_id"].to_s.strip.presence
+      text = r["text"].to_s.strip.truncate(ConversationRuleManager::MAX_TEXT_LENGTH, omission: "")
+      label = r["label"].to_s.strip.truncate(ConversationRuleManager::MAX_LABEL_LENGTH, omission: "")
 
-      { "scope" => scope, "text" => text }
+      if action == "remove" && rule_id
+        next({ "action" => "remove", "rule_id" => rule_id, "text" => text.presence || rule_id })
+      end
+
+      kind = r["kind"].to_s.strip.downcase
+      scope = r["scope"].to_s.strip.downcase
+      valid_kind = ConversationRuleManager::RULE_KINDS.include?(kind)
+      valid_scope = VALID_RULE_SCOPES.include?(scope)
+      next unless (valid_kind || valid_scope) && (text.present? || label.present?)
+
+      if kind == "day_exception" || (!valid_kind && scope != "permanent" && r["date"].present? && r["exception_kind"].present?)
+        parsed_date = PlanningWeek.parse_date(r["date"])
+        next unless parsed_date
+
+        unless horizon.include?(parsed_date)
+          rejected_out_of_horizon = true
+          next
+        end
+
+        raw_slot = r["slot"].to_s.strip.downcase
+        slot = ConversationRuleManager::EXCEPTION_SLOTS.include?(raw_slot) ? raw_slot : "all_day"
+        raw_exc_kind = r["exception_kind"].to_s.strip.downcase
+        exc_kind = MealPlan::EXCEPTION_KINDS.include?(raw_exc_kind) ? raw_exc_kind : "eating_out"
+        normalized_label = label.presence || MealPlan.default_exception_label(exc_kind)
+
+        next({
+          "action" => "add",
+          "kind" => "day_exception",
+          "date" => parsed_date.iso8601,
+          "slot" => slot,
+          "exception_kind" => exc_kind,
+          "label" => normalized_label,
+          "text" => text.presence || normalized_label
+        })
+      end
+
+      sanitized = { "text" => text.presence || label }
+      sanitized["action"] = "add" if action == "add" || valid_kind
+      sanitized["kind"] = kind if valid_kind
+      sanitized["scope"] = scope if valid_scope
+      sanitized["label"] = label if label.present?
+      sanitized
     end.uniq
+
+    [ sanitized_rules, rejected_out_of_horizon ]
   end
 
   # Builds a transitional weekday-keyed proposed_plan array for a given week from date-anchored
@@ -959,6 +1084,12 @@ class AiCopilotService
       slot = (change["slot"] || change[:slot]).to_s.strip.downcase
       next unless date && VALID_SLOTS.include?(slot)
 
+      if (change["entry_type"] || change[:entry_type]).to_s == "exception" || (change["exception_kind"] || change[:exception_kind]).present?
+        exc_kind = (change["exception_kind"] || change[:exception_kind]).to_s.strip.downcase
+        exc_label = (change["exception_label"] || change[:exception_label]).to_s.strip.presence
+        next [ date, slot, :exception, exc_kind, exc_label ]
+      end
+
       raw_dish_id = change["dish_id"] || change[:dish_id]
       dish_id = raw_dish_id.present? && valid_dish_ids.include?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
       new_name = (change["new_dish_name"] || change[:new_dish_name]).to_s.strip
@@ -967,7 +1098,7 @@ class AiCopilotService
       end
       next if dish_id.blank?
 
-      [ date, slot, dish_id ]
+      [ date, slot, :dish, dish_id, nil ]
     end
     return if resolved_changes.empty?
 
@@ -975,14 +1106,18 @@ class AiCopilotService
     plans_by_date = MealPlan.where(date: target_dates).index_by(&:date)
     touched_plans = {}
 
-    resolved_changes.each do |date, slot, dish_id|
+    resolved_changes.each do |date, slot, mode, value, label|
       plan = plans_by_date[date] ||= MealPlan.new(date: date)
-      if slot == "lunch"
-        plan.lunch_dish_id = dish_id
+      if mode == :exception
+        plan.set_slot_exception(slot, kind: value, label: label)
+      elsif slot == "lunch"
+        plan.lunch_dish_id = value
         plan.lunch_cooked = true
+        plan.clear_slot_exception("lunch")
       else
-        plan.dinner_dish_id = dish_id
+        plan.dinner_dish_id = value
         plan.dinner_cooked = true
+        plan.clear_slot_exception("dinner")
       end
       touched_plans[date] = plan
     end
@@ -1078,12 +1213,14 @@ class AiCopilotService
       if allow_lunch && lunch_id.present?
         plan.lunch_dish_id = lunch_id
         plan.lunch_cooked = true
+        plan.clear_slot_exception("lunch")
         changed = true
       end
 
       if allow_dinner && dinner_id.present?
         plan.dinner_dish_id = dinner_id
         plan.dinner_cooked = true
+        plan.clear_slot_exception("dinner")
         changed = true
       end
 

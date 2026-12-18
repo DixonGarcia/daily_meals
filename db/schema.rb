@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_143712) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_14_150323) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -108,6 +108,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_143712) do
     t.string "mode", default: "menu", null: false
     t.jsonb "pending_pantry_changes", default: [], null: false
     t.jsonb "proposed_changes", default: [], null: false
+    t.jsonb "conversation_rules", default: [], null: false
     t.index ["mode"], name: "index_ai_chat_sessions_on_mode"
   end
 
@@ -172,6 +173,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_143712) do
     t.date "date", null: false
     t.boolean "lunch_cooked", default: true, null: false
     t.boolean "dinner_cooked", default: true, null: false
+    t.string "lunch_exception_kind"
+    t.string "lunch_exception_label"
+    t.string "dinner_exception_kind"
+    t.string "dinner_exception_label"
     t.index ["date"], name: "index_meal_plans_on_date", unique: true
     t.index ["dinner_dish_id"], name: "index_meal_plans_on_dinner_dish_id"
     t.index ["lunch_dish_id"], name: "index_meal_plans_on_lunch_dish_id"

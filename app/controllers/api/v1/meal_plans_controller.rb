@@ -21,6 +21,10 @@ class Api::V1::MealPlansController < Api::V1::BaseController
         dinner_dish_id: plan.dinner_dish_id,
         lunch_cooked: plan.lunch_cooked?,
         dinner_cooked: plan.dinner_cooked?,
+        lunch_exception_kind: plan.lunch_exception_kind,
+        lunch_exception_label: plan.slot_exception_label("lunch"),
+        dinner_exception_kind: plan.dinner_exception_kind,
+        dinner_exception_label: plan.slot_exception_label("dinner"),
         lunch_dish: serialize_dish(plan.lunch_dish),
         dinner_dish: serialize_dish(plan.dinner_dish),
         defrost_items: plan.defrost_ingredient_names

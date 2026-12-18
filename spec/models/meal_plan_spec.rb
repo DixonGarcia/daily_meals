@@ -247,4 +247,98 @@ RSpec.describe MealPlan, type: :model do
       expect(target.dinner_cooked?).to be(true)
     end
   end
+
+  describe "slot exceptions (FEAT-28)" do
+    let(:week_49) { PlanningWeek.parse("2026-W49") }
+    let(:week_50) { PlanningWeek.parse("2026-W50") }
+
+    it "validates exception kinds and populates default Spanish labels when blank" do
+      plan = described_class.create!(date: monday, lunch_exception_kind: "eating_out", dinner_exception_kind: "delivery")
+      expect(plan.lunch_exception?).to be(true)
+      expect(plan.dinner_exception?).to be(true)
+      expect(plan.lunch_exception_label).to eq("Fuera de casa")
+      expect(plan.dinner_exception_label).to eq("Pedido")
+
+      invalid = described_class.new(date: monday + 1, lunch_exception_kind: "invalid_kind")
+      expect(invalid).not_to be_valid
+    end
+
+    it "enforces mutual exclusivity between a slot dish and a slot exception" do
+      conflict = described_class.new(date: monday, lunch_dish: dish_1, lunch_exception_kind: "eating_out")
+      expect(conflict).not_to be_valid
+
+      label_without_kind = described_class.new(date: monday + 1, dinner_exception_label: "Fuera de casa")
+      expect(label_without_kind).not_to be_valid
+    end
+
+    it "supports set_slot_exception and clear_slot_exception helpers" do
+      plan = described_class.create!(date: monday, lunch_dish: dish_1, dinner_dish: dish_2)
+      plan.set_slot_exception("lunch", kind: "eating_out", label: "Almuerzo fuera")
+      plan.save!
+
+      expect(plan.lunch_dish_id).to be_nil
+      expect(plan.lunch_exception?).to be(true)
+      expect(plan.lunch_exception_label).to eq("Almuerzo fuera")
+      expect(plan.dinner_dish_id).to eq(dish_2.id)
+
+      plan.clear_slot_exception("lunch")
+      plan.save!
+      expect(plan.lunch_exception?).to be(false)
+      expect(plan.lunch_exception_label).to be_nil
+      expect(plan.slot_exception?("invalid")).to be(false)
+      expect(plan.slot_exception_label("invalid")).to be_nil
+      expect(plan.slot_exception?(nil)).to be(false)
+      expect(plan.slot_exception_label(nil)).to be_nil
+    end
+
+    it "excludes exception slots from active_dishes and defrost_ingredient_names while counting week as planned" do
+      chicken = Ingredient.create!(name: "Pechuga de pollo", supermarket_section: "Carnicería")
+      DishIngredient.create!(dish: dish_1, ingredient: chicken, suggested_quantity: "200g")
+
+      plan = described_class.create!(
+        date: monday,
+        lunch_exception_kind: "eating_out",
+        lunch_exception_label: "Fuera de casa",
+        dinner_dish: dish_2
+      )
+
+      expect(plan.active_dishes).to eq([ dish_2 ])
+      expect(plan.defrost_ingredient_names).to eq([])
+      expect(described_class.planned_in_week?(week_49)).to be(true)
+    end
+
+    it "clears an existing exception when a dish is saved to that slot in .save_week! and preserves exception when blank" do
+      plan = described_class.create!(
+        date: monday,
+        lunch_exception_kind: "eating_out",
+        lunch_exception_label: "Fuera de casa",
+        dinner_exception_kind: "delivery",
+        dinner_exception_label: "Pedido · Pizza"
+      )
+
+      ok = described_class.save_week!(week_49, [
+        { date: monday.iso8601, lunch_dish_id: dish_1.id, dinner_dish_id: nil }
+      ])
+      expect(ok).to be(true)
+
+      plan.reload
+      expect(plan.lunch_dish).to eq(dish_1)
+      expect(plan.lunch_exception?).to be(false)
+      expect(plan.dinner_exception?).to be(true)
+      expect(plan.dinner_exception_label).to eq("Pedido · Pizza")
+    end
+
+    it "preserves target exception slots in .copy_week! unless overwrite is true" do
+      described_class.create!(date: Date.new(2026, 11, 30), lunch_dish: dish_1, dinner_dish: dish_2)
+      described_class.create!(date: Date.new(2026, 12, 7), lunch_exception_kind: "eating_out", lunch_exception_label: "Fuera de casa")
+
+      copied = described_class.copy_week!(from: week_49, to: week_50, overwrite: false)
+      expect(copied).to eq(1)
+
+      target = described_class.find_by!(date: Date.new(2026, 12, 7))
+      expect(target.lunch_exception?).to be(true)
+      expect(target.lunch_dish_id).to be_nil
+      expect(target.dinner_dish).to eq(dish_2)
+    end
+  end
 end

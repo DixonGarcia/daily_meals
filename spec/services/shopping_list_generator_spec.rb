@@ -189,5 +189,26 @@ RSpec.describe ShoppingListGenerator do
       expect(grouped[:pantry_in_stock_count]).to eq(1)
       expect(grouped[:total_count]).to eq(4)
     end
+
+    it 'generates zero shopping items for exception slots while keeping normal dish slots intact' do
+      MealPlan.create!(
+        date: Date.new(2026, 12, 3),
+        lunch_exception_kind: 'eating_out',
+        lunch_exception_label: 'Fuera de casa',
+        dinner_exception_kind: 'delivery',
+        dinner_exception_label: 'Pedido · Pizza'
+      )
+
+      grouped = described_class.new(servings: 2).generate_grouped
+      expect(grouped[:fresh_count]).to eq(3)
+      expect(grouped[:total_count]).to eq(4)
+
+      # A week with ONLY exception slots generates a completely empty shopping list
+      MealPlan.where(date: Date.new(2026, 11, 30)).destroy_all
+      empty_grouped = described_class.new(servings: 2).generate_grouped
+      expect(empty_grouped[:total_count]).to eq(0)
+      expect(empty_grouped[:fresh]).to be_empty
+      expect(empty_grouped[:pantry]).to be_empty
+    end
   end
 end

@@ -618,4 +618,87 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       expect(flash[:notice]).to be_nil
     end
   end
+
+  describe "Conversation rules strip & DELETE /ai_chat_sessions/:id/remove_rule (FEAT-28)" do
+    let!(:rules_session) do
+      AiChatSession.create!(
+        title: "Plan con reglas",
+        mode: "menu",
+        week_start_date: Date.new(2026, 12, 14),
+        conversation_rules: [
+          {
+            "id" => "rule-exc-2026-12-17-all_day",
+            "kind" => "day_exception",
+            "date" => "2026-12-17",
+            "date_label" => "Jueves 17 dic",
+            "slot" => "all_day",
+            "exception_kind" => "eating_out",
+            "label" => "Fuera de casa",
+            "text" => "El jueves comemos fuera"
+          },
+          {
+            "id" => "rule-wk-sin-cerdo",
+            "kind" => "week_constraint",
+            "label" => "Sin cerdo",
+            "text" => "Esta semana sin cerdo"
+          }
+        ]
+      )
+    end
+
+    it "renders persisted rule chips above the composer without nested forms and supports 1-click removal" do
+      AiChatProposal.create!(
+        ai_chat_session: rules_session,
+        status: "active",
+        proposed_changes: [
+          {
+            "change_id" => "chg-2026-12-17-lunch",
+            "date" => "2026-12-17",
+            "day" => "Thursday",
+            "date_label" => "Jueves 17 dic",
+            "slot" => "lunch",
+            "entry_type" => "exception",
+            "exception_kind" => "eating_out",
+            "exception_label" => "Fuera de casa",
+            "dish_id" => nil,
+            "dish_name" => "Fuera de casa"
+          }
+        ],
+        proposed_dishes: []
+      )
+
+      patch switch_ai_chat_session_path(rules_session)
+      get ai_chat_path
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.css("form form")).to be_empty
+
+      strip = doc.at_css("#copilot-rules-strip")
+      expect(strip).to be_present
+      expect(strip.text).to include("Jue 17 · Fuera de casa")
+      expect(strip.text).to include("Sin cerdo")
+      expect(doc.at_css(".living-proposal-row.is-exception")).to be_present
+      expect(doc.at_css(".living-proposal-exception-badge").text).to include(I18n.t("ai_chat_sessions.proposals.exception_badge"))
+
+      delete remove_rule_ai_chat_session_path(rules_session), params: { rule_id: "rule-wk-sin-cerdo" }
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:notice]).to eq(I18n.t("ai_chat_sessions.rules.removed_notice"))
+      expect(rules_session.reload.conversation_rules.map { |r| r["id"] }).to eq([ "rule-exc-2026-12-17-all_day" ])
+    end
+
+    it "blocks remove_rule for pantry-mode sessions" do
+      pantry_session = AiChatSession.create!(title: "Despensa", mode: "pantry")
+
+      delete remove_rule_ai_chat_session_path(pantry_session), params: { rule_id: "rule-wk-sin-cerdo" }
+      expect(response).to redirect_to(ai_chat_path)
+      expect(flash[:alert]).to eq(I18n.t("ai_chat_sessions.controller.invalid_mode"))
+    end
+
+    it "redirects unauthenticated guests from remove_rule without mutating the database", :unauthenticated do
+      delete remove_rule_ai_chat_session_path(rules_session), params: { rule_id: "rule-wk-sin-cerdo" }
+      expect(response).to redirect_to(new_session_path)
+      expect(rules_session.reload.conversation_rules.size).to eq(2)
+    end
+  end
 end

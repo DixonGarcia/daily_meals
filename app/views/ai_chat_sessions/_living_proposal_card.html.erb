@@ -84,8 +84,9 @@
           <% change_id = change["change_id"].to_s %>
           <% slot_label = change["slot"] == "lunch" ? t("meal_plans.index.lunch") : t("meal_plans.index.dinner") %>
           <% date_label = change["date_label"].presence || change["date"].to_s %>
-          <% is_new = change["dish_id"].blank? %>
-          <label class="living-proposal-row" data-change-id="<%= change_id %>">
+          <% is_exception = change["entry_type"] == "exception" || change["exception_kind"].present? %>
+          <% is_new = !is_exception && change["dish_id"].blank? %>
+          <label class="living-proposal-row<%= ' is-exception' if is_exception %>" data-change-id="<%= change_id %>">
             <input type="checkbox"
                    name="change_ids[]"
                    value="<%= change_id %>"
@@ -94,9 +95,14 @@
             <div class="living-proposal-row-body">
               <span class="living-proposal-row-meta"><%= date_label %> · <%= slot_label %></span>
               <span class="living-proposal-row-dish">
-                <%= change["dish_name"].presence || change["new_dish_name"] %>
-                <% if is_new %>
-                  <span class="living-proposal-new-badge"><%= t("ai_chat_sessions.proposals.new_dish_badge") %></span>
+                <% if is_exception %>
+                  <%= change["exception_label"].presence || change["dish_name"] %>
+                  <span class="living-proposal-exception-badge"><%= t("ai_chat_sessions.proposals.exception_badge") %></span>
+                <% else %>
+                  <%= change["dish_name"].presence || change["new_dish_name"] %>
+                  <% if is_new %>
+                    <span class="living-proposal-new-badge"><%= t("ai_chat_sessions.proposals.new_dish_badge") %></span>
+                  <% end %>
                 <% end %>
               </span>
             </div>

@@ -53,6 +53,7 @@ Rails.application.routes.draw do
       post :generate_menu
       patch :back_to_discussion
       delete :remove_shortlist_item
+      delete :remove_rule
       post :apply_pantry
       delete :discard_pantry
       post :undo_pantry

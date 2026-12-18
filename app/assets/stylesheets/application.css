@@ -7539,3 +7539,140 @@ html {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ==========================================================================
+   FEAT-28: Conversation Rules Strip & Calendar Slot Exceptions (Variant 1)
+   ========================================================================== */
+
+.copilot-rules-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0 0.45rem;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 0.35rem;
+  min-width: 0;
+}
+
+.copilot-rules-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-subtitle);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.copilot-rules-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.copilot-rules-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.conversation-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.45rem 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-secondary);
+}
+
+.conversation-rule-chip.is-day-exception {
+  background: #f6f7f2;
+  border-color: #d6e4a3;
+  color: var(--color-secondary);
+}
+
+.conversation-rule-chip.is-week-constraint {
+  background: #f8f9fa;
+  border-color: #d8dce1;
+  color: var(--color-secondary);
+}
+
+.conversation-rule-chip-remove-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.conversation-rule-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-subtitle);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.conversation-rule-chip-remove:hover,
+.conversation-rule-chip-remove:focus-visible {
+  background: rgba(20, 20, 20, 0.08);
+  color: var(--color-secondary);
+}
+
+.living-proposal-row.is-exception {
+  border-left: 3px solid var(--color-secondary);
+  background: #f8f9fa;
+}
+
+.living-proposal-exception-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 500;
+  background: #eceef1;
+  color: var(--color-secondary);
+}
+
+.meal-slot-exception {
+  border-left: 3px solid var(--color-primary);
+  padding-left: 0.65rem;
+  background: #f8faef;
+  border-radius: 0 8px 8px 0;
+}
+
+.slot-exception-badge,
+.week-slot-exception-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  background: #eef5d3;
+  color: #3f520a;
+  white-space: nowrap;
+}
+
+.readonly-exception-label {
+  display: inline-block;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
