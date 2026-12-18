@@ -1266,6 +1266,237 @@ RSpec.describe AiCopilotService do
           expect(msg.content).to include("Jue 17 · Fuera de casa")
         end
       end
+
+      it "allows scheduling a dish on the freed slot when a turn narrows an existing all_day rule to a single slot" do
+        travel_to Date.new(2026, 12, 14) do
+          chat_session = AiChatSession.create!(
+            title: "Reducir all_day a solo cena",
+            conversation_rules: [
+              {
+                "id" => "rule-exc-2026-12-19-all_day",
+                "kind" => "day_exception",
+                "date" => "2026-12-19",
+                "date_label" => "Sábado 19 dic",
+                "slot" => "all_day",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "Sábado fuera de casa"
+              }
+            ]
+          )
+
+          allow(gemini_client).to receive(:generate_intent_response).and_return(
+            intent: "adjust_partial",
+            proposal_action: "refine_in_place",
+            reply: "Listo, el Sábado 19 dic almuerzan Pollo guisado en casa y solo cenan fuera.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-19", "slot" => "lunch", "dish_id" => dish1.id },
+              {
+                "date" => "2026-12-19",
+                "slot" => "dinner",
+                "entry_type" => "exception",
+                "exception_kind" => "eating_out",
+                "exception_label" => "Fuera de casa"
+              }
+            ],
+            new_dishes: [],
+            rules: [
+              {
+                "action" => "add",
+                "kind" => "day_exception",
+                "date" => "2026-12-19",
+                "slot" => "dinner",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "Sábado cena fuera de casa"
+              }
+            ]
+          )
+
+          msg = service_with_client.converse!(session: chat_session, user_message: "El sábado sí almorzamos pollo en casa, solo cenamos fuera")
+
+          expect(msg.proposed_changes.map { |c| [ c["slot"], c["entry_type"] ] }).to eq([ [ "lunch", "dish" ], [ "dinner", "exception" ] ])
+          expect(msg.content).not_to include("Omití platos")
+          persisted_rules = chat_session.reload.active_conversation_rules
+          expect(persisted_rules.map { |r| r["id"] }).to eq([ "rule-exc-2026-12-19-dinner" ])
+        end
+      end
+
+      it "derives both per-slot rules when splitting an existing all_day exception into two different slot exceptions with rules: []" do
+        travel_to Date.new(2026, 12, 14) do
+          chat_session = AiChatSession.create!(
+            title: "Dividir all_day sin reglas en turno",
+            conversation_rules: [
+              {
+                "id" => "rule-exc-2026-12-19-all_day",
+                "kind" => "day_exception",
+                "date" => "2026-12-19",
+                "date_label" => "Sábado 19 dic",
+                "slot" => "all_day",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "Sábado fuera de casa"
+              }
+            ]
+          )
+
+          allow(gemini_client).to receive(:generate_intent_response).and_return(
+            intent: "adjust_partial",
+            proposal_action: "refine_in_place",
+            reply: "Actualizado el Sábado 19 dic: almuerzo fuera y cena con pizza pedida.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              {
+                "date" => "2026-12-19",
+                "slot" => "lunch",
+                "entry_type" => "exception",
+                "exception_kind" => "eating_out",
+                "exception_label" => "Fuera de casa"
+              },
+              {
+                "date" => "2026-12-19",
+                "slot" => "dinner",
+                "entry_type" => "exception",
+                "exception_kind" => "delivery",
+                "exception_label" => "Pedido · Pizza"
+              }
+            ],
+            new_dishes: [],
+            rules: []
+          )
+
+          service_with_client.converse!(session: chat_session, user_message: "El sábado en el almuerzo seguimos fuera, pero en la cena pedimos pizza")
+
+          persisted_rules = chat_session.reload.active_conversation_rules
+          expect(persisted_rules.map { |r| r["id"] }).to contain_exactly(
+            "rule-exc-2026-12-19-lunch",
+            "rule-exc-2026-12-19-dinner"
+          )
+        end
+      end
+
+      it "derives the sibling per-slot rule when Gemini narrows an existing all_day rule with only one per-slot rule in rules" do
+        travel_to Date.new(2026, 12, 14) do
+          chat_session = AiChatSession.create!(
+            title: "Dividir all_day con una regla de Gemini",
+            conversation_rules: [
+              {
+                "id" => "rule-exc-2026-12-19-all_day",
+                "kind" => "day_exception",
+                "date" => "2026-12-19",
+                "date_label" => "Sábado 19 dic",
+                "slot" => "all_day",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "Sábado fuera de casa"
+              }
+            ]
+          )
+
+          allow(gemini_client).to receive(:generate_intent_response).and_return(
+            intent: "adjust_partial",
+            proposal_action: "refine_in_place",
+            reply: "Actualizado el Sábado 19 dic: almuerzo fuera y cena con pizza pedida.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              {
+                "date" => "2026-12-19",
+                "slot" => "lunch",
+                "entry_type" => "exception",
+                "exception_kind" => "eating_out",
+                "exception_label" => "Fuera de casa"
+              },
+              {
+                "date" => "2026-12-19",
+                "slot" => "dinner",
+                "entry_type" => "exception",
+                "exception_kind" => "delivery",
+                "exception_label" => "Pedido · Pizza"
+              }
+            ],
+            new_dishes: [],
+            rules: [
+              {
+                "action" => "add",
+                "kind" => "day_exception",
+                "date" => "2026-12-19",
+                "slot" => "dinner",
+                "exception_kind" => "delivery",
+                "label" => "Pedido · Pizza",
+                "text" => "Sábado cena pizza"
+              }
+            ]
+          )
+
+          service_with_client.converse!(session: chat_session, user_message: "El sábado en el almuerzo seguimos fuera, pero en la cena pedimos pizza")
+
+          persisted_rules = chat_session.reload.active_conversation_rules
+          expect(persisted_rules.map { |r| r["id"] }).to contain_exactly(
+            "rule-exc-2026-12-19-lunch",
+            "rule-exc-2026-12-19-dinner"
+          )
+        end
+      end
+
+      it "preserves unrelated in-place refined new_dishes when another slot in the turn is blocked by an active exception" do
+        travel_to Date.new(2026, 12, 14) do
+          chat_session = AiChatSession.create!(
+            title: "Preservar plato refinado",
+            conversation_rules: [
+              {
+                "id" => "rule-exc-2026-12-19-dinner",
+                "kind" => "day_exception",
+                "date" => "2026-12-19",
+                "date_label" => "Sábado 19 dic",
+                "slot" => "dinner",
+                "exception_kind" => "eating_out",
+                "label" => "Fuera de casa",
+                "text" => "Sábado cena fuera"
+              }
+            ]
+          )
+
+          allow(gemini_client).to receive(:generate_intent_response).and_return(
+            intent: "adjust_partial",
+            proposal_action: "refine_in_place",
+            reply: "Quité el jengibre del Pollo al curry y propuse Tacos de carne el Sábado 19 dic.",
+            needs_clarification: false,
+            quick_replies: [],
+            proposed_changes: [
+              { "date" => "2026-12-19", "slot" => "dinner", "dish_id" => nil, "new_dish_name" => "Tacos de carne" }
+            ],
+            new_dishes: [
+              {
+                "id" => "new_1",
+                "name" => "Pollo al curry",
+                "categories" => [ "Lunch" ],
+                "ingredients" => [
+                  { "name" => "Pollo", "supermarket_section" => "Carnicería", "suggested_quantity" => "200 g" }
+                ]
+              },
+              {
+                "id" => "new_2",
+                "name" => "Tacos de carne",
+                "categories" => [ "Dinner" ],
+                "ingredients" => [
+                  { "name" => "Tortillas", "supermarket_section" => "Víveres", "suggested_quantity" => "2 unidades" }
+                ]
+              }
+            ],
+            rules: []
+          )
+
+          msg = service_with_client.converse!(session: chat_session, user_message: "Quita el jengibre del curry y pon tacos el sábado en la cena")
+
+          expect(msg.proposed_changes).to eq([])
+          expect(msg.proposed_dishes.map { |d| d["name"] }).to eq([ "Pollo al curry" ])
+          expect(msg.content).to include("Sáb 19 cena · Fuera de casa")
+        end
+      end
     end
   end
 end

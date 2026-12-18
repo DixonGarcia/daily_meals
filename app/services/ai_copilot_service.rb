@@ -479,17 +479,18 @@ class AiCopilotService
           reply = reply.blank? ? notice : "#{reply}\n#{notice}"
         end
 
+        session_rules = session&.active_conversation_rules
         derived_rules = derive_missing_exception_rules(
           sanitized_changes,
           existing_turn_rules: rules,
-          session_rules: session&.active_conversation_rules
+          session_rules: session_rules
         )
         rules = rules + derived_rules if derived_rules.any?
 
         exception_guard_result = filter_active_exception_slots(
           proposed_changes: sanitized_changes,
           new_dishes: new_dishes,
-          session_rules: session&.active_conversation_rules,
+          session_rules: session_rules,
           turn_rules: rules
         )
         sanitized_changes = exception_guard_result[:proposed_changes]
@@ -1146,32 +1147,77 @@ class AiCopilotService
     [ sanitized_rules, rejected_out_of_horizon ]
   end
 
+  # Computes the effective active `day_exception` rules after applying `turn_rules` onto
+  # `session_rules`, mirroring ConversationRuleManager's removal and superseding semantics
+  # (adding a per-slot exception supersedes an existing `all_day` rule on the same date,
+  # and adding `all_day` supersedes per-slot rules on the same date).
+  #
+  # @param session_rules [Array<Hash>, nil]
+  # @param turn_rules [Array<Hash>]
+  # @return [Array<Hash>] Effective active `day_exception` rule hashes.
+  def effective_day_exception_rules(session_rules:, turn_rules:)
+    rules_by_id = {}
+    Array(session_rules).each do |r|
+      next unless r.is_a?(Hash) && r["kind"] == "day_exception"
+
+      rule_id = r["id"].to_s.presence || "rule-exc-#{r['date']}-#{r['slot']}"
+      rules_by_id[rule_id] = r
+    end
+
+    Array(turn_rules).each do |r|
+      next unless r.is_a?(Hash)
+
+      if r["action"] == "remove"
+        rules_by_id.delete(r["rule_id"].to_s)
+        next
+      end
+
+      next unless r["kind"] == "day_exception"
+
+      date = r["date"].to_s
+      slot = r["slot"].to_s
+      next if date.blank? || slot.blank?
+
+      if slot == "all_day"
+        rules_by_id.delete("rule-exc-#{date}-lunch")
+        rules_by_id.delete("rule-exc-#{date}-dinner")
+      else
+        rules_by_id.delete("rule-exc-#{date}-all_day")
+      end
+
+      rules_by_id["rule-exc-#{date}-#{slot}"] = r
+    end
+
+    rules_by_id.values
+  end
+
   # Derives missing `day_exception` conversation rules from exception rows in `proposed_changes`
   # when Gemini omits them (e.g. mixed dish + exception prompts returning `rules: []`).
-  # Skips slots already covered by Gemini's rules or active session rules (without downgrading
-  # an identical `all_day` rule) and slots explicitly removed in the same turn. Collapses
-  # matching lunch + dinner exceptions on the same date into a single `all_day` rule.
+  # Skips slots already covered by Gemini's rules or surviving active session rules (without
+  # downgrading an identical `all_day` rule) and slots explicitly removed in the same turn.
+  # Collapses matching lunch + dinner exceptions on the same date into a single `all_day` rule.
   #
   # @param proposed_changes [Array<Hash>] Sanitized date-anchored slot changes.
   # @param existing_turn_rules [Array<Hash>] Sanitized rules emitted by Gemini in this turn.
   # @param session_rules [Array<Hash>, nil] Active conversation rules currently persisted on the session.
   # @return [Array<Hash>] Additional normalized `day_exception` rule hashes to append.
   def derive_missing_exception_rules(proposed_changes, existing_turn_rules:, session_rules:)
-    exception_rows = Array(proposed_changes).select { |c| c["entry_type"] == "exception" }
+    exception_rows = Array(proposed_changes).select { |c| c.is_a?(Hash) && c["entry_type"] == "exception" }
     return [] if exception_rows.empty?
 
     removed_ids = Array(existing_turn_rules)
-                    .select { |r| r["action"] == "remove" }
+                    .select { |r| r.is_a?(Hash) && r["action"] == "remove" }
                     .map { |r| r["rule_id"].to_s }
                     .to_set
     turn_day_exceptions = Array(existing_turn_rules).select do |r|
-      r["action"] != "remove" && r["kind"] == "day_exception"
+      r.is_a?(Hash) && r["action"] != "remove" && r["kind"] == "day_exception"
     end
-    active_session_exceptions = Array(session_rules).select do |r|
-      r.is_a?(Hash) && r["kind"] == "day_exception" && !removed_ids.include?(r["id"].to_s)
-    end
+    surviving_session_exceptions = effective_day_exception_rules(
+      session_rules: session_rules,
+      turn_rules: existing_turn_rules
+    ).reject { |r| turn_day_exceptions.any? { |t| t.equal?(r) } }
 
-    uncovered_rows = exception_rows.reject do |row|
+    row_covered = lambda do |row, include_all_day_session:|
       date = row["date"]
       slot = row["slot"]
       exc_kind = row["exception_kind"]
@@ -1182,7 +1228,9 @@ class AiCopilotService
       covered_by_turn = turn_day_exceptions.any? do |r|
         r["date"] == date && (r["slot"] == slot || r["slot"] == "all_day")
       end
-      covered_by_session = active_session_exceptions.any? do |r|
+      covered_by_session = surviving_session_exceptions.any? do |r|
+        next false if !include_all_day_session && r["slot"] == "all_day"
+
         r["date"] == date &&
           (r["slot"] == slot || r["slot"] == "all_day") &&
           r["exception_kind"] == exc_kind &&
@@ -1192,7 +1240,18 @@ class AiCopilotService
       removed_in_turn || covered_by_turn || covered_by_session
     end
 
+    uncovered_rows = exception_rows.reject { |row| row_covered.call(row, include_all_day_session: true) }
     return [] if uncovered_rows.empty?
+
+    # If deriving a per-slot exception on a date will supersede a surviving `all_day` session rule
+    # (via ConversationRuleManager#prune_conflicting_day_exceptions!), sibling exception rows on
+    # that date are no longer protected by `all_day` and must also be derived.
+    superseding_dates = uncovered_rows.map { |r| r["date"] }.to_set
+    if surviving_session_exceptions.any? { |r| r["slot"] == "all_day" && superseding_dates.include?(r["date"]) }
+      uncovered_rows = exception_rows.reject do |row|
+        row_covered.call(row, include_all_day_session: !superseding_dates.include?(row["date"]))
+      end
+    end
 
     uncovered_rows.group_by { |row| row["date"] }.flat_map do |date, rows|
       lunch_row = rows.find { |r| r["slot"] == "lunch" }
@@ -1233,8 +1292,8 @@ class AiCopilotService
   end
 
   # Deterministically strips proposed dish rows targeting any date/slot covered by an effective
-  # active `day_exception` rule (persisted session rules minus same-turn removals plus same-turn
-  # additions), pruning any newly proposed dishes left orphaned by the removal.
+  # active `day_exception` rule (mirroring ConversationRuleManager's removal and superseding
+  # semantics), pruning only newly proposed dishes orphaned by a blocked slot.
   #
   # @param proposed_changes [Array<Hash>]
   # @param new_dishes [Array<Hash>]
@@ -1244,21 +1303,14 @@ class AiCopilotService
   def filter_active_exception_slots(proposed_changes:, new_dishes:, session_rules:, turn_rules:)
     return { proposed_changes: proposed_changes, new_dishes: new_dishes, blocked_rule_labels: [] } if proposed_changes.empty?
 
-    removed_ids = Array(turn_rules)
-                    .select { |r| r["action"] == "remove" }
-                    .map { |r| r["rule_id"].to_s }
-                    .to_set
-
-    effective_exceptions = Array(turn_rules).select do |r|
-      r.is_a?(Hash) && r["action"] != "remove" && r["kind"] == "day_exception"
-    end
-    effective_exceptions += Array(session_rules).select do |r|
-      r.is_a?(Hash) && r["kind"] == "day_exception" && !removed_ids.include?(r["id"].to_s)
-    end
-
+    effective_exceptions = effective_day_exception_rules(
+      session_rules: session_rules,
+      turn_rules: turn_rules
+    )
     return { proposed_changes: proposed_changes, new_dishes: new_dishes, blocked_rule_labels: [] } if effective_exceptions.empty?
 
     kept_changes = []
+    blocked_changes = []
     blocked_rule_labels = []
 
     proposed_changes.each do |change|
@@ -1272,6 +1324,7 @@ class AiCopilotService
       end
 
       if matching_rule
+        blocked_changes << change
         blocked_rule_labels << ConversationRuleManager.chip_label(matching_rule)
       else
         kept_changes << change
@@ -1280,12 +1333,19 @@ class AiCopilotService
 
     return { proposed_changes: kept_changes, new_dishes: new_dishes, blocked_rule_labels: [] } if blocked_rule_labels.empty?
 
-    referenced_ids = kept_changes.filter_map { |c| c["new_dish_id"].to_s.strip.presence }.to_set
-    referenced_names = kept_changes.filter_map { |c| c["new_dish_name"].to_s.strip.downcase.presence }.to_set
-    kept_new_dishes = Array(new_dishes).select do |dish|
+    blocked_ids = blocked_changes.filter_map { |c| c["new_dish_id"].to_s.strip.presence }.to_set
+    blocked_names = blocked_changes.filter_map { |c| c["new_dish_name"].to_s.strip.downcase.presence }.to_set
+    kept_ids = kept_changes.filter_map { |c| c["new_dish_id"].to_s.strip.presence }.to_set
+    kept_names = kept_changes.filter_map { |c| c["new_dish_name"].to_s.strip.downcase.presence }.to_set
+
+    kept_new_dishes = Array(new_dishes).reject do |dish|
+      next false unless dish.is_a?(Hash)
+
       dish_id = dish["id"].to_s.strip.presence
       dish_name = dish["name"].to_s.strip.downcase
-      (dish_id && referenced_ids.include?(dish_id)) || referenced_names.include?(dish_name)
+      referenced_by_blocked = (dish_id && blocked_ids.include?(dish_id)) || blocked_names.include?(dish_name)
+      still_referenced_by_kept = (dish_id && kept_ids.include?(dish_id)) || kept_names.include?(dish_name)
+      referenced_by_blocked && !still_referenced_by_kept
     end
 
     {
