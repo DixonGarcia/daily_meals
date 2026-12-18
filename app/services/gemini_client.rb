@@ -50,6 +50,11 @@ class GeminiClient
   NEW_DISH_ITEM_SCHEMA = {
     type: "OBJECT",
     properties: {
+      id: {
+        type: "STRING",
+        nullable: true,
+        description: "Stable ID of an existing proposed new dish (e.g. 'new_1') when editing it in place; null when introducing a brand-new dish."
+      },
       name: { type: "STRING" },
       categories: {
         type: "ARRAY",
@@ -70,6 +75,11 @@ class GeminiClient
   PROPOSED_CHANGE_ITEM_SCHEMA = {
     type: "OBJECT",
     properties: {
+      change_id: {
+        type: "STRING",
+        nullable: true,
+        description: "Stable row ID (e.g. 'chg-2026-12-15-dinner') when refining an existing row in place."
+      },
       date: {
         type: "STRING",
         description: "ISO-8601 date (YYYY-MM-DD) strictly within HORIZON_CALENDAR (today through next week's Sunday)."
@@ -83,6 +93,11 @@ class GeminiClient
         type: "INTEGER",
         nullable: true,
         description: "Existing catalog dish ID from DISH_CATALOG, or null when proposing a new dish."
+      },
+      new_dish_id: {
+        type: "STRING",
+        nullable: true,
+        description: "Stable ID of a newly proposed dish in new_dishes (e.g. 'new_1')."
       },
       new_dish_name: {
         type: "STRING",
@@ -116,6 +131,12 @@ class GeminiClient
         type: "STRING",
         enum: INTENTS,
         description: "Detected user intent from free text."
+      },
+      proposal_action: {
+        type: "STRING",
+        nullable: true,
+        enum: %w[create_new refine_in_place keep_unchanged],
+        description: "How this turn affects the active proposal: 'refine_in_place' to update existing rows/new dishes in place, 'keep_unchanged' for minor-ingredient notes on catalog dishes or chat-only turns, 'create_new' only when replacing the entire proposal."
       },
       reply: {
         type: "STRING",
@@ -249,6 +270,7 @@ class GeminiClient
 
     {
       intent: parsed["intent"].to_s,
+      proposal_action: parsed["proposal_action"].to_s.strip.presence,
       reply: parsed["reply"].to_s,
       needs_clarification: ActiveModel::Type::Boolean.new.cast(parsed["needs_clarification"]) || false,
       quick_replies: Array(parsed["quick_replies"]).map { |item| item.to_s.strip }.reject(&:blank?),

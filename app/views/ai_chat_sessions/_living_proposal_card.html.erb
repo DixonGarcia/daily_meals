@@ -1,0 +1,118 @@
+<% changes = Array(proposal.proposed_changes) %>
+<% new_dishes = Array(proposal.proposed_dishes) %>
+<% apply_form_id = "living-proposal-apply-form-#{proposal.id}" %>
+
+<div id="living-proposal-card-<%= proposal.id %>"
+     class="living-proposal-card"
+     data-proposal-id="<%= proposal.id %>"
+     data-singular-count="<%= t('ai_chat_sessions.proposals.selected_count.one') %>"
+     data-plural-count="<%= t('ai_chat_sessions.proposals.selected_count.other', count: '__COUNT__') %>"
+     data-singular-cta="<%= t('ai_chat_sessions.proposals.apply_button.one') %>"
+     data-plural-cta="<%= t('ai_chat_sessions.proposals.apply_button.other', count: '__COUNT__') %>">
+  <div class="living-proposal-header">
+    <div class="living-proposal-title-group">
+      <span class="living-proposal-title"><%= t("ai_chat_sessions.proposals.card_title") %></span>
+      <% if changes.any? %>
+        <span class="living-proposal-count-pill" data-proposal-count>
+          <%= t("ai_chat_sessions.proposals.selected_count", count: changes.size) %>
+        </span>
+      <% end %>
+    </div>
+    <%= button_to t("ai_chat_sessions.proposals.discard_button"),
+                  discard_ai_chat_session_proposal_path(chat_session, proposal),
+                  method: :delete,
+                  class: "btn-living-proposal-discard",
+                  form_class: "living-proposal-inline-form" %>
+  </div>
+
+  <% if new_dishes.any? %>
+    <div class="living-proposal-new-dishes">
+      <div class="living-proposal-section-label"><%= t("ai_chat_sessions.proposals.new_dishes_title") %></div>
+      <div class="living-proposal-new-dishes-list">
+        <% new_dishes.each do |dish| %>
+          <% dish_id = (dish["id"] || dish[:id]).to_s.presence || (dish["name"] || dish[:name]).to_s %>
+          <% dish_name = (dish["name"] || dish[:name]).to_s %>
+          <% dish_cats = Array(dish["categories"] || dish[:categories]).reject(&:blank?) %>
+          <% dish_ings = Array(dish["ingredients"] || dish[:ingredients]) %>
+          <div class="living-proposal-new-dish-item">
+            <div class="living-proposal-new-dish-row">
+              <div class="living-proposal-new-dish-info">
+                <span class="living-proposal-new-badge"><%= t("ai_chat_sessions.proposals.new_dish_badge") %></span>
+                <strong class="living-proposal-new-dish-name"><%= dish_name %></strong>
+                <% dish_cats.each do |cat_name| %>
+                  <span class="proposed-dish-cat-badge">
+                    <%= t("dish_categories.#{cat_name.downcase}", default: cat_name) %>
+                  </span>
+                <% end %>
+              </div>
+              <%= button_to "×",
+                            remove_new_dish_ai_chat_session_proposal_path(chat_session, proposal, dish_id: dish_id),
+                            method: :delete,
+                            class: "btn-living-proposal-remove-dish",
+                            form_class: "living-proposal-inline-form",
+                            aria: { label: t("ai_chat_sessions.proposals.remove_new_dish_aria", name: dish_name) } %>
+            </div>
+            <% if dish_ings.any? %>
+              <details class="living-proposal-ingredients-details">
+                <summary class="living-proposal-ingredients-summary">
+                  <%= t("ai_chat_sessions.proposals.ingredients_summary", count: dish_ings.size) %>
+                </summary>
+                <ul class="living-proposal-ingredients-list">
+                  <% dish_ings.each do |ing| %>
+                    <li>
+                      <span class="living-proposal-ing-name"><%= ing["name"] || ing[:name] %></span>
+                      <span class="living-proposal-ing-qty"><%= ing["suggested_quantity"] || ing[:suggested_quantity] %></span>
+                    </li>
+                  <% end %>
+                </ul>
+              </details>
+            <% end %>
+          </div>
+        <% end %>
+      </div>
+    </div>
+  <% end %>
+
+  <%= form_with url: apply_ai_chat_session_proposal_path(chat_session, proposal),
+                method: :post,
+                local: true,
+                id: apply_form_id,
+                class: "living-proposal-apply-form" do %>
+    <% if changes.any? %>
+      <div class="living-proposal-rows">
+        <% changes.each do |change| %>
+          <% change_id = change["change_id"].to_s %>
+          <% slot_label = change["slot"] == "lunch" ? t("meal_plans.index.lunch") : t("meal_plans.index.dinner") %>
+          <% date_label = change["date_label"].presence || change["date"].to_s %>
+          <% is_new = change["dish_id"].blank? %>
+          <label class="living-proposal-row" data-change-id="<%= change_id %>">
+            <input type="checkbox"
+                   name="change_ids[]"
+                   value="<%= change_id %>"
+                   class="living-proposal-checkbox"
+                   checked>
+            <div class="living-proposal-row-body">
+              <span class="living-proposal-row-meta"><%= date_label %> · <%= slot_label %></span>
+              <span class="living-proposal-row-dish">
+                <%= change["dish_name"].presence || change["new_dish_name"] %>
+                <% if is_new %>
+                  <span class="living-proposal-new-badge"><%= t("ai_chat_sessions.proposals.new_dish_badge") %></span>
+                <% end %>
+              </span>
+            </div>
+          </label>
+        <% end %>
+      </div>
+    <% end %>
+
+    <div class="living-proposal-actions">
+      <button type="submit" class="btn-living-proposal-apply" data-proposal-submit>
+        <% if changes.any? %>
+          <%= t("ai_chat_sessions.proposals.apply_button", count: changes.size) %>
+        <% else %>
+          <%= t("ai_chat_sessions.proposals.apply_dishes_only_button") %>
+        <% end %>
+      </button>
+    </div>
+  <% end %>
+</div>

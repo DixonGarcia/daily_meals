@@ -58,6 +58,13 @@ Rails.application.routes.draw do
       post :undo_pantry
     end
     resources :ai_chat_messages, only: [ :create ]
+    resources :proposals, only: [], controller: "ai_chat_proposals" do
+      member do
+        post :apply
+        delete :discard
+        delete :remove_new_dish
+      end
+    end
   end
 
   namespace :pantry do

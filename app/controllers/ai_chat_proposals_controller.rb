@@ -1,0 +1,130 @@
+# Handles owner actions on a living AiChatProposal inside a menu-mode AiChatSession:
+# selectively applying checked slots, removing proposed new dishes (with cascading slot removal),
+# and discarding an active proposal into a one-line history entry.
+class AiChatProposalsController < ApplicationController
+  before_action :set_chat_session
+  before_action :require_menu_mode!
+  before_action :set_proposal
+
+  # POST /ai_chat_sessions/:ai_chat_session_id/proposals/:id/apply
+  # Applies only the checked slot changes (and included new dishes) while keeping the chat open.
+  #
+  # @return [void]
+  def apply
+    session[:active_ai_chat_session_id] = @chat_session.id
+
+    unless @proposal.active?
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.not_active_alert")
+      return
+    end
+
+    selected_ids = Array(params.permit(change_ids: [])[:change_ids]).map(&:to_s).reject(&:blank?)
+    safe_dish_overrides = permitted_dish_overrides
+
+    if selected_ids.empty? && @proposal.changes?
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.none_selected_alert")
+      return
+    end
+
+    result = AiProposalService.new.apply!(
+      proposal: @proposal,
+      selected_change_ids: @proposal.changes? ? selected_ids : nil,
+      dish_overrides: safe_dish_overrides
+    )
+
+    if result[:applied]
+      redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.applied_notice")
+    elsif result[:reason] == :error
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.apply_error")
+    elsif result[:reason] == :not_active
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.not_active_alert")
+    else
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.none_selected_alert")
+    end
+  end
+
+  # DELETE /ai_chat_sessions/:ai_chat_session_id/proposals/:id/remove_new_dish
+  # Removes a proposed new dish from the active proposal and cascades removal to referencing slots.
+  #
+  # @return [void]
+  def remove_new_dish
+    session[:active_ai_chat_session_id] = @chat_session.id
+
+    unless @proposal.active?
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.not_active_alert")
+      return
+    end
+
+    AiProposalService.new.remove_new_dish!(
+      proposal: @proposal,
+      dish_id_or_name: params.expect(:dish_id)
+    )
+    redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.new_dish_removed_notice")
+  end
+
+  # DELETE /ai_chat_sessions/:ai_chat_session_id/proposals/:id/discard
+  # Discards an active proposal, leaving a one-line summary in chat history.
+  #
+  # @return [void]
+  def discard
+    session[:active_ai_chat_session_id] = @chat_session.id
+
+    unless @proposal.active?
+      redirect_to ai_chat_path, alert: t("ai_chat_sessions.proposals.not_active_alert")
+      return
+    end
+
+    AiProposalService.new.discard!(proposal: @proposal)
+    redirect_to ai_chat_path, notice: t("ai_chat_sessions.proposals.discarded_notice")
+  end
+
+  private
+
+  # Finds the parent AiChatSession.
+  #
+  # @return [void]
+  def set_chat_session
+    @chat_session = AiChatSession.find(params.expect(:ai_chat_session_id))
+  end
+
+  # Ensures proposal actions cannot target a pantry-mode session.
+  #
+  # @return [void]
+  def require_menu_mode!
+    return if @chat_session.menu_mode?
+
+    redirect_to ai_chat_path, alert: t("ai_chat_sessions.controller.invalid_mode")
+  end
+
+  # Finds the target AiChatProposal scoped to the parent chat session.
+  #
+  # @return [void]
+  def set_proposal
+    @proposal = @chat_session.ai_chat_proposals.find(params.expect(:id))
+  end
+
+  # Safely extracts permitted dish_overrides for proposed new dishes and their ingredients.
+  #
+  # @return [Hash, nil]
+  def permitted_dish_overrides
+    raw = params[:dish_overrides]
+    return nil unless raw.is_a?(ActionController::Parameters)
+
+    raw.keys.each_with_object({}) do |key, result|
+      dish_params = raw[key]
+      next unless dish_params.is_a?(ActionController::Parameters)
+
+      permitted = dish_params.permit(:included, :name, :category, categories: []).to_h
+      raw_ings = dish_params[:ingredients]
+      if raw_ings.is_a?(ActionController::Parameters)
+        permitted["ingredients"] = raw_ings.keys.each_with_object({}) do |i_key, ing_hash|
+          i_params = raw_ings[i_key]
+          next unless i_params.is_a?(ActionController::Parameters)
+
+          ing_hash[i_key] = i_params.permit(:included, :name, :supermarket_section, :suggested_quantity).to_h
+        end
+      end
+      result[key] = permitted
+    end.presence
+  end
+end

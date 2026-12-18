@@ -7206,3 +7206,336 @@ html {
     font-size: 0.78rem;
   }
 }
+
+
+/* FEAT-27: Living Proposal Card (Variant 1 — Tarjeta Integrada Unificada) & History Pills */
+.copilot-quick-replies-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.15rem;
+}
+
+.living-proposal-card {
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 14px;
+  padding: 0.85rem 0.9rem;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.living-proposal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.living-proposal-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.living-proposal-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.living-proposal-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  background: #f2f8e1;
+  border: 1px solid #d6ea9b;
+  color: #4d630c;
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.living-proposal-inline-form {
+  margin: 0;
+  display: inline-flex;
+}
+
+.btn-living-proposal-discard {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  background: var(--color-body);
+  border: 1px solid #e0e2e5;
+  color: var(--color-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-living-proposal-discard:hover,
+.btn-living-proposal-discard:focus-visible {
+  border-color: var(--color-primary);
+}
+
+.living-proposal-new-dishes {
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 0.65rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.living-proposal-section-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-subtitle);
+  letter-spacing: 0.01em;
+}
+
+.living-proposal-new-dishes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.living-proposal-new-dish-item {
+  background: var(--color-body);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+}
+
+.living-proposal-new-dish-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.living-proposal-new-dish-info {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.living-proposal-new-dish-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+}
+
+.living-proposal-new-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  background: #f2f8e1;
+  border: 1px solid #d6ea9b;
+  color: #4d630c;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.btn-living-proposal-remove-dish {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--color-body);
+  border: 1px solid #e0e2e5;
+  color: var(--color-secondary);
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-living-proposal-remove-dish:hover,
+.btn-living-proposal-remove-dish:focus-visible {
+  border-color: var(--error-red);
+  color: var(--error-red);
+  background: #fff5f5;
+}
+
+.living-proposal-ingredients-details {
+  margin-top: 0.35rem;
+}
+
+.living-proposal-ingredients-summary {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--blue-high);
+  cursor: pointer;
+}
+
+.living-proposal-ingredients-list {
+  list-style: none;
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.living-proposal-ingredients-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--color-text);
+}
+
+.living-proposal-ing-qty {
+  color: var(--color-subtitle);
+  white-space: nowrap;
+}
+
+.living-proposal-apply-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin: 0;
+}
+
+.living-proposal-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.living-proposal-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.68rem;
+  background: var(--color-body-alt);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.living-proposal-row:hover {
+  border-color: var(--color-primary);
+}
+
+.living-proposal-checkbox {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.living-proposal-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.living-proposal-row-meta {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--color-subtitle);
+}
+
+.living-proposal-row-dish {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.living-proposal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.btn-living-proposal-apply {
+  width: 100%;
+  padding: 0.62rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-living-proposal-apply:hover:not(:disabled),
+.btn-living-proposal-apply:focus-visible:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.btn-living-proposal-apply:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.living-proposal-history-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0.32rem 0.72rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  border: 1px solid var(--color-border);
+  background: var(--color-body-alt);
+  color: var(--color-subtitle);
+}
+
+.living-proposal-history-pill.is-applied {
+  background: #f2f8e1;
+  border-color: #d6ea9b;
+  color: #3f520a;
+}
+
+.living-proposal-history-pill.is-superseded {
+  background: var(--color-body-alt);
+  border-color: var(--color-border);
+  color: var(--color-subtitle);
+}
+
+.living-proposal-history-pill.is-discarded {
+  background: var(--color-body-alt);
+  border-color: var(--color-border);
+  color: var(--color-subtitle);
+}
+
+.living-proposal-history-icon {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.living-proposal-history-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

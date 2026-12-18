@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_141123) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_14_143712) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -73,6 +73,24 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_141123) do
     t.jsonb "proposed_changes", default: [], null: false
     t.jsonb "rules", default: [], null: false
     t.index ["ai_chat_session_id"], name: "index_ai_chat_messages_on_ai_chat_session_id"
+  end
+
+  create_table "ai_chat_proposals", force: :cascade do |t|
+    t.bigint "ai_chat_session_id", null: false
+    t.bigint "ai_chat_message_id"
+    t.string "status", default: "active", null: false
+    t.jsonb "proposed_changes", default: [], null: false
+    t.jsonb "proposed_dishes", default: [], null: false
+    t.text "applied_summary"
+    t.datetime "applied_at"
+    t.datetime "superseded_at"
+    t.datetime "discarded_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_chat_message_id"], name: "index_ai_chat_proposals_on_ai_chat_message_id"
+    t.index ["ai_chat_session_id", "created_at"], name: "index_ai_chat_proposals_on_session_and_created_at"
+    t.index ["ai_chat_session_id"], name: "index_ai_chat_proposals_on_ai_chat_session_id"
+    t.index ["ai_chat_session_id"], name: "index_ai_chat_proposals_unique_active_per_session", unique: true, where: "((status)::text = 'active'::text)"
   end
 
   create_table "ai_chat_sessions", force: :cascade do |t|
@@ -335,6 +353,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_141123) do
 
   add_foreign_key "agent_steps", "agent_runs", on_delete: :cascade
   add_foreign_key "ai_chat_messages", "ai_chat_sessions", on_delete: :cascade
+  add_foreign_key "ai_chat_proposals", "ai_chat_messages", on_delete: :nullify
+  add_foreign_key "ai_chat_proposals", "ai_chat_sessions", on_delete: :cascade
   add_foreign_key "dish_ingredients", "dishes"
   add_foreign_key "dish_ingredients", "ingredients"
   add_foreign_key "meal_plans", "dishes", column: "dinner_dish_id", on_delete: :nullify

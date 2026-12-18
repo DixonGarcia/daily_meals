@@ -265,7 +265,7 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
       )
     end
 
-    it "transitions to proposed phase and renders the editable review grid with back-to-discussion outside the apply form" do
+    it "transitions to proposed phase and renders the living proposal card with checkboxes and zero nested forms" do
       travel_to Time.find_zone("Caracas").local(2026, 12, 7, 10, 0, 0) do
         fake_client = instance_double(GeminiClient)
         allow(GeminiClient).to receive(:new).and_return(fake_client)
@@ -295,15 +295,18 @@ RSpec.describe "AiChatSessions & 3-Phase Conversational Copilot", type: :request
         expect(response).to redirect_to(ai_chat_path)
         expect(chat_session.reload.proposed?).to be true
         expect(chat_session.ready_to_generate?).to be false
+        expect(chat_session.active_proposal).to be_present
 
         follow_redirect!
-        expect(response.body).to include('name="plan_overrides[Monday][lunch_dish_id]"')
-        expect(response.body).to include('name="plan_overrides[Monday][dinner_dish_id]"')
-        expect(response.body).to include('value="new:Tacos de pollo"')
-        expect(response.body).to include(I18n.t("ai_chat_sessions.back_to_discussion_button"))
+        expect(response.body).to include('name="change_ids[]"')
+        expect(response.body).to include('value="chg-2026-12-07-lunch"')
+        expect(response.body).to include('value="chg-2026-12-07-dinner"')
+        expect(response.body).to include("Tacos de pollo")
+        expect(response.body).to include(I18n.t("ai_chat_sessions.proposals.discard_button"))
 
         doc = Nokogiri::HTML(response.body)
         expect(doc.css("form form")).to be_empty
+        expect(doc.css(".living-proposal-card").size).to eq(1)
       end
     end
   end

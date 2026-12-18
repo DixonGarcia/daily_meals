@@ -310,6 +310,36 @@ es:
         - "Mañana"
         - "Lo que queda de semana"
         - "Semana completa"
+    proposals:
+      card_title: "Propuesta activa"
+      selected_count:
+        one: "1 seleccionado"
+        other: "%{count} seleccionados"
+      apply_button:
+        one: "Aplicar 1 cambio"
+        other: "Aplicar %{count} cambios"
+      apply_dishes_only_button: "Guardar platos nuevos"
+      discard_button: "Descartar"
+      new_dishes_title: "Platos nuevos incluidos"
+      new_dish_badge: "Nuevo"
+      ingredients_summary:
+        one: "Ver 1 ingrediente"
+        other: "Ver %{count} ingredientes"
+      remove_new_dish_aria: "Quitar %{name} de la propuesta"
+      applied_changes_summary:
+        one: "Aplicado: 1 cambio (%{detail})"
+        other: "Aplicado: %{count} cambios (%{detail})"
+      applied_dishes_summary:
+        one: "Aplicado: 1 plato nuevo al catálogo"
+        other: "Aplicado: %{count} platos nuevos al catálogo"
+      applied_fallback_summary: "Aplicado al calendario"
+      superseded_summary: "Reemplazada por la siguiente propuesta"
+      discarded_summary: "Propuesta descartada"
+      applied_notice: "¡Cambios aplicados! Puedes seguir conversando para ajustar o planificar más días."
+      none_selected_alert: "Selecciona al menos un cambio para aplicar."
+      discarded_notice: "Propuesta descartada."
+      new_dish_removed_notice: "Plato nuevo quitado de la propuesta."
+      not_active_alert: "Esta propuesta ya no está activa."
     pantry:
       default_title: "Despensa"
       subtab_aria: "Vistas de despensa"

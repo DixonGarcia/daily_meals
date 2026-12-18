@@ -23,6 +23,7 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 - [x] **FEAT-24**: Ad-Hoc Pantry & Leftovers (`pantry_items`)
 - [x] **FEAT-25**: Auto-Apply + 1-Tap Undo for Pantry Chat
 - [x] **FEAT-26**: Intent-Driven Chat Responses & 2-Week Planning Horizon (Epic `#19` / Slice A)
+- [x] **FEAT-27**: Living Proposal & In-Place Refinement (Epic `#19` / Slice B)
 
 *(The original `FEAT-18` backlog placeholder — Persistent Pantry & Fridge Inventory + server-backed shopping list check-offs — moved to **FEAT-19** and **Phase 2** below and expanded with voice-enabled chat.)*
 

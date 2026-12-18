@@ -11,6 +11,7 @@ class AiChatMessage < ApplicationRecord
   ].freeze
 
   belongs_to :ai_chat_session
+  has_many :ai_chat_proposals, -> { order(:created_at, :id) }, dependent: :nullify
 
   validates :role, presence: true, inclusion: { in: ROLES }
   validates :content, presence: true

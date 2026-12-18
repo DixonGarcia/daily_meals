@@ -229,7 +229,12 @@ class AiChatSessionsController < ApplicationController
                                   .order(updated_at: :desc)
                                   .limit(30)
                                   .load
-    if @active_chat_session.proposed_plan.present?
+    @proposals = @active_chat_session.ai_chat_proposals.to_a
+    @active_proposal = @proposals.find(&:active?)
+    @proposals_by_message_id = @proposals.select(&:ai_chat_message_id).group_by(&:ai_chat_message_id)
+    @unattached_proposals = @proposals.select { |p| p.ai_chat_message_id.nil? }
+
+    if @active_proposal.nil? && @active_chat_session.proposed_plan.present?
       @dishes = Dish.order(:name)
       @dishes_by_id = @dishes.index_by(&:id)
       @copilot_target_plans_by_date = MealPlan.includes(:lunch_dish, :dinner_dish).in_week(@copilot_target_week).index_by(&:date)
@@ -262,11 +267,11 @@ class AiChatSessionsController < ApplicationController
   # @return [AiChatSession]
   def resolve_active_menu_session
     if session[:active_ai_chat_session_id].present?
-      found = AiChatSession.menu_mode.includes(:ai_chat_messages).find_by(id: session[:active_ai_chat_session_id])
+      found = AiChatSession.menu_mode.includes(:ai_chat_messages, :ai_chat_proposals).find_by(id: session[:active_ai_chat_session_id])
       return found if found
     end
 
-    latest = AiChatSession.menu_mode.includes(:ai_chat_messages).order(updated_at: :desc).first
+    latest = AiChatSession.menu_mode.includes(:ai_chat_messages, :ai_chat_proposals).order(updated_at: :desc).first
     return latest if latest
 
     created = AiChatSession.create!(
@@ -309,7 +314,10 @@ class AiChatSessionsController < ApplicationController
   # @return [void]
   def pretarget_week_from_params(chat_session)
     return if params[:week].blank?
-    return unless chat_session.discussing? && chat_session.proposed_plan.blank? && chat_session.proposed_changes.blank?
+    return unless chat_session.discussing? &&
+                  chat_session.proposed_plan.blank? &&
+                  chat_session.proposed_changes.blank? &&
+                  chat_session.ai_chat_proposals.none?(&:active?)
 
     requested_week = PlanningWeek.parse_strict(params[:week])
     return unless requested_week && [ PlanningWeek.current, PlanningWeek.upcoming ].include?(requested_week)

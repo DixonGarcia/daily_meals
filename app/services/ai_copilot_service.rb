@@ -90,7 +90,8 @@ class AiCopilotService
       messages: history
     )
 
-    processed = process_intent_response(response, horizon: horizon)
+    existing_proposed_dishes = Array(session.active_proposal&.proposed_dishes).presence || Array(session.proposed_dishes)
+    processed = process_intent_response(response, horizon: horizon, existing_proposed_dishes: existing_proposed_dishes)
 
     persist_intent_turn!(
       session: session,
@@ -137,7 +138,8 @@ class AiCopilotService
       messages: history
     )
 
-    processed = process_intent_response(response, horizon: horizon)
+    existing_proposed_dishes = Array(session.active_proposal&.proposed_dishes).presence || Array(session.proposed_dishes)
+    processed = process_intent_response(response, horizon: horizon, existing_proposed_dishes: existing_proposed_dishes)
     sanitized_changes = processed[:proposed_changes]
     sanitized_dishes = merge_proposed_dishes(session.proposed_dishes, processed[:new_dishes])
     primary_week = if sanitized_changes.any?
@@ -178,6 +180,18 @@ class AiCopilotService
       )
 
       session.update!(session_attrs)
+
+      if sanitized_changes.any? || processed[:new_dishes].any?
+        proposal_service.upsert_from_turn!(
+          session: session,
+          assistant_message: assistant_message,
+          intent: "plan_full_week",
+          proposal_action: "create_new",
+          proposed_changes: sanitized_changes,
+          new_dishes: processed[:new_dishes],
+          horizon: horizon
+        )
+      end
     end
 
     assistant_message
@@ -205,7 +219,12 @@ class AiCopilotService
   # @return [AiChatSession]
   def back_to_discussion!(session)
     ensure_latest_schema_cache!
-    session.update!(phase: "discussing", proposed_plan: [], proposed_changes: [])
+    ActiveRecord::Base.transaction do
+      if (active = session.ai_chat_proposals.active.first)
+        proposal_service.discard!(proposal: active)
+      end
+      session.update!(phase: "discussing", proposed_plan: [], proposed_changes: [])
+    end
     session
   end
 
@@ -244,6 +263,7 @@ class AiCopilotService
 
     applied = false
     ActiveRecord::Base.transaction do
+      session.lock!
       created_dishes_by_name = persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
 
       if plan_overrides.present?
@@ -270,6 +290,14 @@ class AiCopilotService
           allow_lunch: allow_lunch,
           allow_dinner: allow_dinner,
           week: session.target_week
+        )
+      end
+
+      if (active = session.ai_chat_proposals.active.first)
+        active.update!(
+          status: "applied",
+          applied_at: Time.current,
+          applied_summary: I18n.t("ai_chat_sessions.proposals.applied_fallback_summary")
         )
       end
 
@@ -341,8 +369,9 @@ class AiCopilotService
   #
   # @param response [Hash]
   # @param horizon [PlanningHorizon]
+  # @param existing_proposed_dishes [Array<Hash>] Optional active proposal dishes for new_dish_id resolution.
   # @return [Hash]
-  def process_intent_response(response, horizon:)
+  def process_intent_response(response, horizon:, existing_proposed_dishes: [])
     needs_clarification = cast_bool(response[:needs_clarification]) || false
     raw_intent = response[:intent].to_s.strip
     intent = if AiChatMessage::INTENTS.include?(raw_intent)
@@ -355,12 +384,15 @@ class AiCopilotService
                "adjust_partial"
     end
 
+    raw_proposal_action = response[:proposal_action].to_s.strip.downcase
+    proposal_action = AiProposalService::VALID_ACTIONS.include?(raw_proposal_action) ? raw_proposal_action : nil
+
     reply = response[:reply].to_s.strip
     new_dishes = sanitize_proposed_dishes(response[:new_dishes])
     rules = sanitize_rules(response[:rules])
     quick_replies = sanitize_quick_replies(response[:quick_replies])
 
-    if needs_clarification || NON_PROPOSING_INTENTS.include?(intent)
+    if needs_clarification || NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
       sanitized_changes = []
       new_dishes = []
       if intent == "clarify_ambiguous" && quick_replies.empty?
@@ -370,7 +402,8 @@ class AiCopilotService
       sanitized_changes, rejected_out_of_horizon = sanitize_proposed_changes(
         response[:proposed_changes],
         horizon: horizon,
-        new_dishes: new_dishes
+        new_dishes: new_dishes,
+        existing_proposed_dishes: existing_proposed_dishes
       )
 
       if sanitized_changes.empty? && rejected_out_of_horizon
@@ -395,6 +428,7 @@ class AiCopilotService
 
     {
       intent: intent,
+      proposal_action: proposal_action,
       reply: reply,
       needs_clarification: needs_clarification,
       quick_replies: quick_replies,
@@ -426,7 +460,8 @@ class AiCopilotService
       }
 
       if sanitized_changes.any?
-        active_changes = if processed[:intent] == "plan_full_week"
+        replace_all = (processed[:intent] == "plan_full_week" || processed[:proposal_action] == "create_new")
+        active_changes = if replace_all
                            sanitized_changes
         else
                            merge_proposed_changes(session.proposed_changes, sanitized_changes, horizon: horizon)
@@ -437,7 +472,7 @@ class AiCopilotService
         session_attrs[:phase] = "proposed"
         session_attrs[:proposed_changes] = active_changes
         session_attrs[:proposed_plan] = bridged_plan
-        session_attrs[:proposed_dishes] = merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
+        session_attrs[:proposed_dishes] = replace_all ? sanitized_new_dishes : merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
         session_attrs[:week_start_date] = primary_week.start_date
       else
         if parsed_target_week
@@ -477,6 +512,16 @@ class AiCopilotService
         proposed_dishes: sanitized_new_dishes,
         rules: processed[:rules]
       )
+
+      proposal_service.upsert_from_turn!(
+        session: session,
+        assistant_message: assistant_message,
+        intent: processed[:intent],
+        proposal_action: processed[:proposal_action],
+        proposed_changes: sanitized_changes,
+        new_dishes: sanitized_new_dishes,
+        horizon: horizon
+      )
     end
 
     assistant_message
@@ -512,6 +557,13 @@ class AiCopilotService
   # @return [GeminiClient]
   def client
     @gemini_client ||= GeminiClient.new(profile: :menu)
+  end
+
+  # Lazily instantiates the AiProposalService used to manage living proposals.
+  #
+  # @return [AiProposalService]
+  def proposal_service
+    @proposal_service ||= AiProposalService.new
   end
 
   # Lazily instantiates a Flash-Lite GeminiClient for fast dish ingredient autocomplete.
@@ -626,6 +678,19 @@ class AiCopilotService
       }
     end
 
+    active_proposal = session.active_proposal
+    active_proposal_payload = if active_proposal
+                                {
+                                  proposed_changes: Array(active_proposal.proposed_changes),
+                                  proposed_dishes: Array(active_proposal.proposed_dishes)
+                                }
+    else
+                                {
+                                  proposed_changes: Array(session.proposed_changes),
+                                  proposed_dishes: Array(session.proposed_dishes)
+                                }
+    end
+
     <<~PROMPT
       You are the DailyMeals AI Culinary Assistant. Infer the owner's intent directly from natural Spanish text without requiring parameter panels.
       Always write your `reply` in friendly, concise Spanish.
@@ -657,6 +722,13 @@ class AiCopilotService
       - Prioritize fresh leftovers (`AD_HOC_PANTRY_AND_LEFTOVERS` with `stale: false`) early in the week and warn before relying on `stale: true` items. Never add ad-hoc leftovers as reusable catalog ingredients in `new_dishes`.
       - Capture any explicit dietary/planning preferences mentioned by the owner in `rules` (`scope: "temporary"` or `"permanent"`).
 
+      IN-PLACE REFINEMENT RULES (when ACTIVE_PROPOSAL has rows or new dishes):
+      - There is ALWAYS at most ONE active proposal. When the owner asks for an adjustment, edit the existing proposal in place instead of adding extra dishes or creating a second proposal.
+      - Rule 1 (Catalog dish + minor ingredient missing, e.g. "no tengo pimentón"): do NOT change the dish and do NOT edit its recipe. Set `proposal_action: "keep_unchanged"`, `proposed_changes: []`, `new_dishes: []`, and briefly acknowledge in Spanish (e.g. "Dale, va sin pimentón.").
+      - Rule 2 (Catalog dish + main ingredient missing — ingredient in the dish name, main protein, or base like rice/potatoes/pasta): set `proposal_action: "refine_in_place"`, replace the dish in that SAME row (`change_id`, `date`, `slot`), and state the swap in one concise Spanish line.
+      - Rule 3 (New dish still proposed in ACTIVE_PROPOSAL.proposed_dishes, e.g. "no me gusta el jengibre"): set `proposal_action: "refine_in_place"`, return the updated dish in `new_dishes` preserving its `id` (e.g. "new_1") with adjusted ingredients and/or renamed `name` in place.
+      - Rule 4 (Catalog immutability): NEVER edit existing catalog dish recipes from chat (only in Configuración → Platos). Never emit an existing catalog dish inside `new_dishes`.
+
       HORIZON_CALENDAR (JSON):
       #{horizon.calendar_entries.to_json}
 
@@ -669,8 +741,11 @@ class AiCopilotService
       HORIZON_SCHEDULE (JSON):
       #{horizon_schedule.to_json}
 
+      ACTIVE_PROPOSAL (JSON):
+      #{active_proposal_payload.to_json}
+
       ACTIVE_PROPOSED_CHANGES (JSON):
-      #{Array(session.proposed_changes).to_json}
+      #{active_proposal_payload[:proposed_changes].to_json}
 
       PANTRY_INVENTORY (JSON):
       #{ctx[:pantry_inventory].to_json}
@@ -695,16 +770,25 @@ class AiCopilotService
   # @param raw_changes [Array<Hash>]
   # @param horizon [PlanningHorizon]
   # @param new_dishes [Array<Hash>]
+  # @param existing_proposed_dishes [Array<Hash>]
   # @return [Array(Array<Hash>, Boolean)] Tuple of [sanitized_changes, any_rejected_out_of_horizon].
-  def sanitize_proposed_changes(raw_changes, horizon:, new_dishes: [])
-    return [ [], false ] unless raw_changes.is_a?(Array)
+  def sanitize_proposed_changes(raw_changes, horizon:, new_dishes: [], existing_proposed_dishes: [])
+    return [ [], false ] unless raw_changes.is_a?(Array) && raw_changes.any?
 
     dish_rows = Dish.pluck(:id, :name)
     dishes_by_id = dish_rows.to_h
     dishes_by_downcase = dish_rows.each_with_object({}) { |(id, name), map| map[name.downcase] = id }
-    new_dish_names_by_downcase = Array(new_dishes).each_with_object({}) do |dish, map|
+    new_dish_names_by_downcase = {}
+    new_dish_names_by_id = {}
+    (Array(existing_proposed_dishes) + Array(new_dishes)).each do |dish|
+      next unless dish.is_a?(Hash)
+
       name = (dish["name"] || dish[:name]).to_s.strip
-      map[name.downcase] = name if name.present?
+      next if name.blank?
+
+      new_dish_names_by_downcase[name.downcase] = name
+      dish_id_key = (dish["id"] || dish[:id]).to_s.strip.presence
+      new_dish_names_by_id[dish_id_key] = name if dish_id_key
     end
 
     rejected_out_of_horizon = false
@@ -726,7 +810,11 @@ class AiCopilotService
 
       raw_dish_id = entry["dish_id"] || entry[:dish_id]
       dish_id = raw_dish_id.present? && dishes_by_id.key?(raw_dish_id.to_i) ? raw_dish_id.to_i : nil
+      raw_new_dish_id = (entry["new_dish_id"] || entry[:new_dish_id]).to_s.strip.presence
       raw_new_name = (entry["new_dish_name"] || entry[:new_dish_name]).to_s.strip.presence
+      if dish_id.nil? && raw_new_name.nil? && raw_new_dish_id
+        raw_new_name = new_dish_names_by_id[raw_new_dish_id]
+      end
       if dish_id.nil? && raw_new_name && dishes_by_downcase.key?(raw_new_name.downcase)
         dish_id = dishes_by_downcase[raw_new_name.downcase]
         raw_new_name = nil
@@ -744,6 +832,7 @@ class AiCopilotService
         "slot" => slot,
         "dish_id" => dish_id,
         "dish_name" => dish_id ? dishes_by_id[dish_id] : new_dish_name,
+        "new_dish_id" => dish_id ? nil : raw_new_dish_id,
         "new_dish_name" => new_dish_name
       }
     end
@@ -956,12 +1045,15 @@ class AiCopilotService
         }
       end
 
-      {
+      dish_hash = {
         "name" => name,
         "categories" => categories,
         "category" => categories.first,
         "ingredients" => ingredients
       }
+      raw_id = (dish["id"] || dish[:id]).to_s.strip.presence
+      dish_hash["id"] = raw_id if raw_id
+      dish_hash
     end
   end
 
@@ -1014,7 +1106,15 @@ class AiCopilotService
       dish_name = dish_data[:name].to_s.strip
       next if dish_name.blank?
 
-      dish = Dish.where("LOWER(name) = ?", dish_name.downcase).first || Dish.new(name: dish_name)
+      existing = Dish.where("LOWER(name) = ?", dish_name.downcase).first
+      if existing
+        # Catalog immutability (Rule 4): never mutate existing catalog recipes from chat.
+        created_map[dish_name.downcase] = existing.id
+        created_map[existing.name.downcase] = existing.id
+        next
+      end
+
+      dish = Dish.new(name: dish_name)
       dish.categories = normalize_categories(dish_data[:categories] || dish_data[:category])
       dish.save!
 

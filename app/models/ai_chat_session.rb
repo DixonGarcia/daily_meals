@@ -14,6 +14,8 @@ class AiChatSession < ApplicationRecord
   }.freeze
 
   has_many :ai_chat_messages, -> { order(:created_at, :id) }, dependent: :destroy
+  has_many :ai_chat_proposals, -> { order(:created_at, :id) }, dependent: :destroy
+  has_one :active_proposal, -> { where(status: "active") }, class_name: "AiChatProposal", inverse_of: :ai_chat_session
 
   validates :title, presence: true
   validates :status, presence: true, inclusion: { in: STATUSES }
