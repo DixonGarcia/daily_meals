@@ -7508,3 +7508,287 @@ html {
   border: 1px solid var(--color-border);
   color: var(--color-subtitle);
 }
+
+
+/* =========================================================
+   FEAT-33: App Mode (Android TWA / Installed PWA) — Variant 1
+   Edge-to-Edge Bottom Navigation with Lime Top Accent & Compact Gear
+   ========================================================= */
+:root {
+  --app-bottom-nav-height: 62px;
+}
+
+.app-bottom-nav {
+  display: none;
+}
+
+.settings-logout-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.4rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid #e0e2e5;
+  background: var(--color-body);
+  color: var(--color-secondary);
+  font-family: var(--font-family-title);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.settings-logout-btn:hover,
+.settings-logout-btn:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+body.app-mode .app-nav {
+  display: none;
+}
+
+body.app-mode .app-bottom-nav {
+  display: flex;
+  align-items: stretch;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 95;
+  height: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--color-border);
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05);
+}
+
+.app-bottom-nav-item {
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0.35rem 0.25rem;
+  text-decoration: none;
+  color: var(--color-subtitle);
+  font-family: var(--font-family-title);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.1;
+  transition: color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app-bottom-nav-item:hover {
+  color: var(--color-secondary);
+}
+
+.app-bottom-nav-item:focus-visible {
+  outline: 2px solid var(--blue-high);
+  outline-offset: -2px;
+}
+
+.app-bottom-nav-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.app-bottom-nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-bottom-nav-item.active {
+  color: var(--color-secondary);
+  font-weight: 600;
+}
+
+.app-bottom-nav-item.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--color-primary);
+}
+
+.app-bottom-nav-item-settings {
+  flex: 0 0 58px;
+  border-left: 1px solid var(--color-border);
+}
+
+.app-bottom-nav-item-settings.active::before {
+  left: 22%;
+  right: 22%;
+}
+
+body.app-mode .main-content {
+  padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1.25rem);
+}
+
+body.app-mode .shopping-bottom-dock {
+  bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+}
+
+body.app-mode .shopping-workspace {
+  padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 4.5rem);
+}
+
+body.app-mode .week-save-bar {
+  top: 0.75rem;
+}
+
+body.app-mode .shopping-toast {
+  top: 1rem;
+}
+
+body.app-mode .settings-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+body.app-mode .settings-logout-btn {
+  display: inline-flex;
+}
+
+body.app-mode .main-content.main-content-chat {
+  padding: 0;
+  max-width: none;
+  height: calc(100dvh - var(--app-bottom-nav-height) - env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body.app-mode .ai-chat-page {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  height: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+body.app-mode.app-keyboard-open .app-bottom-nav {
+  display: none;
+}
+
+body.app-mode.app-keyboard-open .main-content.main-content-chat {
+  height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+body.app-mode.app-keyboard-open .shopping-bottom-dock {
+  bottom: 0;
+}
+
+@media (max-width: 768px) {
+  body.app-mode .ai-chat-page {
+    max-width: none;
+  }
+
+  body.app-mode .settings-header-row {
+    display: flex;
+    margin-bottom: 0.75rem;
+  }
+}
+
+@media (display-mode: standalone) {
+  .app-nav {
+    display: none;
+  }
+
+  .app-bottom-nav {
+    display: flex;
+    align-items: stretch;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 95;
+    height: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, 0.98);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--color-border);
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05);
+  }
+
+  .main-content {
+    padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 1.25rem);
+  }
+
+  .shopping-bottom-dock {
+    bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .shopping-workspace {
+    padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 4.5rem);
+  }
+
+  .week-save-bar {
+    top: 0.75rem;
+  }
+
+  .shopping-toast {
+    top: 1rem;
+  }
+
+  .settings-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .settings-logout-btn {
+    display: inline-flex;
+  }
+
+  .main-content.main-content-chat {
+    padding: 0;
+    max-width: none;
+    height: calc(100dvh - var(--app-bottom-nav-height) - env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .ai-chat-page {
+    width: 100%;
+    max-width: 780px;
+    margin: 0 auto;
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  body.app-keyboard-open .app-bottom-nav {
+    display: none;
+  }
+
+  body.app-keyboard-open .main-content.main-content-chat {
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  body.app-keyboard-open .shopping-bottom-dock {
+    bottom: 0;
+  }
+}
