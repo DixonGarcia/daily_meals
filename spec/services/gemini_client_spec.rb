@@ -29,9 +29,10 @@ RSpec.describe GeminiClient do
       suggestion_props = props.dig(:profile_suggestions, :items, :properties)
       expect(suggestion_props.dig(:kind, :enum)).to contain_exactly("allergy", "dislike", "preparation")
       expect(props.dig(:profile_suggestions, :items, :required)).to contain_exactly("kind", "text")
-
       expect(props[:out_of_horizon_requests]).to include(type: "ARRAY", items: { type: "STRING" })
       expect(described_class::INTENT_CHAT_SCHEMA[:required]).not_to include("out_of_horizon_requests")
+      expect(props.dig(:reply, :description)).to match(/never claim.*saved/i)
+      expect(props.dig(:profile_suggestions, :description)).to match(/does NOT save/i)
     end
   end
 

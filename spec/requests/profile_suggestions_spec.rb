@@ -56,6 +56,97 @@ RSpec.describe "Diet Profile Suggestions in AI Chat", type: :request do
       expect(dismiss_btn).to be_present
     end
 
+    it "strips false save claims from the assistant bubble until the owner confirms via Sí, guardar (HTML flow)" do
+      travel_to Date.new(2026, 12, 14) do
+        fake_client = instance_double(GeminiClient)
+        allow(GeminiClient).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:generate_intent_response).and_return(
+          intent: "adjust_partial",
+          proposal_action: "create_new",
+          reply: "Propongo Pollo al horno para el almuerzo del Martes 15 dic y dejé el Sábado 19 dic como Fuera de casa. He guardado la alergia al camarón en tu perfil.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => chicken_dish.id },
+            { "date" => "2026-12-19", "slot" => "dinner", "entry_type" => "exception", "exception_kind" => "eating_out", "exception_label" => "Fuera de casa" }
+          ],
+          new_dishes: [],
+          rules: [],
+          profile_suggestions: [
+            { "kind" => "allergy", "text" => "camarón" }
+          ]
+        )
+
+        post ai_chat_session_ai_chat_messages_path(chat_session),
+             params: {
+               ai_chat_message: {
+                 content: "Pon pollo al horno para el almuerzo de mañana, el sábado en la cena comemos fuera, y recuerda que en casa somos alérgicos al camarón"
+               }
+             }
+
+        expect(response).to redirect_to(ai_chat_path)
+        expect(HouseholdSetting.current.diet_guidelines.to_s).not_to include("camarón")
+
+        get ai_chat_path
+        expect(response).to have_http_status(:ok)
+
+        doc = Nokogiri::HTML(response.body)
+        assistant_text = doc.css(".chat-bubble-assistant .chat-bubble-text").last.text
+        expect(assistant_text).to include("Martes 15 dic")
+        expect(assistant_text).not_to include("He guardado")
+        expect(assistant_text).to include(I18n.t("ai_chat_sessions.profile_suggestions.pending_confirmation_notice"))
+
+        assistant_msg = chat_session.ai_chat_messages.where(role: "assistant").last
+        suggestion_id = assistant_msg.profile_suggestions.first["id"]
+
+        post accept_profile_suggestion_ai_chat_session_path(chat_session),
+             params: { message_id: assistant_msg.id, suggestion_id: suggestion_id }
+
+        expect(response).to redirect_to(ai_chat_path)
+        expect(HouseholdSetting.current.diet_guidelines).to include("Alergia: camarón")
+      end
+    end
+
+    it "strips false save claims in the async JSON response thread_html" do
+      travel_to Date.new(2026, 12, 14) do
+        fake_client = instance_double(GeminiClient)
+        allow(GeminiClient).to receive(:new).and_return(fake_client)
+        allow(fake_client).to receive(:generate_intent_response).and_return(
+          intent: "ask_today",
+          proposal_action: "keep_unchanged",
+          reply: "He guardado tu preferencia de preparación en tu perfil.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [],
+          new_dishes: [],
+          rules: [],
+          profile_suggestions: [
+            { "kind" => "preparation", "text" => "el pescado solo al horno o frito" }
+          ]
+        )
+
+        post ai_chat_session_ai_chat_messages_path(chat_session),
+             params: { ai_chat_message: { content: "El pescado solo al horno o frito" } },
+             headers: { "Accept" => "application/json" }
+
+        expect(response).to have_http_status(:ok)
+        json = JSON.parse(response.body)
+        expect(json["ok"]).to be(true)
+        expect(json["thread_html"]).not_to include("He guardado")
+        expect(json["thread_html"]).to include(I18n.t("ai_chat_sessions.profile_suggestions.pending_confirmation_notice"))
+        expect(HouseholdSetting.current.diet_guidelines.to_s).not_to include("pescado")
+      end
+    end
+
+    it "blocks unauthenticated guests from posting chat messages without writing to the database", :unauthenticated do
+      expect {
+        post ai_chat_session_ai_chat_messages_path(chat_session),
+             params: { ai_chat_message: { content: "Somos alérgicos al camarón" } }
+      }.not_to change(AiChatMessage, :count)
+
+      expect(response).to redirect_to(new_session_path)
+    end
+
     it "strips dishes containing a saved allergen from AI chat proposals" do
       HouseholdSetting.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón")
 

@@ -529,6 +529,7 @@ class AiCopilotService
       )
     end
 
+    reply = profile_save_claim_guard.sanitize(reply, profile_suggestions: profile_suggestions)
     reply = ensure_date_echo(reply, sanitized_changes) if sanitized_changes.any?
     reply = I18n.t("ai_chat_sessions.intent.default_reply") if reply.blank?
 
@@ -692,6 +693,13 @@ class AiCopilotService
   # @return [ProfileSuggestionManager]
   def profile_suggestion_manager
     @profile_suggestion_manager ||= ProfileSuggestionManager.new
+  end
+
+  # Lazily instantiates the ProfileSaveClaimGuard used to strip false diet-profile save claims.
+  #
+  # @return [ProfileSaveClaimGuard]
+  def profile_save_claim_guard
+    @profile_save_claim_guard ||= ProfileSaveClaimGuard.new
   end
 
   # Lazily instantiates a Flash-Lite GeminiClient for fast dish ingredient autocomplete.
@@ -912,6 +920,9 @@ class AiCopilotService
         - `kind: "allergy"` for allergies (e.g. "soy alérgico al camarón" -> `{ kind: "allergy", text: "camarón" }`).
         - `kind: "dislike"` for lasting dislikes (e.g. "no me gusta el pollo con huesos" -> `{ kind: "dislike", text: "pollo con huesos" }`).
         - `kind: "preparation"` for preferred cooking/preparation styles (e.g. "el pescado solo al horno o frito" -> `{ kind: "preparation", text: "el pescado solo al horno o frito" }`).
+      - CRITICAL: Emitting `profile_suggestions` does NOT save anything to HOUSEHOLD_DIET_PROFILE. Nothing is written until the owner explicitly taps "Sí, guardar" (and confirms allergies) in the suggestion card below your message.
+      - NEVER write in `reply` that you saved, added, recorded, or stored an allergy, dislike, or preparation preference in the profile (e.g. NEVER say "He guardado la alergia...", "Guardé...", "Agregué a tu perfil...", "Registré en tu perfil...").
+      - Instead, ONLY state that you detected the preference and left it ready to confirm in the card below (e.g. "Detecté la alergia al camarón; confírmala en la tarjeta de abajo para guardarla en tu perfil.").
       - NEVER emit one-off or temporary situations (e.g. "hoy no tengo papas", "esta semana sin cerdo") in `profile_suggestions`.
       - NEVER re-emit a preference that is already in HOUSEHOLD_DIET_PROFILE or was already offered in this conversation.
 
