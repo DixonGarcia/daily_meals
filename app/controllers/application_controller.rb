@@ -4,8 +4,13 @@ class ApplicationController < ActionController::Base
   # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
   allow_browser versions: :modern
 
+  # Cookie name and lifetime used to persist Android TWA / installed PWA App Mode.
+  APP_MODE_COOKIE = :app_mode
+  APP_MODE_COOKIE_TTL = 1.year
+
+  before_action :detect_app_mode!
   before_action :require_authentication!
-  helper_method :authenticated?
+  helper_method :authenticated?, :app_mode?
 
   # Allows unauthenticated (read-only) guest access to the specified controller actions.
   #
@@ -16,6 +21,43 @@ class ApplicationController < ActionController::Base
   end
 
   private
+
+  # Detects and persists App Mode when DailyMeals is launched from the installed PWA
+  # (`/?source=app`) or Android TWA (`android-app://` referrer), and clears it when
+  # explicitly exited via `?source=web`. Normal browser visits remain untouched.
+  #
+  # @return [void]
+  def detect_app_mode!
+    if params[:source] == "web"
+      cookies.delete(APP_MODE_COOKIE)
+      @app_mode = false
+    elsif params[:source] == "app" || android_app_referrer?
+      cookies[APP_MODE_COOKIE] = {
+        value: "1",
+        expires: APP_MODE_COOKIE_TTL.from_now,
+        httponly: true,
+        same_site: :lax,
+        secure: request.ssl?
+      }
+      @app_mode = true
+    else
+      @app_mode = (cookies[APP_MODE_COOKIE] == "1")
+    end
+  end
+
+  # Returns whether the current request is rendering in installed App Mode.
+  #
+  # @return [Boolean]
+  def app_mode?
+    @app_mode == true
+  end
+
+  # Checks whether the request originated from an Android Trusted Web Activity.
+  #
+  # @return [Boolean]
+  def android_app_referrer?
+    request.referer.to_s.start_with?("android-app://")
+  end
 
   # Ensures the current browser holds a valid encrypted owner session cookie.
   # Redirects unauthenticated HTML visitors to the login screen and returns 401 JSON

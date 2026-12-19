@@ -2,7 +2,7 @@
 <html>
   <head>
     <title><%= content_for(:title) || t('layout.title') %></title>
-    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#ffffff">
     <meta name="robots" content="noindex, nofollow">
@@ -25,7 +25,7 @@
     <%= stylesheet_link_tag "application", "data-turbo-track": "reload" %>
   </head>
 
-  <body>
+  <body class="<%= 'app-mode' if app_mode? %>">
     <!-- Navbar -->
     <nav class="app-nav">
       <div class="nav-container">
@@ -64,6 +64,8 @@
       <%= yield %>
     </main>
 
+    <%= render "layouts/app_bottom_nav" %>
+
     <script>
       (function() {
         // Reliable native confirmations for data-confirm / data-turbo-confirm without Turbo/UJS
@@ -91,6 +93,82 @@
             navigator.serviceWorker.register("<%= pwa_service_worker_path(format: :js) %>").catch(function() {});
           });
         }
+
+        // App Mode standalone sync & virtual keyboard bottom-nav auto-hide (FEAT-33)
+        (function initAppMode() {
+          const searchParams = new URLSearchParams(window.location.search);
+          const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+            window.navigator.standalone === true;
+          if (isStandalone && searchParams.get("source") !== "web" && !document.body.classList.contains("app-mode")) {
+            document.body.classList.add("app-mode");
+          }
+
+          if (!document.body.classList.contains("app-mode")) return;
+
+          let baselineWidth = window.innerWidth;
+          let baselineHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+          let keyboardTimer = null;
+
+          function isEditableElement(el) {
+            if (!el) return false;
+            const tag = el.tagName;
+            if (tag === "TEXTAREA") return true;
+            if (tag === "INPUT") {
+              const type = (el.type || "text").toLowerCase();
+              return !["checkbox", "radio", "submit", "button", "reset", "file", "hidden", "range", "color"].includes(type);
+            }
+            return el.isContentEditable === true;
+          }
+
+          function clearKeyboardState() {
+            document.body.classList.remove("app-keyboard-open");
+            document.documentElement.style.removeProperty("--app-viewport-height");
+          }
+
+          function syncKeyboardState() {
+            const currentWidth = window.innerWidth;
+            const vv = window.visualViewport;
+            const currentHeight = vv ? vv.height : window.innerHeight;
+            const scale = vv ? vv.scale : 1;
+
+            // Ignore pinch-zoom gestures
+            if (scale > 1.05) return;
+
+            // Reset baseline on orientation or width change
+            if (Math.abs(currentWidth - baselineWidth) > 40) {
+              baselineWidth = currentWidth;
+              baselineHeight = currentHeight;
+              clearKeyboardState();
+              return;
+            }
+
+            if (currentHeight > baselineHeight) {
+              baselineHeight = currentHeight;
+            }
+
+            const heightDrop = baselineHeight - currentHeight;
+            const inputFocused = isEditableElement(document.activeElement);
+            const keyboardVisible = inputFocused && heightDrop >= 120;
+            if (keyboardVisible) {
+              document.documentElement.style.setProperty("--app-viewport-height", Math.round(currentHeight) + "px");
+              document.body.classList.add("app-keyboard-open");
+            } else {
+              clearKeyboardState();
+            }
+          }
+
+          function scheduleKeyboardSync() {
+            if (keyboardTimer) window.clearTimeout(keyboardTimer);
+            keyboardTimer = window.setTimeout(syncKeyboardState, 150);
+          }
+
+          if (window.visualViewport) {
+            window.visualViewport.addEventListener("resize", scheduleKeyboardSync);
+          }
+          window.addEventListener("resize", scheduleKeyboardSync);
+          document.addEventListener("focusin", scheduleKeyboardSync);
+          document.addEventListener("focusout", scheduleKeyboardSync);
+        })();
       })();
     </script>
   </body>

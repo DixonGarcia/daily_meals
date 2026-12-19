@@ -443,6 +443,14 @@ es:
     settings: "⚙️ Configuración"
     login: "🔑 Entrar"
     logout: "🚪 Salir"
+    app_nav:
+      aria_label: "Navegación principal de la app"
+      calendar: "Calendario"
+      shopping_list: "Compras"
+      ai_chat: "Chat IA"
+      settings: "Configuración"
+      login: "Entrar"
+      logout: "Salir"
   shopping_lists:
     show:
       title: "🛒 Lista de Compras"
