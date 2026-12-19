@@ -1,5 +1,7 @@
 # Product Specification: AI Copilot Integration
 
+> **Legacy (`FEAT-00`)**: Original bootstrap specification for manual JSON export/import (`/ai_copilot/export`, `/ai_copilot/import`), retained for historical reference. For the current conversational AI Chat experience, see [`_product/ai_chat/overview.md`](../ai_chat/overview.md).
+
 This feature provides the interface for exchanging planning data with the Gemini AI model (using copy/paste JSON workflows).
 
 ## 1. Objectives

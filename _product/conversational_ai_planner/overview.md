@@ -1,5 +1,7 @@
 # Feature Overview: 3-Phase Conversational AI Copilot (`FEAT-14`)
 
+> **Superseded**: The 3-phase planner (`phase`, `shortlist`, `ready_to_generate`, `parameters`, `generate_menu`, `back_to_discussion`, `remove_shortlist_item`, and the editable Phase 3 review grid) was replaced by the conversational AI Chat flow in `FEAT-26`–`FEAT-31` and its backend routes/columns were removed in `FIX-10`. Retained for historical reference; see [`_product/ai_chat/overview.md`](../ai_chat/overview.md) for the current specification.
+
 ## 1. Business Logic & Domain Context
 Previously, every single message sent to the Gemini AI Copilot immediately generated a full weekly schedule (`proposed_plan`), even when the owner was only brainstorming cravings, checking what proteins were on hand, or adding new dishes to the catalog. This forced an unnatural "one-shot" planning loop and required a workaround (`days_scope: "none"`) just to chat without overwriting the preview.
 

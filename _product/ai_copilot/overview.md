@@ -1,5 +1,7 @@
 # Feature Overview: Multi-Category Dishes & Copilot Flow Safeguards (`FEAT-06`)
 
+> **Partially superseded**: Multi-category `Dish#categories` and selective slot preservation remain current, while the `days_scope: "none"` parameter panel, `#ai-copilot-panel` on `/`, and legacy session `parameters` were replaced by the conversational `/ai_chat` flow (`FEAT-26`–`FEAT-31`, `FIX-10`). See [`_product/ai_chat/overview.md`](../ai_chat/overview.md) for the current `/ai_chat` specification.
+
 ## 1. Business Logic & Domain Context
 Real-world meal planning revealed four UX and data integrity gaps in DailyMeals:
 1. Many dishes fit multiple meal times (e.g., `"Carne molida con papas"` or `"Pasta de calabacín"` work for both `Lunch` and `Dinner`). Limiting `Dish` to a single `category` forces artificial choices.
