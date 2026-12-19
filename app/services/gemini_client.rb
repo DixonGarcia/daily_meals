@@ -217,11 +217,11 @@ class GeminiClient
       },
       needs_clarification: {
         type: "BOOLEAN",
-        description: "True when required information (e.g. slot or scope) is missing before proposing changes."
+        description: "True ONLY when required information (e.g. slot or scope) is missing and you are asking a clarifying question with proposed_changes: []. Must be false whenever emitting proposed_changes."
       },
       quick_replies: {
         type: "ARRAY",
-        description: "2-4 concise Spanish quick-reply chip labels (slot options, scope options, or 2-3 suggestions for today).",
+        description: "2-4 concise Spanish quick-reply chip labels (slot options, scope options, or 2-3 suggestions for today). Must be empty [] whenever emitting proposed_changes.",
         items: { type: "STRING" }
       },
       proposed_changes: {
@@ -243,6 +243,11 @@ class GeminiClient
         type: "ARRAY",
         description: "Optional lasting household diet preferences (allergy, dislike, preparation) stated by the owner to offer saving once to the diet profile. Emitting items here does NOT save them — they remain pending until the owner taps 'Sí, guardar' (and confirms allergies) in the card. MUST be empty for one-off situations ('hoy no tengo...', 'esta semana sin...').",
         items: PROFILE_SUGGESTION_ITEM_SCHEMA
+      },
+      out_of_horizon_requests: {
+        type: "ARRAY",
+        description: "Optional list of requested dates (prefer ISO-8601 YYYY-MM-DD, e.g. '2026-12-28') that fell outside HORIZON_CALENDAR and were omitted when proposing valid in-horizon dates.",
+        items: { type: "STRING" }
       }
     },
     required: %w[intent reply needs_clarification quick_replies proposed_changes new_dishes rules profile_suggestions]
@@ -339,7 +344,7 @@ class GeminiClient
   #
   # @param system_instruction [String] System prompt containing horizon calendar, catalog, pantry, and rules.
   # @param messages [Array<Hash>] Array of message hashes with :role ("user" or "assistant") and :content.
-  # @return [Hash] Parsed hash with :intent, :reply, :needs_clarification, :quick_replies, :proposed_changes, :new_dishes, and :rules.
+  # @return [Hash] Parsed hash with :intent, :reply, :needs_clarification, :quick_replies, :proposed_changes, :new_dishes, :rules, :profile_suggestions, and :out_of_horizon_requests.
   # @raise [ConfigurationError] if GEMINI_API_KEY is not configured.
   # @raise [ApiError] if the HTTP request fails or returns malformed output.
   def generate_intent_response(system_instruction:, messages:)
@@ -355,7 +360,8 @@ class GeminiClient
       proposed_changes: Array(parsed["proposed_changes"]),
       new_dishes: Array(parsed["new_dishes"]),
       rules: Array(parsed["rules"]),
-      profile_suggestions: Array(parsed["profile_suggestions"])
+      profile_suggestions: Array(parsed["profile_suggestions"]),
+      out_of_horizon_requests: Array(parsed["out_of_horizon_requests"]).map { |item| item.to_s.strip }.reject(&:blank?)
     }
   end
 

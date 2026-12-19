@@ -282,6 +282,7 @@ es:
       default_proposal_reply: "Aquí tienes la propuesta de cambios para tu calendario."
       out_of_horizon_decline: "Solo puedo planificar comidas para esta semana y la próxima (hasta el %{max_date}). ¿Quieres que lo ubiquemos dentro de esas fechas?"
       partial_out_of_horizon_notice: "Nota: omití las fechas fuera del horizonte de 2 semanas (solo puedo planificar hasta el %{max_date})."
+      partial_out_of_horizon_notice_with_dates: "Nota: omití las fechas fuera del horizonte de 2 semanas (%{dates}); solo puedo planificar hasta el %{max_date}."
       date_echo_suffix: "Fechas propuestas: %{dates}."
       ambiguous_scope_chips:
         - "Solo hoy"

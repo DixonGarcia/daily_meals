@@ -3,10 +3,14 @@
 # dish ingredient autocomplete, and JSON import/export.
 class AiCopilotService
   NON_PROPOSING_INTENTS = %w[ask_today clarify_ambiguous decline_out_of_horizon].freeze
+  STRICT_NON_PROPOSING_INTENTS = %w[ask_today clarify_ambiguous].freeze
+  PROPOSING_INTENTS = %w[plan_slot adjust_partial plan_full_week].freeze
   VALID_SLOTS = %w[lunch dinner].freeze
   VALID_RULE_SCOPES = %w[temporary permanent].freeze
   MAX_QUICK_REPLIES = 4
   MAX_QUICK_REPLY_LENGTH = 80
+  MAX_OUT_OF_HORIZON_REQUESTS = 10
+  MAX_OUT_OF_HORIZON_LABEL_LENGTH = 60
 
   CATEGORY_MAP = {
     "breakfast" => "Breakfast",
@@ -395,7 +399,9 @@ class AiCopilotService
   private
 
   # Sanitizes and enforces defense-in-depth rules on Gemini's structured intent response:
-  # - Blocks proposed_changes when needs_clarification is true or intent is non-proposing.
+  # - Blocks proposed_changes when genuine needs_clarification is true or intent is strictly non-proposing.
+  # - Recovers valid proposed_changes (and clears quick_replies) when Gemini emits a contradictory
+  #   needs_clarification: true alongside a declarative reply and proposed_changes on a proposing intent.
   # - Rejects out-of-horizon or past dates server-side and returns a polite Spanish decline.
   # - Guarantees exact Spanish date echo (e.g. "Martes 15 dic") whenever proposing changes.
   # - Defaults ambiguous scope quick-reply chips when clarify_ambiguous returns none.
@@ -425,22 +431,35 @@ class AiCopilotService
 
     reply = response[:reply].to_s.strip
     new_dishes = sanitize_proposed_dishes(response[:new_dishes])
-    rules, rule_out_of_horizon = sanitize_rules(response[:rules], horizon: horizon)
+    rules, rejected_rule_dates = sanitize_rules(response[:rules], horizon: horizon)
     quick_replies = sanitize_quick_replies(response[:quick_replies])
+    reported_out_of_horizon = sanitize_out_of_horizon_requests(response[:out_of_horizon_requests], horizon: horizon)
     profile_suggestions = profile_suggestion_manager.sanitize_turn_suggestions(
       response[:profile_suggestions],
       session: session,
       household_setting: setting
     )
+    allergen_blocked = false
 
-    if needs_clarification || NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
+    if contradictory_clarification_response?(
+      needs_clarification: needs_clarification,
+      intent: intent,
+      proposal_action: proposal_action,
+      raw_proposed_changes: response[:proposed_changes],
+      reply: reply
+    )
+      needs_clarification = false
+      quick_replies = []
+    end
+
+    if needs_clarification || STRICT_NON_PROPOSING_INTENTS.include?(intent) || proposal_action == "keep_unchanged"
       sanitized_changes = []
       new_dishes = []
       if intent == "clarify_ambiguous" && quick_replies.empty?
         quick_replies = Array(I18n.t("ai_chat_sessions.intent.ambiguous_scope_chips"))
       end
     else
-      sanitized_changes, rejected_out_of_horizon = sanitize_proposed_changes(
+      sanitized_changes, rejected_change_dates = sanitize_proposed_changes(
         response[:proposed_changes],
         horizon: horizon,
         new_dishes: new_dishes,
@@ -453,7 +472,8 @@ class AiCopilotService
       )
       sanitized_changes = allergen_result[:proposed_changes]
       new_dishes = allergen_result[:new_dishes]
-      if allergen_result[:blocked_dishes].any?
+      allergen_blocked = allergen_result[:blocked_dishes].any?
+      if allergen_blocked
         allergen_notice = I18n.t(
           "ai_chat_sessions.profile_suggestions.allergen_excluded_notice",
           allergens: allergen_result[:blocked_allergens].join(", ")
@@ -461,25 +481,45 @@ class AiCopilotService
         reply = reply.blank? ? allergen_notice : "#{reply}\n#{allergen_notice}"
       end
 
-      if (sanitized_changes.empty? && rejected_out_of_horizon) ||
-         (sanitized_changes.empty? && rules.empty? && rule_out_of_horizon)
-        intent = "decline_out_of_horizon"
-        new_dishes = []
-        quick_replies = []
-        reply = I18n.t(
-          "ai_chat_sessions.intent.out_of_horizon_decline",
-          max_date: horizon.format_spanish_date(horizon.end_date)
-        )
-      elsif rejected_out_of_horizon || rule_out_of_horizon
-        notice = I18n.t(
-          "ai_chat_sessions.intent.partial_out_of_horizon_notice",
-          max_date: horizon.format_spanish_date(horizon.end_date)
-        )
-        reply = reply.blank? ? notice : "#{reply}\n#{notice}"
+      omitted_labels = collect_omitted_horizon_labels(
+        rejected_dates: rejected_change_dates + rejected_rule_dates,
+        reported_labels: reported_out_of_horizon,
+        horizon: horizon
+      )
+
+      if intent == "decline_out_of_horizon" && sanitized_changes.any?
+        intent = sanitized_changes.size == 1 ? "plan_slot" : "adjust_partial"
+      end
+
+      if sanitized_changes.empty?
+        if intent == "decline_out_of_horizon"
+          new_dishes = []
+          quick_replies = []
+          if !allergen_blocked && (rejected_change_dates.any? || rejected_rule_dates.any? || reply.blank?)
+            reply = I18n.t(
+              "ai_chat_sessions.intent.out_of_horizon_decline",
+              max_date: horizon.format_spanish_date(horizon.end_date)
+            )
+          elsif allergen_blocked && omitted_labels.any?
+            reply = append_partial_out_of_horizon_notice(reply, omitted_labels: omitted_labels, horizon: horizon)
+          end
+        elsif !allergen_blocked && (rejected_change_dates.any? || (rules.empty? && rejected_rule_dates.any?))
+          intent = "decline_out_of_horizon"
+          new_dishes = []
+          quick_replies = []
+          reply = I18n.t(
+            "ai_chat_sessions.intent.out_of_horizon_decline",
+            max_date: horizon.format_spanish_date(horizon.end_date)
+          )
+        elsif omitted_labels.any? && (rules.any? || allergen_blocked)
+          reply = append_partial_out_of_horizon_notice(reply, omitted_labels: omitted_labels, horizon: horizon)
+        end
+      elsif omitted_labels.any?
+        reply = append_partial_out_of_horizon_notice(reply, omitted_labels: omitted_labels, horizon: horizon)
       end
     end
 
-    if sanitized_changes.empty? && rules.empty? && rule_out_of_horizon && intent != "decline_out_of_horizon"
+    if sanitized_changes.empty? && rules.empty? && rejected_rule_dates.any? && intent != "decline_out_of_horizon" && !allergen_blocked
       intent = "decline_out_of_horizon"
       needs_clarification = false
       quick_replies = []
@@ -687,6 +727,34 @@ class AiCopilotService
     ActiveModel::Type::Boolean.new.cast(value)
   end
 
+  # Detects contradictory model responses where needs_clarification is true
+  # despite a proposing (or reclassifiable) intent, non-empty proposed_changes,
+  # and a declarative reply that does not ask a clarifying question.
+  #
+  # @param needs_clarification [Boolean]
+  # @param intent [String]
+  # @param proposal_action [String, nil]
+  # @param raw_proposed_changes [Array<Hash>, nil]
+  # @param reply [String]
+  # @return [Boolean]
+  def contradictory_clarification_response?(needs_clarification:, intent:, proposal_action:, raw_proposed_changes:, reply:)
+    return false unless needs_clarification
+    return false unless PROPOSING_INTENTS.include?(intent) || intent == "decline_out_of_horizon"
+    return false if proposal_action == "keep_unchanged"
+    return false if Array(raw_proposed_changes).empty?
+
+    !reply_asks_question?(reply)
+  end
+
+  # Checks whether a reply contains a Spanish or standard question mark
+  # indicating a genuine clarifying question.
+  #
+  # @param text [String]
+  # @return [Boolean]
+  def reply_asks_question?(text)
+    text.include?("?") || text.include?("¿")
+  end
+
   # Shared context block (household diet profile, catalog, ingredients, pantry, recent weeks).
   #
   # @param horizon [PlanningHorizon]
@@ -816,15 +884,16 @@ class AiCopilotService
       - Plannable range: #{horizon.start_date.iso8601} (#{horizon.format_spanish_date(horizon.start_date)}) through #{horizon.end_date.iso8601} (#{horizon.format_spanish_date(horizon.end_date)}).
       - Resolve everyday Spanish date expressions ("hoy", "mañana", "el martes", "el próximo martes") strictly using HORIZON_CALENDAR and NEAREST_UPCOMING_WEEKDAYS below — never do mental calendar math.
       - ALWAYS echo back the exact resolved Spanish date label (e.g. "Martes 15 dic") in `reply` whenever acting on or asking about a date.
-      - If the owner requests any date beyond #{horizon.end_date.iso8601} (#{horizon.format_spanish_date(horizon.end_date)}) or in the past, set `intent: "decline_out_of_horizon"`, politely decline in Spanish, and return `proposed_changes: []`.
+      - If ALL dates requested by the owner are beyond #{horizon.end_date.iso8601} (#{horizon.format_spanish_date(horizon.end_date)}) or in the past, set `intent: "decline_out_of_horizon"`, politely decline in Spanish, and return `proposed_changes: []`.
+      - MIXED-DATE REQUESTS (combining valid in-horizon dates AND out-of-horizon or past dates in one message): NEVER decline the whole turn. Use `plan_slot` (for 1 valid slot) or `adjust_partial` (for multiple valid slots), emit ONLY the valid in-horizon slot(s) in `proposed_changes`, list every omitted out-of-horizon date in `out_of_horizon_requests` (as ISO-8601 `YYYY-MM-DD`, e.g. `["#{(horizon.end_date + 1).iso8601}"]`), and explain clearly in Spanish `reply` which valid date(s) you are proposing and which out-of-horizon date(s) were left out. When the valid date(s) and slot(s) (`lunch`/`dinner`) are already specified in the owner's message, you MUST set `needs_clarification: false` and `quick_replies: []` (never ask for slot clarification or return `["Almuerzo", "Cena"]` chips when the slot was already given). Example: if the owner asks for a meal on #{horizon.format_spanish_date(horizon.end_date)} and another on #{horizon.format_spanish_date(horizon.end_date + 1)}, set `needs_clarification: false`, `quick_replies: []`, propose ONLY #{horizon.format_spanish_date(horizon.end_date)} in `proposed_changes`, set `out_of_horizon_requests: ["#{(horizon.end_date + 1).iso8601}"]`, and explain in `reply` that #{horizon.format_spanish_date(horizon.end_date + 1)} falls outside the 2-week horizon.
 
       SUPPORTED INTENTS:
       1. `ask_today`: The owner asks what to cook today (e.g. "¿Qué cocino hoy?"). Suggest 2-3 practical options in `reply` and `quick_replies` based on TODAY_SCHEDULE, PANTRY_INVENTORY, AD_HOC_PANTRY_AND_LEFTOVERS, and RECENT_WEEKS. Set `proposed_changes: []` and `needs_clarification: false`.
-      2. `plan_slot`: The owner wants to schedule a specific slot/day (e.g. "Hamburguesas el próximo martes"). If the slot (`lunch` vs `dinner`) is missing, set `needs_clarification: true`, ask naturally ("¿Almuerzo o cena?") echoing the exact Spanish date (e.g. "Martes 15 dic"), set `quick_replies: ["Almuerzo", "Cena"]`, and return `proposed_changes: []`. Once both date and slot are known, emit ONLY that date+slot in `proposed_changes`.
+      2. `plan_slot`: The owner wants to schedule a specific slot/day (e.g. "Hamburguesas el próximo martes"). If the slot (`lunch` vs `dinner`) is missing, set `needs_clarification: true`, ask naturally ("¿Almuerzo o cena?") echoing the exact Spanish date (e.g. "Martes 15 dic"), set `quick_replies: ["Almuerzo", "Cena"]`, and return `proposed_changes: []`. Once both date and slot are known, set `needs_clarification: false`, `quick_replies: []`, and emit ONLY that date+slot in `proposed_changes`.
       3. `adjust_partial`: The owner wants to tweak specific days or slots. Emit ONLY the targeted dates/slots in `proposed_changes` (never overwrite untouched days/slots).
       4. `plan_full_week`: The owner wants to plan a full week. If important details (exceptions/weekend) are unclear, ask 1-2 brief questions with `needs_clarification: true`, `quick_replies`, and `proposed_changes: []`; otherwise emit the full-week `proposed_changes` within the horizon.
       5. `clarify_ambiguous`: The request is ambiguous (e.g. "Haz el menú"). Set `needs_clarification: true`, `proposed_changes: []`, and offer `quick_replies: ["Solo hoy", "Mañana", "Lo que queda de semana", "Semana completa"]`.
-      6. `decline_out_of_horizon`: Any request targeting dates outside HORIZON_CALENDAR. Politely decline in Spanish with `proposed_changes: []`.
+      6. `decline_out_of_horizon`: Use ONLY when ALL requested dates fall outside HORIZON_CALENDAR (past dates or beyond #{horizon.end_date.iso8601}). Politely decline in Spanish with `proposed_changes: []`. For mixed requests (some valid dates + some out-of-horizon dates), use `plan_slot` or `adjust_partial` instead and propose the valid dates.
 
       DISH & PANTRY RULES:
       - Check DISH_CATALOG first: if a dish exists, set `dish_id` to its integer `id` and `new_dish_name` to null.
@@ -909,9 +978,9 @@ class AiCopilotService
   # @param horizon [PlanningHorizon]
   # @param new_dishes [Array<Hash>]
   # @param existing_proposed_dishes [Array<Hash>]
-  # @return [Array(Array<Hash>, Boolean)] Tuple of [sanitized_changes, any_rejected_out_of_horizon].
+  # @return [Array(Array<Hash>, Array<Date>)] Tuple of [sanitized_changes, rejected_out_of_horizon_dates].
   def sanitize_proposed_changes(raw_changes, horizon:, new_dishes: [], existing_proposed_dishes: [])
-    return [ [], false ] unless raw_changes.is_a?(Array) && raw_changes.any?
+    return [ [], [] ] unless raw_changes.is_a?(Array) && raw_changes.any?
 
     dish_rows = Dish.pluck(:id, :name)
     dishes_by_id = dish_rows.to_h
@@ -929,7 +998,7 @@ class AiCopilotService
       new_dish_names_by_id[dish_id_key] = name if dish_id_key
     end
 
-    rejected_out_of_horizon = false
+    rejected_dates = []
     by_key = {}
 
     raw_changes.each do |entry|
@@ -939,7 +1008,7 @@ class AiCopilotService
       next unless parsed_date
 
       unless horizon.include?(parsed_date)
-        rejected_out_of_horizon = true
+        rejected_dates << parsed_date
         next
       end
 
@@ -1005,7 +1074,7 @@ class AiCopilotService
     end
 
     sorted = by_key.values.sort_by { |c| [ c["date"], c["slot"] == "lunch" ? 0 : 1 ] }
-    [ sorted, rejected_out_of_horizon ]
+    [ sorted, rejected_dates.uniq.sort ]
   end
 
   # Merges newly proposed slot changes into existing in-horizon proposed_changes by change_id.
@@ -1069,11 +1138,11 @@ class AiCopilotService
   #
   # @param raw_rules [Array<Hash>]
   # @param horizon [PlanningHorizon]
-  # @return [Array(Array<Hash>, Boolean)] Tuple of [sanitized_rules, any_day_exception_out_of_horizon].
+  # @return [Array(Array<Hash>, Array<Date>)] Tuple of [sanitized_rules, rejected_day_exception_dates].
   def sanitize_rules(raw_rules, horizon:)
-    return [ [], false ] unless raw_rules.is_a?(Array)
+    return [ [], [] ] unless raw_rules.is_a?(Array)
 
-    rejected_out_of_horizon = false
+    rejected_dates = []
 
     sanitized_rules = raw_rules.filter_map do |rule|
       next unless rule.is_a?(Hash)
@@ -1099,7 +1168,7 @@ class AiCopilotService
         next unless parsed_date
 
         unless horizon.include?(parsed_date)
-          rejected_out_of_horizon = true
+          rejected_dates << parsed_date
           next
         end
 
@@ -1128,7 +1197,68 @@ class AiCopilotService
       sanitized
     end.uniq
 
-    [ sanitized_rules, rejected_out_of_horizon ]
+    [ sanitized_rules, rejected_dates.uniq.sort ]
+  end
+
+  # Sanitizes Gemini's optional `out_of_horizon_requests` array into Spanish display labels.
+  # ISO-8601 dates inside the planning horizon are ignored; out-of-horizon ISO dates are formatted
+  # using PlanningHorizon#format_spanish_date; free-text date expressions are trimmed and bounded.
+  #
+  # @param raw_requests [Array<String, Hash>, nil]
+  # @param horizon [PlanningHorizon]
+  # @return [Array<String>]
+  def sanitize_out_of_horizon_requests(raw_requests, horizon:)
+    return [] unless raw_requests.is_a?(Array)
+
+    raw_requests.filter_map do |entry|
+      raw_value = entry.is_a?(Hash) ? (entry["date"] || entry[:date] || entry["label"] || entry[:label]) : entry
+      text = raw_value.to_s.gsub(/\s+/, " ").strip
+      next if text.blank?
+
+      parsed_date = PlanningWeek.parse_date(text)
+      if parsed_date
+        next if horizon.include?(parsed_date)
+
+        horizon.format_spanish_date(parsed_date).presence
+      else
+        text.truncate(MAX_OUT_OF_HORIZON_LABEL_LENGTH, omission: "")
+      end
+    end.uniq(&:downcase).first(MAX_OUT_OF_HORIZON_REQUESTS)
+  end
+
+  # Merges server-rejected out-of-horizon dates and Gemini-reported out-of-horizon labels into
+  # a deduplicated list of Spanish date labels.
+  #
+  # @param rejected_dates [Array<Date>]
+  # @param reported_labels [Array<String>]
+  # @param horizon [PlanningHorizon]
+  # @return [Array<String>]
+  def collect_omitted_horizon_labels(rejected_dates:, reported_labels:, horizon:)
+    date_labels = Array(rejected_dates).uniq.sort.filter_map { |date| horizon.format_spanish_date(date).presence }
+    (date_labels + Array(reported_labels)).reject(&:blank?).uniq(&:downcase).first(MAX_OUT_OF_HORIZON_REQUESTS)
+  end
+
+  # Appends the localized partial out-of-horizon notice naming omitted dates to the Spanish reply.
+  #
+  # @param reply [String]
+  # @param omitted_labels [Array<String>]
+  # @param horizon [PlanningHorizon]
+  # @return [String]
+  def append_partial_out_of_horizon_notice(reply, omitted_labels:, horizon:)
+    max_date = horizon.format_spanish_date(horizon.end_date)
+    notice = if omitted_labels.any?
+               I18n.t(
+                 "ai_chat_sessions.intent.partial_out_of_horizon_notice_with_dates",
+                 dates: omitted_labels.join(", "),
+                 max_date: max_date
+               )
+    else
+               I18n.t("ai_chat_sessions.intent.partial_out_of_horizon_notice", max_date: max_date)
+    end
+
+    return reply if reply.include?(notice)
+
+    reply.blank? ? notice : "#{reply}\n#{notice}"
   end
 
   # Builds a transitional weekday-keyed proposed_plan array for a given week from date-anchored

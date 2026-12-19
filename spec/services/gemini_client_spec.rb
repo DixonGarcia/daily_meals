@@ -29,6 +29,8 @@ RSpec.describe GeminiClient do
       suggestion_props = props.dig(:profile_suggestions, :items, :properties)
       expect(suggestion_props.dig(:kind, :enum)).to contain_exactly("allergy", "dislike", "preparation")
       expect(props.dig(:profile_suggestions, :items, :required)).to contain_exactly("kind", "text")
+      expect(props[:out_of_horizon_requests]).to include(type: "ARRAY", items: { type: "STRING" })
+      expect(described_class::INTENT_CHAT_SCHEMA[:required]).not_to include("out_of_horizon_requests")
       expect(props.dig(:reply, :description)).to match(/never claim.*saved/i)
       expect(props.dig(:profile_suggestions, :description)).to match(/does NOT save/i)
     end
@@ -105,6 +107,53 @@ RSpec.describe GeminiClient do
       ])
       expect(result[:new_dishes]).to eq([])
       expect(result[:rules]).to eq([ { "scope" => "temporary", "text" => "Sin picante esta semana" } ])
+      expect(result[:out_of_horizon_requests]).to eq([])
+    end
+
+    it "parses optional out_of_horizon_requests strings from the structured response" do
+      fake_body = {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: {
+                    intent: "plan_slot",
+                    reply: "Propongo Pollo para el Domingo 27 dic y omití el Lunes 28 dic.",
+                    needs_clarification: false,
+                    quick_replies: [],
+                    proposed_changes: [
+                      { date: "2026-12-27", slot: "dinner", dish_id: 12, new_dish_name: nil }
+                    ],
+                    new_dishes: [],
+                    rules: [],
+                    profile_suggestions: [],
+                    out_of_horizon_requests: [ " 2026-12-28 ", "", "2027-01-15" ]
+                  }.to_json
+                }
+              ]
+            }
+          }
+        ]
+      }.to_json
+
+      fake_response = instance_double(Net::HTTPOK, body: fake_body, code: "200")
+      allow(fake_response).to receive(:is_a?).with(Net::HTTPSuccess).and_return(true)
+
+      http_double = instance_double(Net::HTTP)
+      allow(Net::HTTP).to receive(:new).and_return(http_double)
+      allow(http_double).to receive(:use_ssl=)
+      allow(http_double).to receive(:open_timeout=)
+      allow(http_double).to receive(:read_timeout=)
+      allow(http_double).to receive(:request).and_return(fake_response)
+
+      client = described_class.new(api_key: "test-gemini-key")
+      result = client.generate_intent_response(
+        system_instruction: "Intent system prompt",
+        messages: [ { role: "user", content: "Pollo el 27 dic y pasta el 28 dic" } ]
+      )
+
+      expect(result[:out_of_horizon_requests]).to eq([ "2026-12-28", "2027-01-15" ])
     end
 
     it "raises ApiError when the HTTP response is unsuccessful" do
