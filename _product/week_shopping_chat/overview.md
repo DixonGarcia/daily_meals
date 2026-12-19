@@ -1,5 +1,7 @@
 # Feature Overview: Week-Aware Shopping List & AI Copilot Target Week (`FEAT-12`)
 
+> **Partially superseded**: `PlanningWeek.default_for_planning`, week-aware `/shopping_list`, `AiChatSession#week_start_date`, and `RECENT_WEEKS` prompt context remain current, while the inline AI Copilot panel on `/` and its `Parámetros de Planificación` box were replaced by the dedicated conversational `/ai_chat` workspace (`FEAT-15`, `FEAT-26`–`FEAT-31`, `FIX-10`). See [`_product/ai_chat/overview.md`](../ai_chat/overview.md) for the current `/ai_chat` specification.
+
 ## 1. Business Logic & Domain Context
 With `FEAT-11` introducing dated `meal_plans` rows and the `PlanningWeek` value object, the household can plan both the current week and upcoming weeks independently. However, the Shopping List (`/shopping_list`) and the Gemini AI Copilot remained pinned to `PlanningWeek.current`, which created friction on weekends (when households shop and plan for the *upcoming* week) and prevented the AI Copilot from avoiding dishes eaten in the immediately preceding weeks.
 

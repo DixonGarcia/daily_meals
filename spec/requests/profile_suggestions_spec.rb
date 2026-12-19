@@ -374,7 +374,6 @@ RSpec.describe "Diet Profile Suggestions in AI Chat", type: :request do
     it "refuses to apply a session plan containing a saved allergen" do
       HouseholdSetting.create!(servings_multiplier: 2, diet_guidelines: "Alergia: camarón")
       chat_session.update!(
-        phase: "proposed",
         proposed_changes: [
           { "change_id" => "chg-2026-12-15-dinner", "date" => "2026-12-15", "slot" => "dinner", "entry_type" => "dish", "dish_id" => shrimp_dish.id, "dish_name" => shrimp_dish.name }
         ]

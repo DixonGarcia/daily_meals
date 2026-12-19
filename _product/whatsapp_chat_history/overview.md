@@ -1,5 +1,7 @@
 # Feature Overview: WhatsApp-Style Mobile AI Chat, Ephemeral Suggestion Chips & Conversation History (`FEAT-17`)
 
+> **Partially superseded**: The full-viewport mobile chat layout, WhatsApp-style bubbles, ephemeral starter chips, and `#chat-history-modal` remain current, while the 3-phase planner chrome (`copilot-params-disclosure`, `✨ Generar menú`, shortlist, and Phase 3 review grid) was replaced by the conversational AI Chat flow (`FEAT-26`–`FEAT-31`, `FIX-10`). See [`_product/ai_chat/overview.md`](../ai_chat/overview.md) for the current `/ai_chat` specification.
+
 ## 1. Business Logic & Domain Context
 DailyMeals' dedicated `/ai_chat` workspace (introduced in FEAT-15 and tightened in FEAT-16) still behaved like a scrolling document page on mobile (`390x844` / `412x915`): the message thread was capped at `max-height: 38vh`, starter prompts appeared as large stacked cards inside the thread, and users had no way to revisit or switch between past planning conversations once they started a new chat.
 

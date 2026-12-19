@@ -65,7 +65,7 @@ RSpec.describe AiCopilotService do
           "dish_name" => dish2.name,
           "new_dish_name" => nil
         }
-        chat_session.update!(phase: "proposed", proposed_changes: [ existing_change ])
+        chat_session.update!(proposed_changes: [ existing_change ])
 
         captured_instruction = nil
         allow(gemini_client).to receive(:generate_intent_response) do |args|
@@ -159,7 +159,7 @@ RSpec.describe AiCopilotService do
         )
 
         chat_session.reload
-        expect(chat_session.proposed?).to be true
+        expect(chat_session.staged_plan?).to be true
         expect(chat_session.proposed_changes.size).to eq(1)
         expect(chat_session.proposed_dishes.size).to eq(1)
 
@@ -260,7 +260,7 @@ RSpec.describe AiCopilotService do
         expect(msg.content).to include("Domingo 27 dic")
         expect(chat_session.reload.proposed_changes).to eq([])
         expect(chat_session.proposed_dishes).to eq([])
-        expect(chat_session.discussing?).to be true
+        expect(chat_session.staged_plan?).to be false
       end
     end
 
@@ -324,133 +324,11 @@ RSpec.describe AiCopilotService do
     end
   end
 
-  describe "#generate_menu! (transitional bridge)" do
-    let(:gemini_client) { instance_double(GeminiClient) }
-    let(:service_with_client) { described_class.new(gemini_client: gemini_client) }
-
-    it "generates a full-week proposal using INTENT_CHAT_SCHEMA and populates proposed_changes and proposed_plan" do
-      travel_to Time.find_zone("Caracas").local(2026, 12, 7, 10, 0, 0) do
-        chat_session = AiChatSession.create!(
-          title: "Plan semanal",
-          week_start_date: Date.new(2026, 12, 7),
-          shortlist: [ { "dish_id" => dish1.id, "name" => dish1.name } ],
-          ready_to_generate: true
-        )
-        chat_session.ai_chat_messages.create!(role: "user", content: "Quiero carne molida esta semana")
-
-        captured_instruction = nil
-        allow(gemini_client).to receive(:generate_intent_response) do |args|
-          captured_instruction = args[:system_instruction]
-          {
-            intent: "plan_full_week",
-            reply: "¡Menú semanal listo para Lunes 7 dic y Martes 8 dic!",
-            needs_clarification: false,
-            quick_replies: [],
-            proposed_changes: [
-              { "date" => "2026-12-07", "slot" => "lunch", "dish_id" => dish1.id },
-              { "date" => "2026-12-07", "slot" => "dinner", "dish_id" => 999_999 },
-              { "date" => "2026-12-08", "slot" => "lunch", "dish_id" => dish2.id },
-              { "date" => "2026-12-08", "slot" => "dinner", "dish_id" => dish1.id }
-            ],
-            new_dishes: [],
-            rules: []
-          }
-        end
-
-        msg = service_with_client.generate_menu!(session: chat_session)
-
-        expect(msg.role).to eq("assistant")
-        expect(captured_instruction).to include("RECENT_WEEKS")
-        expect(captured_instruction).to include("HORIZON_CALENDAR")
-
-        chat_session.reload
-        expect(chat_session.proposed?).to be true
-        expect(chat_session.ready_to_generate?).to be false
-        expect(chat_session.proposed_changes.size).to eq(3)
-        expect(chat_session.proposed_plan).to eq([
-          { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => nil },
-          { "day" => "Tuesday", "lunch_dish_id" => dish2.id, "dinner_dish_id" => dish1.id }
-        ])
-      end
-    end
-
-    it "keeps session in discussing phase when generate_menu! produces no valid in-horizon changes" do
-      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
-        stale_session = AiChatSession.create!(
-          title: "Sesión antigua",
-          phase: "discussing",
-          week_start_date: Date.new(2026, 10, 5)
-        )
-
-        captured_messages = nil
-        allow(gemini_client).to receive(:generate_intent_response) do |args|
-          captured_messages = args[:messages]
-          {
-            intent: "plan_full_week",
-            reply: "¿Quieres incluir el fin de semana?",
-            needs_clarification: true,
-            quick_replies: [ "Solo lunes a viernes", "Toda la semana" ],
-            proposed_changes: [],
-            new_dishes: [],
-            rules: []
-          }
-        end
-
-        service_with_client.generate_menu!(session: stale_session)
-
-        expect(captured_messages.last[:content]).to include("2026-W51")
-        expect(stale_session.reload.discussing?).to be true
-        expect(stale_session.proposed_changes).to eq([])
-      end
-    end
-  end
-
-  describe "#remove_shortlist_item! and #back_to_discussion!" do
-    it "removes a shortlisted item case-insensitively and persists" do
-      chat_session = AiChatSession.create!(
-        title: "Shortlist",
-        shortlist: [
-          { "dish_id" => dish1.id, "name" => "Carne molida con papas" },
-          { "dish_id" => nil, "name" => "Tacos de pescado" }
-        ]
-      )
-
-      service.remove_shortlist_item!(chat_session, name: "tacos de pescado")
-
-      expect(chat_session.reload.shortlist).to eq([
-        { "dish_id" => dish1.id, "name" => "Carne molida con papas" }
-      ])
-    end
-
-    it "transitions from proposed back to discussing while clearing proposed_changes and proposed_plan" do
-      chat_session = AiChatSession.create!(
-        title: "Volver a conversar",
-        phase: "proposed",
-        shortlist: [ { "dish_id" => dish1.id, "name" => dish1.name } ],
-        proposed_dishes: [ { "name" => "Tacos", "categories" => [ "Dinner" ], "ingredients" => [] } ],
-        proposed_plan: [ { "day" => "Monday", "lunch_dish_id" => dish1.id } ],
-        proposed_changes: [ { "change_id" => "chg-2026-12-14-lunch", "date" => "2026-12-14", "slot" => "lunch", "dish_id" => dish1.id } ]
-      )
-
-      service.back_to_discussion!(chat_session)
-
-      chat_session.reload
-      expect(chat_session.discussing?).to be true
-      expect(chat_session.proposed_plan).to eq([])
-      expect(chat_session.proposed_changes).to eq([])
-      expect(chat_session.shortlist.size).to eq(1)
-      expect(chat_session.proposed_dishes.size).to eq(1)
-    end
-  end
-
   describe "#apply_session_plan!" do
-    it "applies a proposed session plan to MealPlan and resets phase, shortlist, and status" do
+    it "applies a staged session plan to MealPlan and resets staging fields and status" do
       chat_session = AiChatSession.create!(
         title: "Plan Semanal",
-        phase: "proposed",
         week_start_date: PlanningWeek.current.start_date,
-        shortlist: [ { "dish_id" => dish1.id, "name" => dish1.name } ],
-        ready_to_generate: true,
         proposed_plan: [
           { "day" => "Wednesday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => dish2.id }
         ]
@@ -459,11 +337,9 @@ RSpec.describe AiCopilotService do
       expect(service.apply_session_plan!(chat_session)).to be true
       chat_session.reload
       expect(chat_session.applied?).to be true
-      expect(chat_session.discussing?).to be true
+      expect(chat_session.staged_plan?).to be false
       expect(chat_session.proposed_plan).to eq([])
       expect(chat_session.proposed_changes).to eq([])
-      expect(chat_session.shortlist).to eq([])
-      expect(chat_session.ready_to_generate?).to be false
 
       wednesday = MealPlan.find_by!(date: chat_session.target_week.date_for_weekday("Wednesday"))
       expect(wednesday.lunch_dish).to eq(dish1)
@@ -475,7 +351,6 @@ RSpec.describe AiCopilotService do
 
       chat_session = AiChatSession.create!(
         title: "Plan con Overrides",
-        phase: "proposed",
         week_start_date: PlanningWeek.current.start_date,
         proposed_dishes: [
           {
@@ -506,12 +381,10 @@ RSpec.describe AiCopilotService do
       expect(thursday.dinner_dish).to eq(new_dish)
     end
 
-    it "in discussing phase persists proposed_dishes only, clears proposed_dishes, stays in discussing, and does not touch MealPlan" do
+    it "persists proposed_dishes only when no plan is staged, clears proposed_dishes, and does not touch MealPlan" do
       MealPlan.create!(date: PlanningWeek.current.date_for_weekday("Monday"), lunch_dish: dish1, dinner_dish: dish2)
       chat_session = AiChatSession.create!(
-        title: "Solo platos en discusión",
-        phase: "discussing",
-        shortlist: [ { "dish_id" => nil, "name" => "Pescado al vapor" } ],
+        title: "Solo platos sin plan",
         proposed_dishes: [
           {
             "name" => "Pescado al vapor",
@@ -527,9 +400,8 @@ RSpec.describe AiCopilotService do
       expect(Dish.find_by!(name: "Pescado al vapor").categories).to eq([ "Lunch", "Dinner" ])
 
       chat_session.reload
-      expect(chat_session.discussing?).to be true
+      expect(chat_session.staged_plan?).to be false
       expect(chat_session.proposed_dishes).to eq([])
-      expect(chat_session.shortlist.size).to eq(1)
 
       monday = MealPlan.find_by!(date: PlanningWeek.current.date_for_weekday("Monday"))
       expect(monday.lunch_dish).to eq(dish1)
@@ -540,7 +412,6 @@ RSpec.describe AiCopilotService do
       travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
         chat_session = AiChatSession.create!(
           title: "Ajuste multi-semana",
-          phase: "proposed",
           week_start_date: Date.new(2026, 12, 14),
           proposed_plan: [
             { "day" => "Wednesday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => nil }
@@ -783,7 +654,6 @@ RSpec.describe AiCopilotService do
         )
         chat_session = AiChatSession.create!(
           title: "Legacy apply over exception",
-          phase: "proposed",
           week_start_date: target_monday,
           proposed_plan: [
             { "day" => "Monday", "lunch_dish_id" => dish1.id, "dinner_dish_id" => dish2.id }
@@ -859,30 +729,6 @@ RSpec.describe AiCopilotService do
         expect(msg.content).to include(I18n.t("ai_chat_sessions.profile_suggestions.pending_confirmation_notice"))
         expect(msg.profile_suggestions.first["status"]).to eq("pending")
         expect(HouseholdSetting.current.diet_guidelines.to_s).not_to include("camarón")
-      end
-    end
-
-    it "strips false save claims in generate_menu! as well" do
-      travel_to Time.find_zone("Caracas").local(2026, 12, 14, 10, 0, 0) do
-        allow(gemini_client).to receive(:generate_intent_response).and_return(
-          intent: "plan_full_week",
-          proposal_action: "create_new",
-          reply: "Aquí tienes tu menú semanal del Lunes 14 dic. Guardé tu alergia al camarón en tu perfil de dieta.",
-          needs_clarification: false,
-          quick_replies: [],
-          proposed_changes: [
-            { "date" => "2026-12-14", "slot" => "lunch", "dish_id" => dish1.id }
-          ],
-          new_dishes: [],
-          rules: [],
-          profile_suggestions: [ { "kind" => "allergy", "text" => "camarón" } ]
-        )
-
-        msg = service_with_client.generate_menu!(session: chat_session)
-
-        expect(msg.content).to include("Lunes 14 dic")
-        expect(msg.content).not_to include("Guardé tu alergia")
-        expect(msg.content).to include(I18n.t("ai_chat_sessions.profile_suggestions.pending_confirmation_notice"))
       end
     end
   end

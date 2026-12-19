@@ -13,15 +13,15 @@
   - Automatically groups required ingredients across the week by supermarket section (`ShoppingListGenerator`).
 - **Public Read-Only Guest Mode & Single-Owner Write Protection**:
   - Household members can browse the daily/weekly calendar, shopping list, dish catalog (`/dishes`), and dish details (`/dishes/:id`) without entering a password.
-  - All mutations, the Gemini AI Copilot chat (`#ai-copilot-panel`), the ingredients catalog (`/ingredients`), and settings (`/settings`) are protected behind single-owner authentication (`ENV["APP_ACCESS_PASSWORD"]`, constant-time SHA-256 verification, 60-day encrypted HTTP-only cookies, and Rails 8 `rate_limit`).
+  - All mutations, the Gemini AI Chat workspace (`/ai_chat`), the ingredients catalog (`/ingredients`), and settings (`/settings`) are protected behind single-owner authentication (`ENV["APP_ACCESS_PASSWORD"]`, constant-time SHA-256 verification, 60-day encrypted HTTP-only cookies, and Rails 8 `rate_limit`).
 - **Multi-Category Dish & Ingredient Catalog**:
   - `Dish` supports multiple categories (`Breakfast`, `Lunch`, `Dinner`, `Snack`, `Other` stored in `dishes.categories` JSONB + legacy `category` compatibility) via touch-friendly pill checkboxes.
   - Inline new ingredient creation directly inside `/dishes/new` and `/dishes/:id/edit`, plus an authenticated **`🥕 Ingredientes`** catalog button inside `/dishes`.
   - **✨ Autocompletar con IA** (`POST /dishes/suggest_ingredients`) uses Google Gemini structured outputs to populate dish categories and ingredients on demand.
-- **Persistent Gemini AI Copilot Pseudo-Chat**:
-  - Database-backed chat sessions (`AiChatSession`, `AiChatMessage`) with planning scope chips (`weekdays`, `full_week`, `none` / `🚫 Sin calendario`), meal slot toggles (`include_lunch`, `include_dinner`), and repetition control (`avoid_repetition`).
-  - Merges duplicate weekday responses from Gemini, preserves untouched calendar slots during selective updates, clears stale proposals right after applying, and supports on-the-fly creation of brand-new dishes and ingredients with editable quantities.
-  - Includes a collapsible manual JSON export/import fallback (`/ai_copilot/export`, `/ai_copilot/import`).
+- **Conversational Gemini AI Chat (`/ai_chat`)**:
+  - Intent-driven conversational meal planner (`AiChatSession`, `AiChatMessage`, `AiChatProposal`) scoped to a 2-week Caracas planning horizon, with async message send, quick-reply chips, and an embedded checkable living proposal card that refines in place.
+  - Persists conversation rules and calendar exceptions (`day_exception` / `week_constraint`) excluded from the shopping list and defrost radar, surfaces diet-profile suggestions with a five-layer `AllergenGuard`, and provides an isolated Pantry mode (`/ai_chat?mode=pantry`) with voice/text inventory updates and 1-tap undo.
+  - Includes access to the autonomous weekly planner agent (`/agent_runs`) and a manual JSON export/import fallback (`/ai_copilot/export`, `/ai_copilot/import`).
 - **Consolidated `⚙️ Configuración` (`/settings`)**:
   - **`📚 Historial`**: Automatically snapshots each ISO week (`MealPlanHistory`) whenever a day is updated manually or a Gemini menu is applied, with one-click manual capture (`POST /meal_plan_histories/snapshot`) and safe transactional calendar restore (`POST /meal_plan_histories/:id/restore`).
   - **`🔌 Integraciones`**: Manage Bearer tokens (`ApiKey`) for external automations without crowding the mobile navbar.

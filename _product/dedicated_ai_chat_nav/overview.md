@@ -1,5 +1,7 @@
 # Feature Overview: Dedicated AI Chat Screen, Minimalist Mobile Dashboard & Settings Dishes Tab (`FEAT-15`)
 
+> **Partially superseded**: The dedicated `/ai_chat` route, minimalist `/` dashboard, role-aware navbar, `?week=` pre-targeting, and `/settings?tab=dishes` remain current, while the 3-phase AI planner UI and routes described below were replaced by the conversational AI Chat flow (`FEAT-26`–`FEAT-31`, `FIX-10`). See [`_product/ai_chat/overview.md`](../ai_chat/overview.md) for the current `/ai_chat` specification.
+
 ## 1. Business Logic & Domain Context
 Following the introduction of the 3-phase conversational AI Copilot (`FEAT-14`), embedding the full chat thread, shortlist chips, planning parameters, and editable weekly review grid inside the right-hand sidebar of `/` crowded the home dashboard — especially on mobile (`390px`–`412px`), where users primarily open DailyMeals to check today's meal, tomorrow's defrost radar, or the shopping list summary.
 

@@ -7,7 +7,8 @@ This directory holds permanent feature overviews and the living [product backlog
 ## Directory Structure
 
 - **`_product/BACKLOG.md`** — Living backlog of upcoming features, pre-spec brainstorms, and deferred Phase 2 ideas.
-- **`_product/<domain>/overview.md`** — Permanent specification overview for each shipped feature (`FEAT-02`–`FEAT-18`), covering business context, domain concepts, core rules, user stories, and the selected mockup variant.
+- **`_product/ai_chat/overview.md`** — Canonical overview of the current conversational `/ai_chat` Menu workspace (`FEAT-26`–`FEAT-31`, `FIX-07`, `FIX-10`).
+- **`_product/<domain>/overview.md`** — Permanent specification overviews for shipped features (`FEAT-02`–`FEAT-31`), covering business context, domain concepts, core rules, and selected mockup variants. Older AI Chat overviews (`conversational_ai_planner`, `dedicated_ai_chat_nav`, `whatsapp_chat_history`, `week_shopping_chat`, `ai_copilot`) carry superseded/legacy banners and are retained for historical reference.
 - **Legacy `specification.md` files** (`inventory_management`, `meal_planning`, `shopping_list`, `ai_copilot`, `dashboard`) — Original `FEAT-00` bootstrap specifications retained for historical reference.
 
 ## Temporary Lifecycle Artifacts

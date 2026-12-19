@@ -69,13 +69,11 @@ class AiCopilotService
   #
   # @param session [AiChatSession] The active chat session.
   # @param user_message [String] Natural language prompt from the owner.
-  # @param parameters [Hash] Optional planning parameter overrides.
   # @param target_week [String, nil] Optional ISO week key (e.g. "2026-W51") validated strictly.
   # @return [AiChatMessage] The persisted assistant message.
-  def converse!(session:, user_message:, parameters: {}, target_week: nil)
+  def converse!(session:, user_message:, target_week: nil)
     ensure_latest_schema_cache!
     horizon = PlanningHorizon.current
-    merged_params = normalize_parameters(session.effective_parameters.merge((parameters || {}).to_h.stringify_keys))
     cleaned_message = user_message.to_s.strip
     parsed_target_week = PlanningWeek.parse_strict(target_week)
 
@@ -106,158 +104,22 @@ class AiCopilotService
       cleaned_message: cleaned_message,
       processed: processed,
       horizon: horizon,
-      merged_params: merged_params,
       parsed_target_week: parsed_target_week
     )
   end
 
-  # Transitional action: generates a full-week proposal within the 2-week horizon using
-  # INTENT_CHAT_SCHEMA and populates both proposed_changes and transitional proposed_plan.
-  #
-  # @param session [AiChatSession]
-  # @param parameters [Hash, nil] Optional updated planning parameters.
-  # @param target_week [String, nil] Optional ISO week key.
-  # @return [AiChatMessage] The persisted assistant message.
-  def generate_menu!(session:, parameters: nil, target_week: nil)
-    ensure_latest_schema_cache!
-    horizon = PlanningHorizon.current
-    merged_params = normalize_parameters(
-      session.effective_parameters.merge((parameters || {}).to_h.stringify_keys)
-    )
-    parsed_target_week = PlanningWeek.parse_strict(target_week)
-    candidate_week = parsed_target_week || session.target_week
-    resolved_target_week = if [ horizon.current_week, horizon.next_week ].include?(candidate_week)
-                             candidate_week
-    else
-                             PlanningWeek.default_for_planning
-    end
-
-    household_setting = HouseholdSetting.current
-    history = session.ai_chat_messages.map { |msg| { role: msg.role, content: msg.content } }
-    history << {
-      role: "user",
-      content: "Genera ahora el menú completo para la semana #{resolved_target_week.key} (#{resolved_target_week.start_date.iso8601} a #{resolved_target_week.end_date.iso8601}) usando lo conversado."
-    }
-
-    response = client.generate_intent_response(
-      system_instruction: build_intent_system_instruction(
-        horizon: horizon,
-        session: session,
-        household_setting: household_setting
-      ),
-      messages: history
-    )
-
-    existing_proposed_dishes = Array(session.active_proposal&.proposed_dishes).presence || Array(session.proposed_dishes)
-    processed = process_intent_response(
-      response,
-      horizon: horizon,
-      existing_proposed_dishes: existing_proposed_dishes,
-      session: session,
-      household_setting: household_setting
-    )
-    sanitized_changes = processed[:proposed_changes]
-    sanitized_dishes = merge_proposed_dishes(session.proposed_dishes, processed[:new_dishes])
-    primary_week = if sanitized_changes.any?
-                     PlanningWeek.new(Date.iso8601(sanitized_changes.first["date"]))
-    else
-                     resolved_target_week
-    end
-    bridged_plan = build_transitional_proposed_plan(sanitized_changes, week: primary_week)
-
-    assistant_message = nil
-    ActiveRecord::Base.transaction do
-      session_attrs = {
-        parameters: merged_params,
-        status: "active",
-        ready_to_generate: false
-      }
-
-      if sanitized_changes.any?
-        session_attrs.merge!(
-          phase: "proposed",
-          proposed_changes: sanitized_changes,
-          proposed_plan: bridged_plan,
-          proposed_dishes: sanitized_dishes,
-          week_start_date: primary_week.start_date
-        )
-      end
-
-      assistant_message = session.ai_chat_messages.create!(
-        role: "assistant",
-        content: processed[:reply].presence || I18n.t("ai_chat_sessions.intent.default_proposal_reply"),
-        intent: processed[:intent],
-        needs_clarification: processed[:needs_clarification],
-        quick_replies: processed[:quick_replies],
-        proposed_changes: sanitized_changes,
-        proposed_plan: bridged_plan,
-        proposed_dishes: processed[:new_dishes],
-        rules: processed[:rules],
-        profile_suggestions: processed[:profile_suggestions]
-      )
-
-      session.update!(session_attrs)
-      rule_manager.apply_turn_rules!(session: session, raw_rules: processed[:rules], horizon: horizon) if processed[:rules].any?
-
-      if sanitized_changes.any? || processed[:new_dishes].any?
-        proposal_service.upsert_from_turn!(
-          session: session,
-          assistant_message: assistant_message,
-          intent: "plan_full_week",
-          proposal_action: "create_new",
-          proposed_changes: sanitized_changes,
-          new_dishes: processed[:new_dishes],
-          horizon: horizon
-        )
-      end
-    end
-
-    assistant_message
-  end
-
-  # Removes a dish from the session's "Platos en la mira" shortlist (case-insensitive) and persists.
-  #
-  # @param session [AiChatSession]
-  # @param name [String] Dish name to remove.
-  # @return [AiChatSession]
-  def remove_shortlist_item!(session, name:)
-    ensure_latest_schema_cache!
-    target = name.to_s.strip.downcase
-    updated = Array(session.shortlist).reject do |item|
-      (item["name"] || item[:name]).to_s.strip.downcase == target
-    end
-    session.update!(shortlist: updated)
-    session
-  end
-
-  # Returns a session from "proposed" back to "discussing",
-  # clearing proposed_plan and proposed_changes while preserving shortlist and proposed_dishes.
-  #
-  # @param session [AiChatSession]
-  # @return [AiChatSession]
-  def back_to_discussion!(session)
-    ensure_latest_schema_cache!
-    ActiveRecord::Base.transaction do
-      if (active = session.ai_chat_proposals.active.first)
-        proposal_service.discard!(proposal: active)
-      end
-      session.update!(phase: "discussing", proposed_plan: [], proposed_changes: [])
-    end
-    session
-  end
-
   # Atomically creates any included proposed_dishes (and their checked ingredients with overridden quantities)
   # and applies either date-anchored proposed_changes or transitional proposed_plan/plan_overrides
-  # to MealPlan before resetting the session back to "discussing".
+  # to MealPlan before clearing the session's staged plan.
   #
   # @param session [AiChatSession]
   # @param dish_overrides [Hash, ActionController::Parameters, nil] Optional user overrides for checkboxes and quantities.
-  # @param plan_overrides [Hash, ActionController::Parameters, nil] Optional per-day slot overrides from the editable review grid.
+  # @param plan_overrides [Hash, ActionController::Parameters, nil] Optional per-day slot overrides.
   # @return [Boolean] true if applied successfully.
   def apply_session_plan!(session, dish_overrides: nil, plan_overrides: nil)
     ensure_latest_schema_cache!
 
-    if session.discussing? && session.proposed_changes.blank?
+    if !session.staged_plan? && plan_overrides.blank?
       return false if session.proposed_dishes.blank?
       return false if session_plan_violates_allergens?(
         session: session,
@@ -268,13 +130,8 @@ class AiCopilotService
       )
 
       ActiveRecord::Base.transaction do
-        created_dishes_by_name = persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
-        updated_shortlist = Array(session.shortlist).map do |item|
-          name = (item["name"] || item[:name]).to_s
-          dish_id = item["dish_id"] || item[:dish_id] || created_dishes_by_name[name.downcase]
-          { "dish_id" => dish_id, "name" => name }
-        end
-        session.update!(proposed_dishes: [], shortlist: updated_shortlist)
+        persist_proposed_dishes!(session.proposed_dishes, dish_overrides)
+        session.update!(proposed_dishes: [])
       end
       return true
     end
@@ -282,9 +139,8 @@ class AiCopilotService
     has_changes = session.proposed_changes.present?
     return false if !has_changes && session.proposed_plan.blank? && session.proposed_dishes.blank? && plan_overrides.blank?
 
-    params = session.effective_parameters
-    allow_lunch = cast_bool(params["include_lunch"])
-    allow_dinner = cast_bool(params["include_dinner"])
+    allow_lunch = true
+    allow_dinner = true
 
     return false if session_plan_violates_allergens?(
       session: session,
@@ -336,12 +192,9 @@ class AiCopilotService
 
       session.update!(
         status: "applied",
-        phase: "discussing",
         proposed_changes: [],
         proposed_plan: [],
-        proposed_dishes: [],
-        shortlist: [],
-        ready_to_generate: false
+        proposed_dishes: []
       )
       applied = true
     end
@@ -513,17 +366,15 @@ class AiCopilotService
   # @param cleaned_message [String]
   # @param processed [Hash]
   # @param horizon [PlanningHorizon]
-  # @param merged_params [Hash]
   # @param parsed_target_week [PlanningWeek, nil]
   # @return [AiChatMessage]
-  def persist_intent_turn!(session:, cleaned_message:, processed:, horizon:, merged_params:, parsed_target_week:)
+  def persist_intent_turn!(session:, cleaned_message:, processed:, horizon:, parsed_target_week:)
     sanitized_changes = processed[:proposed_changes]
     sanitized_new_dishes = processed[:new_dishes]
 
     assistant_message = nil
     ActiveRecord::Base.transaction do
       session_attrs = {
-        parameters: merged_params,
         status: "active"
       }
 
@@ -537,7 +388,6 @@ class AiCopilotService
         primary_week = PlanningWeek.new(Date.iso8601(active_changes.first["date"]))
         bridged_plan = build_transitional_proposed_plan(active_changes, week: primary_week)
 
-        session_attrs[:phase] = "proposed"
         session_attrs[:proposed_changes] = active_changes
         session_attrs[:proposed_plan] = bridged_plan
         session_attrs[:proposed_dishes] = replace_all ? sanitized_new_dishes : merge_proposed_dishes(session.proposed_dishes, sanitized_new_dishes)
@@ -601,7 +451,7 @@ class AiCopilotService
   #
   # @return [void]
   def ensure_latest_schema_cache!
-    required_session_cols = %w[proposed_dishes proposed_changes week_start_date phase shortlist ready_to_generate mode pending_pantry_changes conversation_rules]
+    required_session_cols = %w[proposed_dishes proposed_changes week_start_date mode pending_pantry_changes conversation_rules]
     unless (required_session_cols - AiChatSession.column_names).empty?
       AiChatSession.connection.schema_cache.clear!
       AiChatSession.reset_column_information
@@ -667,16 +517,6 @@ class AiCopilotService
   # @return [GeminiClient]
   def lite_client
     @gemini_client || GeminiClient.new(profile: :lite)
-  end
-
-  # Normalizes planning parameters, converting legacy days_scope "none" to "weekdays".
-  #
-  # @param params [Hash]
-  # @return [Hash]
-  def normalize_parameters(params)
-    normalized = params.stringify_keys
-    normalized["days_scope"] = "weekdays" if normalized["days_scope"].to_s == "none"
-    normalized
   end
 
   # Casts form/JSON boolean values cleanly.

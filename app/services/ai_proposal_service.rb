@@ -851,7 +851,6 @@ class AiProposalService
 
     session.update!(
       status: "active",
-      phase: changes.any? ? "proposed" : "discussing",
       proposed_changes: changes,
       proposed_plan: build_transitional_proposed_plan(changes, week: primary_week),
       proposed_dishes: Array(proposal.proposed_dishes),
@@ -891,11 +890,9 @@ class AiProposalService
   def clear_session_staging!(session)
     session.update!(
       status: "active",
-      phase: "discussing",
       proposed_changes: [],
       proposed_plan: [],
-      proposed_dishes: [],
-      ready_to_generate: false
+      proposed_dishes: []
     )
   end
 end
