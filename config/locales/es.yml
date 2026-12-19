@@ -351,6 +351,8 @@ es:
       not_found_alert: "No se encontró esa sugerencia en la conversación."
       allergen_excluded_notice: "Omití platos incompatibles con tu alergia guardada (%{allergens})."
       allergen_apply_blocked_alert: "No se puede aplicar: la propuesta contiene un plato con un alérgeno guardado (%{allergens})."
+      pending_confirmation_notice: "Detecté esta preferencia y la dejé lista en la tarjeta de abajo; confírmala para guardarla en tu perfil."
+      not_saved_notice: "Nota: aún no se guardó ningún cambio en tu perfil de dieta. Puedes editarlo en Configuración → Dieta y Hogar."
     pantry:
       default_title: "Despensa"
       subtab_aria: "Vistas de despensa"
