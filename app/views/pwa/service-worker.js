@@ -27,7 +27,6 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.searchParams.has("source")) return;
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/session") ||
@@ -37,6 +36,14 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/pantry") ||
     url.pathname.includes("/shopping_list/checkoffs")
   ) {
+    return;
+  }
+  if (url.searchParams.has("source")) {
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches.match(url.pathname).then((cached) => cached || caches.match("/"))
+      )
+    );
     return;
   }
 

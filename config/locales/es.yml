@@ -450,6 +450,7 @@ es:
       ai_chat: "Chat IA"
       settings: "Configuración"
       login: "Entrar"
+      logout: "Salir"
   shopping_lists:
     show:
       title: "🛒 Lista de Compras"

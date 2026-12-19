@@ -2,7 +2,7 @@
 <html>
   <head>
     <title><%= content_for(:title) || t('layout.title') %></title>
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#ffffff">
     <meta name="robots" content="noindex, nofollow">
@@ -97,7 +97,8 @@
         // App Mode standalone sync & virtual keyboard bottom-nav auto-hide (FEAT-33)
         (function initAppMode() {
           const searchParams = new URLSearchParams(window.location.search);
-          const isStandalone = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+          const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+            window.navigator.standalone === true;
           if (isStandalone && searchParams.get("source") !== "web" && !document.body.classList.contains("app-mode")) {
             document.body.classList.add("app-mode");
           }
@@ -119,6 +120,11 @@
             return el.isContentEditable === true;
           }
 
+          function clearKeyboardState() {
+            document.body.classList.remove("app-keyboard-open");
+            document.documentElement.style.removeProperty("--app-viewport-height");
+          }
+
           function syncKeyboardState() {
             const currentWidth = window.innerWidth;
             const vv = window.visualViewport;
@@ -132,7 +138,7 @@
             if (Math.abs(currentWidth - baselineWidth) > 40) {
               baselineWidth = currentWidth;
               baselineHeight = currentHeight;
-              document.body.classList.remove("app-keyboard-open");
+              clearKeyboardState();
               return;
             }
 
@@ -143,7 +149,12 @@
             const heightDrop = baselineHeight - currentHeight;
             const inputFocused = isEditableElement(document.activeElement);
             const keyboardVisible = inputFocused && heightDrop >= 120;
-            document.body.classList.toggle("app-keyboard-open", keyboardVisible);
+            if (keyboardVisible) {
+              document.documentElement.style.setProperty("--app-viewport-height", Math.round(currentHeight) + "px");
+              document.body.classList.add("app-keyboard-open");
+            } else {
+              clearKeyboardState();
+            }
           }
 
           function scheduleKeyboardSync() {

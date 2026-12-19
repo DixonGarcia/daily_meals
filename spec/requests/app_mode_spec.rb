@@ -26,7 +26,9 @@ RSpec.describe "FEAT-33 App Mode: Bottom Navigation, start_url & Shortcuts", typ
 
         doc = Nokogiri::HTML(response.body)
         expect(doc.at_css("body")["class"].to_s.split).to include("app-mode")
-        expect(doc.at_css('meta[name="viewport"]')["content"]).to include("viewport-fit=cover")
+        viewport_content = doc.at_css('meta[name="viewport"]')["content"]
+        expect(viewport_content).to include("viewport-fit=cover")
+        expect(viewport_content).to include("interactive-widget=resizes-content")
         expect(response.body).to include("Miércoles")
         expect(response.body).to include("Pollo guisado con arroz")
 
@@ -125,7 +127,26 @@ RSpec.describe "FEAT-33 App Mode: Bottom Navigation, start_url & Shortcuts", typ
 
       logout_btn = doc.at_css(".settings-logout-btn")
       expect(logout_btn).to be_present
-      expect(logout_btn.ancestors("form").first["action"]).to eq(session_path)
+      expect(logout_btn.text.strip).to eq(I18n.t("layout.app_nav.logout"))
+      expect(logout_btn.text).not_to match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/)
+      logout_form = logout_btn.ancestors("form").first
+      expect(logout_form["class"].to_s.split).to include("settings-logout-form")
+      expect(logout_form["action"]).to eq(session_path)
+    end
+
+    it "preserves App Mode when signing out from /settings and marks Entrar active on /session/new" do
+      get root_path(source: "app")
+      delete session_path
+      expect(response).to redirect_to(new_session_path)
+
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      expect(doc.at_css("body")["class"].to_s.split).to include("app-mode")
+      active_links = doc.css('nav.app-bottom-nav a.app-bottom-nav-item[aria-current="page"]')
+      expect(active_links.size).to eq(1)
+      expect(active_links.first["href"]).to eq(new_session_path)
     end
   end
 
@@ -207,6 +228,7 @@ RSpec.describe "FEAT-33 App Mode: Bottom Navigation, start_url & Shortcuts", typ
       expect(response.body).to include('const CACHE_NAME = "dailymeals-v8"')
       expect(response.body).not_to include("/?source=app")
       expect(response.body).to include('url.searchParams.has("source")')
+      expect(response.body).to include("caches.match(url.pathname)")
     end
   end
 end
