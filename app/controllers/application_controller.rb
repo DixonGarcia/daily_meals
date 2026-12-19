@@ -5,6 +5,7 @@ class ApplicationController < ActionController::Base
   allow_browser versions: :modern
 
   before_action :require_authentication!
+  before_action :refresh_owner_session_if_needed
   helper_method :authenticated?
 
   # Allows unauthenticated (read-only) guest access to the specified controller actions.
@@ -43,19 +44,60 @@ class ApplicationController < ActionController::Base
   end
 
   # Verifies in constant time whether the encrypted owner_session cookie matches
-  # the SHA-256 fingerprint of ENV["APP_ACCESS_PASSWORD"].
+  # the SHA-256 fingerprint of ENV["APP_ACCESS_PASSWORD"] and has not expired.
   # Fails closed (returns false) if ENV["APP_ACCESS_PASSWORD"] is blank.
   #
   # @return [Boolean] true if the current request is authenticated as the owner.
   def authenticated?
-    expected_password = current_access_password
-    return false if expected_password.blank?
+    current_owner_session.present?
+  end
 
-    expected_digest = Digest::SHA256.hexdigest(expected_password)
-    actual_digest = cookies.encrypted[:owner_session].to_s
-    return false if actual_digest.blank?
+  # Memoized, validated OwnerSession parsed from the encrypted owner_session cookie.
+  #
+  # @return [OwnerSession, nil]
+  def current_owner_session
+    return @current_owner_session if defined?(@current_owner_session)
 
-    ActiveSupport::SecurityUtils.secure_compare(actual_digest, expected_digest)
+    @current_owner_session = OwnerSession.from_cookie_payload(
+      cookies.encrypted[OwnerSession::COOKIE_NAME],
+      expected_password: current_access_password
+    )
+  end
+
+  # Reissues the rolling owner_session cookie when the current request is authenticated
+  # and the cookie is within the renewal window (or uses the legacy plain-digest format).
+  # Never writes cookies for unauthenticated guests or recent sessions.
+  #
+  # @return [void]
+  def refresh_owner_session_if_needed
+    session = current_owner_session
+    return unless session&.needs_renewal?
+
+    write_owner_session_cookie!
+  end
+
+  # Issues and writes the encrypted rolling owner_session cookie with hardened attributes.
+  #
+  # @param now [Time] reference timestamp for cookie issuance and expiration
+  # @return [OwnerSession]
+  def write_owner_session_cookie!(now: Time.current)
+    session = OwnerSession.issue(expected_password: current_access_password, now: now)
+    cookies.encrypted[OwnerSession::COOKIE_NAME] = {
+      value: session.to_cookie_payload,
+      expires: session.expires_at,
+      httponly: true,
+      same_site: :lax,
+      secure: request.ssl? || Rails.application.config.force_ssl
+    }
+    @current_owner_session = session
+  end
+
+  # Deletes the encrypted owner_session cookie and clears memoized session state.
+  #
+  # @return [void]
+  def clear_owner_session_cookie!
+    cookies.delete(OwnerSession::COOKIE_NAME)
+    @current_owner_session = nil
   end
 
   # Reads the master access password from the environment (loaded from .env at boot in development).

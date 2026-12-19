@@ -713,7 +713,7 @@ es:
       password_placeholder: "Ingresa tu clave secreta..."
       toggle_password: "Mostrar u ocultar clave"
       submit: "🔓 Entrar a DailyMeals"
-      persistence_note: "📱 Tu sesión se mantendrá activa en este dispositivo por 60 días."
+      persistence_note: "📱 Tu sesión se mantendrá activa hasta por 1 año y se renueva automáticamente mientras uses la app."
     controller:
       signed_in: "¡Bienvenido! Sesión iniciada con éxito."
       signed_out: "Has cerrado sesión correctamente."

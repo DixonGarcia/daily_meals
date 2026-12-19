@@ -1,7 +1,24 @@
 require 'rails_helper'
 
 RSpec.describe "Sessions & Single-Owner Access Control", type: :request, unauthenticated: true do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:master_password) { "super-secret-owner-key-2026" }
+
+  def set_cookie_headers
+    Array(response.headers["Set-Cookie"]).flat_map { |header| header.to_s.split("\n") }
+  end
+
+  def owner_session_set_cookie_header
+    set_cookie_headers.find { |header| header.start_with?("owner_session=") }
+  end
+
+  def build_encrypted_cookie_value(raw_value)
+    request_env = Rails.application.env_config.dup
+    jar = ActionDispatch::Cookies::CookieJar.build(ActionDispatch::Request.new(request_env), {})
+    jar.encrypted[:owner_session] = raw_value
+    CGI.escape(jar[:owner_session])
+  end
 
   around do |example|
     original_password = ENV["APP_ACCESS_PASSWORD"]
@@ -111,6 +128,155 @@ RSpec.describe "Sessions & Single-Owner Access Control", type: :request, unauthe
       ENV["APP_ACCESS_PASSWORD"] = "rotated-new-password-999"
       get settings_path
       expect(response).to redirect_to(new_session_path)
+    end
+  end
+
+  describe "Rolling ~1-year owner session" do
+    let(:login_time) { Time.utc(2026, 12, 19, 12, 0, 0) }
+
+    it "issues an HttpOnly SameSite=Lax cookie expiring in ~365 days on login, with Secure over HTTPS" do
+      travel_to(login_time) do
+        post session_path, params: { password: master_password }, headers: { "X-Forwarded-Proto" => "https" }
+        expect(response).to redirect_to(root_path)
+
+        header = owner_session_set_cookie_header
+        expect(header).to be_present
+        expect(header).to match(/httponly/i)
+        expect(header).to match(/samesite=lax/i)
+        expect(header).to match(/secure/i)
+
+        expires_match = header.match(/expires=([^;]+)/i)
+        expect(expires_match).to be_present
+        expires_at = Time.httpdate(expires_match[1])
+        expect(expires_at).to be_within(5.seconds).of(login_time + 365.days)
+      end
+    end
+
+    it "does not rewrite the owner_session cookie when the session is recent (>= 30 days remaining)" do
+      travel_to(login_time) do
+        post session_path, params: { password: master_password }
+        expect(owner_session_set_cookie_header).to be_present
+      end
+
+      travel_to(login_time + 100.days) do
+        get settings_path
+        expect(response).to have_http_status(:ok)
+        expect(owner_session_set_cookie_header).to be_nil
+
+        get root_path
+        expect(response).to have_http_status(:ok)
+        expect(owner_session_set_cookie_header).to be_nil
+      end
+    end
+
+    it "renews the cookie on protected routes when fewer than 30 days remain and extends validity past 1 year" do
+      travel_to(login_time) do
+        post session_path, params: { password: master_password }
+      end
+
+      renewal_time = login_time + 340.days
+      travel_to(renewal_time) do
+        get settings_path
+        expect(response).to have_http_status(:ok)
+
+        header = owner_session_set_cookie_header
+        expect(header).to be_present
+        expect(header).to match(/httponly/i)
+        expect(header).to match(/samesite=lax/i)
+
+        expires_at = Time.httpdate(header.match(/expires=([^;]+)/i)[1])
+        expect(expires_at).to be_within(5.seconds).of(renewal_time + 365.days)
+      end
+
+      # Past the original 365-day window, the renewed session remains valid without re-rewriting
+      travel_to(login_time + 400.days) do
+        get settings_path
+        expect(response).to have_http_status(:ok)
+        expect(owner_session_set_cookie_header).to be_nil
+      end
+    end
+
+    it "also renews the cookie on guest-accessible routes (GET / and GET /shopping_list) when near expiration" do
+      travel_to(login_time) do
+        post session_path, params: { password: master_password }
+      end
+
+      renewal_time = login_time + 340.days
+      travel_to(renewal_time) do
+        get root_path
+        expect(response).to have_http_status(:ok)
+        expect(owner_session_set_cookie_header).to be_present
+      end
+
+      # Next request right after renewal should not rewrite again
+      travel_to(renewal_time + 1.day) do
+        get shopping_list_path
+        expect(response).to have_http_status(:ok)
+        expect(owner_session_set_cookie_header).to be_nil
+      end
+    end
+
+    it "rejects a replayed expired cookie (>= 365 days old) and redirects to login without renewing" do
+      raw_cookie = nil
+      travel_to(login_time) do
+        post session_path, params: { password: master_password }
+        raw_cookie = CGI.escape(cookies[:owner_session])
+        expect(raw_cookie).to be_present
+      end
+
+      # Control: the exact same raw Cookie header is accepted while unexpired
+      travel_to(login_time + 10.days) do
+        get settings_path, headers: { "Cookie" => "owner_session=#{raw_cookie}" }
+        expect(response).to have_http_status(:ok)
+      end
+
+      travel_to(login_time + 366.days) do
+        get settings_path, headers: { "Cookie" => "owner_session=#{raw_cookie}" }
+        expect(response).to redirect_to(new_session_path)
+        expect(owner_session_set_cookie_header).to be_nil
+      end
+    end
+
+    it "deletes the cookie on DELETE /session even when the session is near expiration" do
+      travel_to(login_time) do
+        post session_path, params: { password: master_password }
+      end
+
+      travel_to(login_time + 340.days) do
+        delete session_path
+        expect(response).to redirect_to(new_session_path)
+
+        header = owner_session_set_cookie_header
+        expect(header).to be_present
+        expect(header).to match(/\Aowner_session=;/)
+      end
+
+      travel_to(login_time + 340.days + 1.minute) do
+        get settings_path
+        expect(response).to redirect_to(new_session_path)
+      end
+    end
+
+    it "does not write any owner_session cookie for unauthenticated guests" do
+      [ root_path, shopping_list_path, dishes_path ].each do |path|
+        get path
+        expect(response).to have_http_status(:ok)
+        expect(owner_session_set_cookie_header).to be_nil
+      end
+    end
+
+    it "transparently accepts and upgrades a legacy plain-digest owner_session cookie" do
+      legacy_cookie = build_encrypted_cookie_value(Digest::SHA256.hexdigest(master_password))
+
+      travel_to(login_time) do
+        get settings_path, headers: { "Cookie" => "owner_session=#{legacy_cookie}" }
+        expect(response).to have_http_status(:ok)
+
+        header = owner_session_set_cookie_header
+        expect(header).to be_present
+        expires_at = Time.httpdate(header.match(/expires=([^;]+)/i)[1])
+        expect(expires_at).to be_within(5.seconds).of(login_time + 365.days)
+      end
     end
   end
 end

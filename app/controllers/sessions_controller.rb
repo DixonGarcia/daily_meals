@@ -1,6 +1,7 @@
 # Handles single-owner authentication via master password and encrypted long-lived cookies.
 class SessionsController < ApplicationController
   skip_before_action :require_authentication!, only: %i[new create]
+  skip_before_action :refresh_owner_session_if_needed, only: %i[create destroy]
 
   rate_limit to: 5, within: 15.minutes, only: :create, with: -> {
     redirect_to new_session_path, alert: t("sessions.controller.rate_limited")
@@ -15,24 +16,14 @@ class SessionsController < ApplicationController
   end
 
   # POST /session
-  # Validates the submitted master password in constant time and issues a 60-day encrypted cookie.
+  # Validates the submitted master password in constant time and issues a rolling 365-day encrypted cookie.
   #
   # @return [void]
   def create
     password = params.expect(:password).to_s
-    expected = current_access_password
 
-    if expected.present? && ActiveSupport::SecurityUtils.secure_compare(
-      Digest::SHA256.hexdigest(password),
-      Digest::SHA256.hexdigest(expected)
-    )
-      cookies.encrypted[:owner_session] = {
-        value: Digest::SHA256.hexdigest(expected),
-        expires: 60.days.from_now,
-        httponly: true,
-        same_site: :lax,
-        secure: request.ssl?
-      }
+    if OwnerSession.valid_password?(password, expected_password: current_access_password)
+      write_owner_session_cookie!
       redirect_to root_path, notice: t("sessions.controller.signed_in")
     else
       render_invalid_password
@@ -46,7 +37,7 @@ class SessionsController < ApplicationController
   #
   # @return [void]
   def destroy
-    cookies.delete(:owner_session)
+    clear_owner_session_cookie!
     redirect_to new_session_path, notice: t("sessions.controller.signed_out")
   end
 
