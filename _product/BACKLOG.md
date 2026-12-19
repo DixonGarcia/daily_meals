@@ -28,6 +28,7 @@ Every item from the `FEAT-11` multi-PR roadmap has been completed and logged in 
 - [x] **FEAT-29**: Conversational AI Chat UI — Embedded Proposal Card, Rule Chips & Quick Replies (Epic `#19` / Slice D)
 - [x] **FEAT-30**: Async Chat Send with Locked Input & In-Place Micro-Actions (Epic `#19` / Slice E)
 - [x] **FEAT-31**: Diet Profile Suggestions & Strict Allergen Guard (Epic `#19` / Slice F)
+- [x] **FEAT-32**: Rolling 1-Year Owner Session Cookie (Epic `#9` / Android B)
 
 *(The original `FEAT-18` backlog placeholder — Persistent Pantry & Fridge Inventory + server-backed shopping list check-offs — moved to **FEAT-19** and **Phase 2** below and expanded with voice-enabled chat.)*
 
