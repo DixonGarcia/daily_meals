@@ -32,7 +32,7 @@ class AiChatMessagesController < ApplicationController
     session[:active_ai_chat_session_id] = chat_session.id
 
     msg_params = params.expect(
-      ai_chat_message: %i[content days_scope include_lunch include_dinner avoid_repetition prioritize_pantry target_week]
+      ai_chat_message: %i[content target_week]
     )
 
     content = msg_params[:content].to_s.strip
@@ -41,25 +41,9 @@ class AiChatMessagesController < ApplicationController
       return
     end
 
-    parameters = {}
-    if msg_params.key?(:days_scope) && msg_params[:days_scope].present?
-      raw_scope = msg_params[:days_scope].to_s
-      normalized_scope = raw_scope == "none" ? "weekdays" : raw_scope
-      parameters["days_scope"] = normalized_scope if %w[weekdays full_week].include?(normalized_scope)
-    end
-
-    boolean_type = ActiveModel::Type::Boolean.new
-    %i[include_lunch include_dinner avoid_repetition prioritize_pantry].each do |flag|
-      next unless msg_params.key?(flag)
-
-      casted = boolean_type.cast(msg_params[flag])
-      parameters[flag.to_s] = casted unless casted.nil?
-    end
-
     AiCopilotService.new.converse!(
       session: chat_session,
       user_message: content,
-      parameters: parameters,
       target_week: msg_params[:target_week]
     )
 

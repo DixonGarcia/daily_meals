@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_174722) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_19_211649) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -96,16 +96,12 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_174722) do
 
   create_table "ai_chat_sessions", force: :cascade do |t|
     t.string "title", null: false
-    t.jsonb "parameters", default: {}, null: false
     t.jsonb "proposed_plan", default: [], null: false
     t.string "status", default: "active", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "proposed_dishes", default: [], null: false
     t.date "week_start_date"
-    t.string "phase", default: "discussing", null: false
-    t.jsonb "shortlist", default: [], null: false
-    t.boolean "ready_to_generate", default: false, null: false
     t.string "mode", default: "menu", null: false
     t.jsonb "pending_pantry_changes", default: [], null: false
     t.jsonb "proposed_changes", default: [], null: false

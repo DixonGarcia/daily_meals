@@ -2,16 +2,7 @@
 # strictly isolated into either "menu" (weekly meal planning) or "pantry" (inventory updates) mode.
 class AiChatSession < ApplicationRecord
   STATUSES = %w[active applied].freeze
-  PHASES = %w[discussing proposed].freeze
   MODES = %w[menu pantry].freeze
-
-  DEFAULT_PARAMETERS = {
-    "days_scope" => "weekdays",
-    "include_lunch" => true,
-    "include_dinner" => true,
-    "avoid_repetition" => true,
-    "prioritize_pantry" => false
-  }.freeze
 
   has_many :ai_chat_messages, -> { order(:created_at, :id) }, dependent: :destroy
   has_many :ai_chat_proposals, -> { order(:created_at, :id) }, dependent: :destroy
@@ -19,7 +10,6 @@ class AiChatSession < ApplicationRecord
 
   validates :title, presence: true
   validates :status, presence: true, inclusion: { in: STATUSES }
-  validates :phase, presence: true, inclusion: { in: PHASES }
   validates :mode, presence: true, inclusion: { in: MODES }
 
   scope :menu_mode, -> { where(mode: "menu") }
@@ -37,20 +27,6 @@ class AiChatSession < ApplicationRecord
   # @return [Boolean]
   def applied?
     status == "applied"
-  end
-
-  # Checks whether the session is currently in Phase 1 (conversational discussion).
-  #
-  # @return [Boolean]
-  def discussing?
-    phase == "discussing"
-  end
-
-  # Checks whether the session is currently in Phase 3 (reviewing/refining a generated weekly proposal).
-  #
-  # @return [Boolean]
-  def proposed?
-    phase == "proposed"
   end
 
   # Checks whether this session belongs to the weekly menu planning workspace.
@@ -81,6 +57,13 @@ class AiChatSession < ApplicationRecord
     Array(proposed_changes).any?
   end
 
+  # Checks whether this menu session has a staged plan (date-anchored proposed_changes or legacy proposed_plan).
+  #
+  # @return [Boolean]
+  def staged_plan?
+    proposed_changes? || Array(proposed_plan).any?
+  end
+
   # Checks whether this menu session has any persisted conversation rules (day exceptions or week constraints).
   #
   # @return [Boolean]
@@ -93,16 +76,6 @@ class AiChatSession < ApplicationRecord
   # @return [Array<Hash>]
   def active_conversation_rules
     Array(conversation_rules).select { |r| r.is_a?(Hash) }.map(&:stringify_keys)
-  end
-
-  # Returns the merged planning parameters with defaults guaranteed.
-  # Normalizes legacy days_scope "none" to "weekdays".
-  #
-  # @return [Hash]
-  def effective_parameters
-    merged = DEFAULT_PARAMETERS.merge((parameters || {}).stringify_keys)
-    merged["days_scope"] = "weekdays" if merged["days_scope"] == "none"
-    merged
   end
 
   # Returns the PlanningWeek targeted by this chat session.

@@ -1,16 +1,12 @@
 # Manages persisted Gemini AI Copilot chat sessions across two strictly isolated modes:
-# "menu" (3-phase weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
+# "menu" (conversational weekly meal planning) and "pantry" (voice/text inventory updates + 1-tap inventory).
 class AiChatSessionsController < ApplicationController
-  before_action :set_chat_session, only: %i[switch apply destroy generate_menu back_to_discussion remove_shortlist_item remove_rule accept_profile_suggestion dismiss_profile_suggestion apply_pantry discard_pantry undo_pantry]
-  before_action :require_menu_mode!, only: %i[generate_menu back_to_discussion remove_shortlist_item remove_rule accept_profile_suggestion dismiss_profile_suggestion apply]
+  before_action :set_chat_session, only: %i[switch apply destroy remove_rule accept_profile_suggestion dismiss_profile_suggestion apply_pantry discard_pantry undo_pantry]
+  before_action :require_menu_mode!, only: %i[remove_rule accept_profile_suggestion dismiss_profile_suggestion apply]
   before_action :require_pantry_mode!, only: %i[apply_pantry discard_pantry undo_pantry]
 
-  rate_limit to: 15, within: 5.minutes, only: :generate_menu, with: -> {
-    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.rate_limited")
-  }
-
   # GET /ai_chat
-  # Renders either the 3-phase weekly meal planner (?mode=menu, default)
+  # Renders either the conversational weekly meal planner (?mode=menu, default)
   # or the Pantry & Fridge inventory workspace (?mode=pantry, ?tab=chat|inventory).
   #
   # @return [void]
@@ -44,7 +40,6 @@ class AiChatSessionsController < ApplicationController
       chat_session = AiChatSession.create!(
         title: title,
         mode: "menu",
-        parameters: AiChatSession::DEFAULT_PARAMETERS,
         week_start_date: PlanningWeek.default_for_planning.start_date
       )
       session[:active_ai_chat_session_id] = chat_session.id
@@ -64,40 +59,6 @@ class AiChatSessionsController < ApplicationController
       session[:active_ai_chat_session_id] = @chat_session.id
       redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.switched")
     end
-  end
-
-  # POST /ai_chat_sessions/:id/generate_menu
-  # Triggers Phase 2 menu generation from the session's conversation history and shortlist.
-  #
-  # @return [void]
-  def generate_menu
-    session[:active_ai_chat_session_id] = @chat_session.id
-    AiCopilotService.new.generate_menu!(session: @chat_session)
-    redirect_to ai_chat_path, notice: t("ai_chat_sessions.controller.menu_generated")
-  rescue GeminiClient::ConfigurationError
-    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.missing_api_key")
-  rescue GeminiClient::ApiError
-    redirect_to ai_chat_path, alert: t("ai_chat_messages.controller.api_error")
-  end
-
-  # PATCH /ai_chat_sessions/:id/back_to_discussion
-  # Returns the session from Phase 3 ("proposed") back to Phase 1 ("discussing") while preserving shortlist.
-  #
-  # @return [void]
-  def back_to_discussion
-    session[:active_ai_chat_session_id] = @chat_session.id
-    AiCopilotService.new.back_to_discussion!(@chat_session)
-    redirect_to ai_chat_path
-  end
-
-  # DELETE /ai_chat_sessions/:id/remove_shortlist_item
-  # Removes a single dish from the session's "Platos en la mira" shortlist.
-  #
-  # @return [void]
-  def remove_shortlist_item
-    session[:active_ai_chat_session_id] = @chat_session.id
-    AiCopilotService.new.remove_shortlist_item!(@chat_session, name: params.expect(:name))
-    redirect_to ai_chat_path
   end
 
   # DELETE /ai_chat_sessions/:id/remove_rule
@@ -214,12 +175,7 @@ class AiChatSessionsController < ApplicationController
   def apply
     safe_plan_overrides = permitted_plan_overrides
     safe_dish_overrides = permitted_dish_overrides
-    was_proposed = @chat_session.proposed_changes.present? || (
-      @chat_session.proposed? && (
-        @chat_session.proposed_plan.present? ||
-        safe_plan_overrides.present?
-      )
-    )
+    was_proposed = @chat_session.staged_plan? || safe_plan_overrides.present?
 
     if AiCopilotService.new.apply_session_plan!(
       @chat_session,
@@ -401,7 +357,6 @@ class AiChatSessionsController < ApplicationController
     created = AiChatSession.create!(
       title: "#{t('ai_chat_sessions.default_title')} (#{Time.current.strftime('%d/%m')})",
       mode: "menu",
-      parameters: AiChatSession::DEFAULT_PARAMETERS,
       week_start_date: PlanningWeek.default_for_planning.start_date
     )
     session[:active_ai_chat_session_id] = created.id
@@ -431,17 +386,14 @@ class AiChatSessionsController < ApplicationController
     created
   end
 
-  # Updates the active session's target week when a valid ?week= param is passed during Phase 1 discussion
-  # without an active proposed plan.
+  # Updates the active session's target week when a valid ?week= param is passed and
+  # no plan or active proposal is currently staged.
   #
   # @param chat_session [AiChatSession]
   # @return [void]
   def pretarget_week_from_params(chat_session)
     return if params[:week].blank?
-    return unless chat_session.discussing? &&
-                  chat_session.proposed_plan.blank? &&
-                  chat_session.proposed_changes.blank? &&
-                  chat_session.ai_chat_proposals.none?(&:active?)
+    return if chat_session.staged_plan? || chat_session.ai_chat_proposals.any?(&:active?)
 
     requested_week = PlanningWeek.parse_strict(params[:week])
     return unless requested_week && [ PlanningWeek.current, PlanningWeek.upcoming ].include?(requested_week)
