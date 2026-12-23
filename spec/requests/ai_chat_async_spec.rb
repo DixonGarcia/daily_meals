@@ -58,6 +58,54 @@ RSpec.describe "AI Chat Async Send & In-Place Micro-Actions (FEAT-30)", type: :r
       expect(payload["composer_placeholder"]).to eq(I18n.t("ai_chat_sessions.refinement_placeholder"))
     end
 
+    it "renders the derived day_exception rule chip in rules_strip_html when a mixed dish + exception turn returns rules: [] and allows removing it via ×" do
+      fake_client = instance_double(GeminiClient)
+      allow(GeminiClient).to receive(:new).and_return(fake_client)
+      allow(fake_client).to receive(:generate_intent_response).and_return(
+        {
+          intent: "adjust_partial",
+          proposal_action: "create_new",
+          reply: "Anotado: Pollo guisado el Martes 15 dic al almuerzo y el Sábado 19 dic cenan fuera.",
+          needs_clarification: false,
+          quick_replies: [],
+          proposed_changes: [
+            { "date" => "2026-12-15", "slot" => "lunch", "dish_id" => dish_chicken.id },
+            {
+              "date" => "2026-12-19",
+              "slot" => "dinner",
+              "entry_type" => "exception",
+              "exception_kind" => "eating_out",
+              "exception_label" => "Fuera de casa"
+            }
+          ],
+          new_dishes: [],
+          rules: [],
+          profile_suggestions: [
+            { "kind" => "allergy", "text" => "camarón" }
+          ]
+        }
+      )
+
+      post ai_chat_session_ai_chat_messages_path(chat_session),
+           params: { ai_chat_message: { content: "Pon pollo mañana al almuerzo, el sábado en la cena comemos fuera y somos alérgicos al camarón" } },
+           headers: json_headers
+
+      expect(response).to have_http_status(:ok)
+      payload = response.parsed_body
+      expect(payload["ok"]).to be(true)
+      expect(payload["rules_strip_html"]).to include("copilot-rules-strip")
+      expect(payload["rules_strip_html"]).to include("rule-exc-2026-12-19-dinner")
+      expect(payload["rules_strip_html"]).to include("Sáb 19 cena · Fuera de casa")
+
+      delete remove_rule_ai_chat_session_path(chat_session),
+             params: { rule_id: "rule-exc-2026-12-19-dinner" },
+             headers: json_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["rules_strip_html"].strip).to eq("")
+      expect(chat_session.reload.active_conversation_rules).to eq([])
+    end
+
     it "returns 422 JSON when content is blank" do
       post ai_chat_session_ai_chat_messages_path(chat_session),
            params: { ai_chat_message: { content: "   " } },

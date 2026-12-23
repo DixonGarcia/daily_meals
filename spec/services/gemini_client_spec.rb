@@ -18,6 +18,8 @@ RSpec.describe GeminiClient do
       expect(change_props).to have_key(:exception_label)
 
       rule_props = props.dig(:rules, :items, :properties)
+      expect(props.dig(:rules, :description)).to include("day_exception")
+      expect(props.dig(:rules, :description)).to include("proposed_changes")
       expect(rule_props.dig(:action, :enum)).to contain_exactly("add", "remove")
       expect(rule_props.dig(:kind, :enum)).to contain_exactly("day_exception", "week_constraint")
       expect(rule_props.dig(:slot, :enum)).to contain_exactly("all_day", "lunch", "dinner")
